@@ -3,11 +3,49 @@ import path from "node:path";
 import { TelemetryRecordSchema } from "../shared/schema.js";
 import type {
   ModelPerformanceStats,
+  RoutingDecision,
   RunFeedback,
   RunRecord,
   TelemetryRecord,
   TelemetrySummary
 } from "../shared/types.js";
+
+/**
+ * Strips free-text notes/reasons that could contain user prompts, stderr,
+ * or sensitive tokens while retaining all structured routing metrics.
+ */
+function sanitizeRoutingDecisionForTelemetry(decision: RoutingDecision): RoutingDecision {
+  return {
+    triggerMode: decision.triggerMode,
+    source: decision.source,
+    decisionMs: decision.decisionMs,
+    ...(decision.scenario ? { scenario: decision.scenario } : {}),
+    ...(decision.complexity ? { complexity: decision.complexity } : {}),
+    ...(decision.confidence !== undefined ? { confidence: decision.confidence } : {}),
+    callerOverrodeModel: decision.callerOverrodeModel,
+    callerOverrodeEffort: decision.callerOverrodeEffort,
+    ...(decision.permissionClampedFrom ? { permissionClampedFrom: decision.permissionClampedFrom } : {}),
+    permissionClampedTo: decision.permissionClampedTo,
+    ...(decision.fallbackReason ? { fallbackReason: "fallback" } : {}),
+    reason: `${decision.source}:${decision.scenario ?? "default"}/${decision.complexity ?? "medium"}`,
+    candidates: decision.candidates.map((c) => ({
+      ...(c.profileId ? { profileId: c.profileId } : {}),
+      backend: c.backend,
+      model: c.model,
+      reasoningEffort: c.reasoningEffort,
+      ...(c.score !== undefined ? { score: c.score } : {}),
+      selected: c.selected
+    }))
+  };
+}
+
+function sanitizeFeedbackForTelemetry(feedback: RunFeedback): RunFeedback {
+  return {
+    rating: feedback.rating,
+    tags: [...feedback.tags],
+    submittedAt: feedback.submittedAt
+  };
+}
 
 function medianInt(values: number[]): number | undefined {
   if (values.length === 0) return undefined;
@@ -65,11 +103,13 @@ export class TelemetryLedger {
       permission: run.permission,
       status: run.status,
       ...(run.errorCode ? { errorCode: run.errorCode } : {}),
-      ...(run.routingDecision ? { routingDecision: run.routingDecision } : {}),
+      ...(run.routingDecision
+        ? { routingDecision: sanitizeRoutingDecisionForTelemetry(run.routingDecision) }
+        : {}),
       ...(run.timing ? { timing: run.timing } : {}),
       ...(run.usage ? { usage: run.usage } : {}),
       ...(run.activity ? { activity: run.activity } : {}),
-      ...(run.feedback ? { feedback: run.feedback } : {})
+      ...(run.feedback ? { feedback: sanitizeFeedbackForTelemetry(run.feedback) } : {})
     });
     this.appendLine(entry);
     return entry;
@@ -90,11 +130,13 @@ export class TelemetryLedger {
       permission: run.permission,
       status: run.status,
       ...(run.errorCode ? { errorCode: run.errorCode } : {}),
-      ...(run.routingDecision ? { routingDecision: run.routingDecision } : {}),
+      ...(run.routingDecision
+        ? { routingDecision: sanitizeRoutingDecisionForTelemetry(run.routingDecision) }
+        : {}),
       ...(run.timing ? { timing: run.timing } : {}),
       ...(run.usage ? { usage: run.usage } : {}),
       ...(run.activity ? { activity: run.activity } : {}),
-      feedback
+      feedback: sanitizeFeedbackForTelemetry(feedback)
     });
     this.appendLine(entry);
     return entry;
@@ -154,6 +196,10 @@ export class TelemetryLedger {
         cacheRates: number[];
         positiveFeedback: number;
         negativeFeedback: number;
+        tooSlowCount: number;
+        overthinkingCount: number;
+        lowQualityCount: number;
+        wrongModelCount: number;
       }
     >();
 
@@ -187,7 +233,11 @@ export class TelemetryLedger {
           queuedMs: [],
           cacheRates: [],
           positiveFeedback: 0,
-          negativeFeedback: 0
+          negativeFeedback: 0,
+          tooSlowCount: 0,
+          overthinkingCount: 0,
+          lowQualityCount: 0,
+          wrongModelCount: 0
         };
         groups.set(key, group);
       }
@@ -209,6 +259,12 @@ export class TelemetryLedger {
       }
       if (feedback?.rating === "positive") group.positiveFeedback++;
       if (feedback?.rating === "negative") group.negativeFeedback++;
+      for (const tag of feedback?.tags ?? []) {
+        if (tag === "too_slow") group.tooSlowCount++;
+        else if (tag === "overthinking") group.overthinkingCount++;
+        else if (tag === "low_quality") group.lowQualityCount++;
+        else if (tag === "wrong_model") group.wrongModelCount++;
+      }
     }
 
     const byModelEffort: ModelPerformanceStats[] = Array.from(groups.values())
@@ -235,7 +291,11 @@ export class TelemetryLedger {
           ...(medQueue !== undefined ? { medianQueuedMs: medQueue } : {}),
           ...(avgCache !== undefined ? { avgCacheHitRate: avgCache } : {}),
           positiveFeedback: g.positiveFeedback,
-          negativeFeedback: g.negativeFeedback
+          negativeFeedback: g.negativeFeedback,
+          tooSlowCount: g.tooSlowCount,
+          overthinkingCount: g.overthinkingCount,
+          lowQualityCount: g.lowQualityCount,
+          wrongModelCount: g.wrongModelCount
         };
       })
       .sort((a, b) => b.totalRuns - a.totalRuns || a.model.localeCompare(b.model));

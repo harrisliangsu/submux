@@ -4,7 +4,7 @@
 
 跨 Coding Agent 的本地子智能体路由与并发控制面（Antigravity 官方 MCP App 原生内嵌 + Localhost Web UI 双模）
 
-> Status: **v0.3.0 (Observability, Telemetry & Smart Auto Routing)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
+> Status: **v0.3.2 (Multi-Source Benchmarks, Route Simulator & Host/Subagent Collaboration)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
 
 ---
 
@@ -15,9 +15,10 @@ Modern AI coding workflows combine multiple agents and subscriptions (e.g. plann
 `submux` provides the shared local control plane that sits seamlessly across every host:
 - **Stay in your primary IDE/CLI**: Works across **Antigravity, Codex CLI, Claude Code, and Cursor** via standard MCP + universal `SKILL.md`.
 - **Single on-demand local daemon (`submuxd`)**: Unifies global & per-backend concurrency limits, FIFO queuing, head-of-line-free same-workspace write serialization (with `realpath` + `.git` root normalization and parent/child overlap detection), and atomic Stop/Cancel across all windows—then exits automatically after `idleExitMs`.
-- **Smart `auto` routing & quantifiable `(model, reasoningEffort)` capability matrix**:
-  - **Pluggable Decision Layer**: Built-in zero-latency bilingual deterministic classifier, plus optional external HTTP Decision Service (generic JSON or System One / `local-decision` `choice` format using env-var token references—zero plaintext secrets in config) or local CLI command hook (`shell: false`) with automatic transparent fallback.
-  - **Benchmark Capability Priors**: Built-in curated matrix + on-demand `submux sync-benchmarks` (SWE-bench leaderboard JSON or custom URL/file into `~/.submux/capabilities.json`) + automatic family/effort-curve fallback for unlisted models + per-model tuning overrides in the **Agents** tab.
+- **Smart `auto` routing, multi-source leaderboards & host/subagent roles**:
+  - **Pluggable Task Classification**: Built-in zero-latency bilingual deterministic classifier, generic local Agent skill discovery (zero hardcoded skills—host Agents invoke any installed skill per its own `SKILL.md` and pass judgments into `submux_run`), open-standard external HTTP service (`generic` JSON or `systemone` `state + questions` with env-var token references—zero plaintext secrets), or local CLI command hook (`shell: false`) with automatic transparent fallback.
+  - **Multi-Source Live Benchmarks & Dual View**: Switch and sync on demand between **Artificial Analysis Coding Agents** (real per-`(agent, model, effort)` scores, timing, and cost), **LMArena Coding Arena**, **SWE-bench Verified**, **LiveCodeBench**, or any custom JSON/CSV URL (`submux sync-benchmarks --preset <id>`). Toggle between **Installed Models** (live auto-routing scores across all connected backends) and **Full Leaderboard** (complete cross-agent public rankings with installed indicators).
+  - **Host / Subagent Division of Labor & Route Simulator**: Choose between **Host Plans · Sub Executes** (`host-plan-sub-exec`), **Host Dispatches · Sub Full** (`sub-full`), and **Collaborative** (`collaborative`) to align host workflow and subagent reasoning depth, and dry-run any prompt live via the built-in **Route Simulator** or `submux preview "<prompt>"`.
   - **Closed-Loop Empirical Calibration & Replay**: Continuously calibrates routing scores with Bayesian shrinkage from `~/.submux/telemetry.ndjson` outcomes & user feedback, and proves Before → After routing improvements via `submux replay` or one click in the Console.
 - **End-to-end observability & local telemetry ledger (`~/.submux/telemetry.ndjson`)**: Every run records structured routing decision provenance (source, caller overrides, permission clamping, candidate comparison), timing & activity breakdowns (queue wait, first-event latency, duration, tool calls, file changes, cache hit rate), and 1-click quality feedback—persisted anonymously without raw prompts or secrets, surviving `Clear Finished`, and surfaced per `(model, reasoningEffort)` in the **Agents** tab.
 - **One self-contained UI, two native surfaces (中文 / English)**:

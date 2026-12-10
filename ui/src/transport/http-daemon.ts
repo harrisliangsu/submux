@@ -2,7 +2,9 @@ import type {
   BackendProbeResult,
   CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  PreviewRoutingRequest,
   ReplayRoutingRequest,
+  RoutingPreviewResult,
   RoutingReplayReport,
   RunRecord,
   SubmitFeedbackRequest,
@@ -219,14 +221,22 @@ export class HttpDaemonTransport implements TransportAdapter {
     syncedCount: number;
     syncedAt: string;
     syncSource: string;
+    syncSourceLabel?: string;
     capabilities: CapabilityCatalogSnapshot;
   }> {
     return this.request<{
       syncedCount: number;
       syncedAt: string;
       syncSource: string;
+      syncSourceLabel?: string;
       capabilities: CapabilityCatalogSnapshot;
     }>("POST", "/api/capabilities/sync", req);
+  }
+
+  public async previewRouting(
+    req: PreviewRoutingRequest
+  ): Promise<{ preview: RoutingPreviewResult }> {
+    return this.request<{ preview: RoutingPreviewResult }>("POST", "/api/routing/preview", req);
   }
 
   public async replayRouting(

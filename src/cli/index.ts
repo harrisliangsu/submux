@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import { CodexCliAdapter } from "../adapters/codex-cli.js";
 import { AdapterRegistry } from "../adapters/types.js";
+import { previewAutoRoute } from "../daemon/auto-router.js";
 import { CapabilityCatalog } from "../daemon/capability-catalog.js";
 import {
   ensureDaemonRunning,
@@ -13,9 +14,16 @@ import { runRoutingReplay } from "../daemon/replay.js";
 import { createDaemonServer } from "../daemon/server.js";
 import { RunStore } from "../daemon/store.js";
 import { TelemetryLedger } from "../daemon/telemetry.js";
+import { DaemonClient } from "../mcp/daemon-client.js";
 import { resolveDefaultUiHtmlPath, runStdioMcpServer } from "../mcp/server.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
-import { AutoRoutingStrategySchema, SUBMUX_VERSION } from "../shared/schema.js";
+import {
+  AutoRoutingStrategySchema,
+  BENCHMARK_PRESETS,
+  BenchmarkPresetSchema,
+  PermissionLevelSchema,
+  SUBMUX_VERSION
+} from "../shared/schema.js";
 import {
   INIT_TARGETS,
   inspectHostInstallations,
@@ -179,16 +187,43 @@ async function runSyncBenchmarksCommand(args: string[]): Promise<void> {
   const url = parseFlagValue(args, "--url");
   const filePath = parseFlagValue(args, "--file");
   const presetRaw = parseFlagValue(args, "--preset");
-  const catalog = new CapabilityCatalog(dataDir);
-  const result = await catalog.syncBenchmarks({
-    ...(presetRaw === "swe-bench" ? { preset: "swe-bench" } : {}),
+  const preset = presetRaw ? BenchmarkPresetSchema.parse(presetRaw) : undefined;
+  const req = {
+    ...(preset ? { preset } : {}),
     ...(url ? { url } : {}),
     ...(filePath ? { filePath } : {})
-  });
+  };
+
+  // When a live submuxd instance is running for this dataDir, route through it so connected UIs refresh immediately.
+  const lock = readDaemonLock(dataDir);
+  const health = lock ? await probeDaemonHealth(lock) : undefined;
+  if (lock && health) {
+    const client = new DaemonClient({ dataDir, lock });
+    const res = await client.syncBenchmarks(req);
+    console.log(
+      JSON.stringify(
+        {
+          dataDir,
+          viaDaemon: true,
+          syncedCount: res.syncedCount,
+          syncedAt: res.syncedAt,
+          syncSource: res.syncSource,
+          syncSourceLabel: res.syncSourceLabel
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  const catalog = new CapabilityCatalog(dataDir);
+  const result = await catalog.syncBenchmarks(req);
   console.log(
     JSON.stringify(
       {
         dataDir,
+        viaDaemon: false,
         filePath: catalog.filePath,
         ...result
       },
@@ -196,6 +231,60 @@ async function runSyncBenchmarksCommand(args: string[]): Promise<void> {
       2
     )
   );
+}
+
+async function runPreviewCommand(args: string[]): Promise<void> {
+  const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
+  const permissionRaw = parseFlagValue(args, "--permission");
+  const permission = permissionRaw ? PermissionLevelSchema.parse(permissionRaw) : undefined;
+  const promptFlag = parseFlagValue(args, "--prompt");
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i]!;
+    if (token === "--data-dir" || token === "--permission" || token === "--prompt") {
+      i++;
+      continue;
+    }
+    if (!token.startsWith("--")) {
+      positional.push(token);
+    }
+  }
+  const prompt = (promptFlag ?? positional.join(" ")).trim();
+  if (!prompt) {
+    throw new Error("Usage: submux preview \"<prompt>\" [--permission read-only|workspace-write|workspace-exec]");
+  }
+
+  const req = {
+    prompt,
+    ...(permission ? { permission } : {})
+  };
+
+  // Prefer the live daemon when running so probes, synced benchmarks, and telemetry match identically.
+  const lock = readDaemonLock(dataDir);
+  const health = lock ? await probeDaemonHealth(lock) : undefined;
+  if (lock && health) {
+    const client = new DaemonClient({ dataDir, lock });
+    const { preview } = await client.previewRouting(req);
+    console.log(JSON.stringify(preview, null, 2));
+    return;
+  }
+
+  const store = new RunStore({ dataDir, recoverOnLoad: false });
+  const config = store.loadOrCreateConfig();
+  const catalog = new CapabilityCatalog(dataDir);
+  const telemetry = new TelemetryLedger(dataDir);
+  const codex = new CodexCliAdapter();
+  const probe = await codex.probe({ force: false });
+
+  const preview = await previewAutoRoute({
+    config,
+    request: req,
+    catalog,
+    getBackendProbe: () => probe,
+    telemetrySummary: telemetry.getSummary(),
+    telemetryRecords: telemetry.listRecent(200)
+  });
+  console.log(JSON.stringify(preview, null, 2));
 }
 
 async function runReplayCommand(args: string[]): Promise<void> {
@@ -253,6 +342,9 @@ async function main(): Promise<void> {
     case "sync-benchmarks":
       await runSyncBenchmarksCommand(rest);
       return;
+    case "preview":
+      await runPreviewCommand(rest);
+      return;
     case "replay":
       await runReplayCommand(rest);
       return;
@@ -268,7 +360,8 @@ async function main(): Promise<void> {
           "  submux init --target <antigravity|codex|claude|cursor|all> [--local] [--dry-run]",
           "  submux status [--data-dir <dir>]",
           "  submux doctor [--data-dir <dir>]",
-          "  submux sync-benchmarks [--preset swe-bench] [--url <url>] [--file <path>] [--data-dir <dir>]",
+          `  submux sync-benchmarks [--preset ${BENCHMARK_PRESETS.join("|")}] [--url <url>] [--file <path>] [--data-dir <dir>]`,
+          "  submux preview \"<prompt>\" [--permission <level>] [--data-dir <dir>]",
           "  submux replay [--strategy balanced|quality|fast] [--no-empirical] [--data-dir <dir>]"
         ].join("\n")
       );

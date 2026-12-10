@@ -14,7 +14,7 @@ export interface SettingsViewProps {
   messages: UiMessages;
   mode: TransportMode;
   saving: boolean;
-  onSaveConfig: (next: SubmuxConfig) => Promise<void>;
+  onSaveConfig: (next: SubmuxConfig) => Promise<boolean>;
   onResetTelemetry: () => Promise<void>;
   onOpenWebUi?: () => Promise<void>;
 }
@@ -56,21 +56,13 @@ export function SettingsView({
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <section className="smx-panel">
         <div className="smx-section-head">
-          <div>
-            <h2 className="smx-section-title">{s.policyTitle}</h2>
-            <div className="smx-muted">
-              {s.policyDescBeforeCode}
-              <code className="smx-mono">~/.submux/config.json</code>
-              {s.policyDescAfterCode}
-            </div>
-          </div>
+          <h2 className="smx-section-title">{s.policyTitle}</h2>
           {saving && <span className="smx-badge smx-badge-info">{s.saving}</span>}
         </div>
 
         <div className="smx-setting-row">
           <div className="smx-setting-info">
             <strong>{s.languageTitle}</strong>
-            <span className="smx-muted">{s.languageDesc}</span>
           </div>
           <select
             id="select-ui-locale"
@@ -98,7 +90,6 @@ export function SettingsView({
         <div className="smx-setting-row">
           <div className="smx-setting-info">
             <strong>{s.maxConcurrentTitle}</strong>
-            <span className="smx-muted">{s.maxConcurrentDesc}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <input
@@ -115,11 +106,7 @@ export function SettingsView({
                   ...config,
                   concurrency: {
                     ...config.concurrency,
-                    maxConcurrent: parsed,
-                    backendLimits: {
-                      ...config.concurrency.backendLimits,
-                      codex: Math.max(parsed, config.concurrency.backendLimits.codex ?? parsed)
-                    }
+                    maxConcurrent: parsed
                   }
                 });
               }}
@@ -182,7 +169,6 @@ export function SettingsView({
         <div className="smx-setting-row">
           <div className="smx-setting-info">
             <strong>{s.callerOverrideTitle}</strong>
-            <span className="smx-muted">{s.callerOverrideDesc}</span>
           </div>
           <label className="smx-switch">
             <input
@@ -206,7 +192,6 @@ export function SettingsView({
         <div className="smx-setting-row">
           <div className="smx-setting-info">
             <strong>{s.idleExitTitle}</strong>
-            <span className="smx-muted">{s.idleExitDesc}</span>
           </div>
           <select
             id="select-idle-exit"
@@ -259,10 +244,7 @@ export function SettingsView({
 
       <section className="smx-panel">
         <div className="smx-section-head">
-          <div>
-            <h2 className="smx-section-title">{s.hostsTitle}</h2>
-            <div className="smx-muted">{s.hostsDesc}</div>
-          </div>
+          <h2 className="smx-section-title">{s.hostsTitle}</h2>
         </div>
 
         <div className="smx-agent-row" style={{ marginBottom: "10px" }}>
@@ -277,7 +259,6 @@ export function SettingsView({
                   </span>
                 )}
               </div>
-              <span className="smx-muted">{s.webUiCardDesc}</span>
             </div>
             {onOpenWebUi && (
               <button

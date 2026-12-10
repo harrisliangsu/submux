@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   BackendProbeResult,
   DaemonSnapshot,
+  PreviewRoutingRequest,
   ReplayRoutingRequest,
+  RoutingPreviewResult,
   RoutingReplayReport,
   SubmitFeedbackRequest,
   SubmuxConfig,
@@ -39,6 +41,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const transportRef = useRef<TransportAdapter | null>(null);
+  const snapshotSeqRef = useRef(0);
+  const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const resolvedLocale = useMemo(
     () => resolveUiLocale(snapshot?.config.ui?.locale, hostLocale),
@@ -62,17 +66,23 @@ export function App() {
   const refreshSnapshot = useCallback(async () => {
     const transport = transportRef.current;
     if (!transport) return;
+    const reqSeq = ++snapshotSeqRef.current;
     try {
       const next = await transport.getSnapshot();
+      // Discard out-of-order / stale snapshot responses superseded by a newer save or poll.
+      if (reqSeq !== snapshotSeqRef.current) return;
       setSnapshot(next);
       if (next.backends && Object.keys(next.backends).length > 0) {
         setBackends((prev) => ({ ...prev, ...next.backends }));
       }
       setError(null);
     } catch (err) {
+      if (reqSeq !== snapshotSeqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (reqSeq === snapshotSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -168,22 +178,33 @@ export function App() {
   }, [mode, authToken, refreshSnapshot]);
 
   const handleSaveConfig = useCallback(
-    async (nextConfig: SubmuxConfig) => {
+    async (nextConfig: SubmuxConfig): Promise<boolean> => {
       const transport = transportRef.current;
-      if (!transport) return;
-      setSaving(true);
-      setError(null);
-      try {
-        const saved = await transport.saveConfig(nextConfig);
-        setSnapshot((prev) => (prev ? { ...prev, config: saved } : prev));
-        const nextMessages = getUiMessages(resolveUiLocale(saved.ui?.locale, hostLocale));
-        showNotice(nextMessages.app.noticeSaved);
-        await refreshSnapshot();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setSaving(false);
-      }
+      if (!transport) return false;
+
+      const task = saveChainRef.current.then(async (): Promise<boolean> => {
+        // Invalidate any in-flight poll snapshot started prior to this save.
+        snapshotSeqRef.current++;
+        setSaving(true);
+        setError(null);
+        try {
+          const saved = await transport.saveConfig(nextConfig);
+          snapshotSeqRef.current++;
+          setSnapshot((prev) => (prev ? { ...prev, config: saved } : prev));
+          const nextMessages = getUiMessages(resolveUiLocale(saved.ui?.locale, hostLocale));
+          showNotice(nextMessages.app.noticeSaved);
+          await refreshSnapshot();
+          return true;
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+          return false;
+        } finally {
+          setSaving(false);
+        }
+      });
+
+      saveChainRef.current = task.catch(() => false);
+      return task;
     },
     [hostLocale, refreshSnapshot, showNotice]
   );
@@ -301,7 +322,7 @@ export function App() {
       try {
         const res = await transport.syncBenchmarks(req);
         setSnapshot((prev) => (prev ? { ...prev, capabilities: res.capabilities } : prev));
-        showNotice(t.app.noticeBenchmarksSynced(res.syncedCount, res.syncSource));
+        showNotice(t.app.noticeBenchmarksSynced(res.syncedCount, res.syncSourceLabel ?? res.syncSource));
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -309,15 +330,40 @@ export function App() {
     [showNotice, t.app]
   );
 
-  const handleReplayRouting = useCallback(
-    async (req?: ReplayRoutingRequest): Promise<RoutingReplayReport> => {
+  const handlePreviewRouting = useCallback(
+    async (req: PreviewRoutingRequest): Promise<RoutingPreviewResult | null> => {
       const transport = transportRef.current;
       if (!transport) {
-        throw new Error(t.app.transportDisconnected);
+        setError(t.app.transportDisconnected);
+        return null;
       }
       setError(null);
-      const res = await transport.replayRouting(req);
-      return res.report;
+      try {
+        const res = await transport.previewRouting(req);
+        return res.preview;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
+    },
+    [t.app.transportDisconnected]
+  );
+
+  const handleReplayRouting = useCallback(
+    async (req?: ReplayRoutingRequest): Promise<RoutingReplayReport | null> => {
+      const transport = transportRef.current;
+      if (!transport) {
+        setError(t.app.transportDisconnected);
+        return null;
+      }
+      setError(null);
+      try {
+        const res = await transport.replayRouting(req);
+        return res.report;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
     },
     [t.app.transportDisconnected]
   );
@@ -527,10 +573,10 @@ export function App() {
               messages={t}
               saving={saving}
               onSaveConfig={handleSaveConfig}
+              onPreviewRouting={handlePreviewRouting}
               onReplayRouting={handleReplayRouting}
               onSyncBenchmarks={handleSyncBenchmarks}
               onRefreshSnapshot={refreshSnapshot}
-              onOpenAgentsTab={() => setActiveView("agents")}
             />
           )}
           {activeView === "agents" && (

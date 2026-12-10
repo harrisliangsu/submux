@@ -14,12 +14,15 @@ import { resolveWorkspaceKey } from "../daemon/workspace-lock.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import {
   AutoRoutingStrategySchema,
+  BenchmarkPresetSchema,
   FeedbackRatingSchema,
   FeedbackTagSchema,
   PermissionLevelSchema,
   ProfileIdSchema,
   SUBMUX_VERSION,
   SubmuxConfigSchema,
+  TaskComplexitySchema,
+  TaskScenarioSchema,
   WaitMsSchema
 } from "../shared/schema.js";
 import {
@@ -120,37 +123,82 @@ export function compactSnapshotForMcp(
   snapshot: DaemonSnapshot,
   maxBytes = MAX_TOOL_RESULT_BYTES - 16_384
 ): DaemonSnapshot {
+  const fits = (candidate: DaemonSnapshot): boolean =>
+    Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes;
+
   const pass1: DaemonSnapshot = {
     ...snapshot,
     runs: snapshot.runs.map(summarizeRunForCompactPayload)
   };
-  if (Buffer.byteLength(JSON.stringify(pass1), "utf8") <= maxBytes) {
+  if (fits(pass1)) {
     return pass1;
   }
 
-  const pass2: DaemonSnapshot = {
+  let current: DaemonSnapshot = {
     ...snapshot,
     runs: snapshot.runs.map(stripRunHeavyFieldsForSnapshot)
   };
-  if (Buffer.byteLength(JSON.stringify(pass2), "utf8") <= maxBytes) {
-    return pass2;
+  if (fits(current)) {
+    return current;
+  }
+
+  // Trim large benchmark leaderboard & local skill descriptions before dropping runs.
+  if (current.capabilities && current.capabilities.leaderboard.length > 40) {
+    current = {
+      ...current,
+      capabilities: {
+        ...current.capabilities,
+        leaderboard: current.capabilities.leaderboard.slice(0, 40)
+      }
+    };
+    if (fits(current)) return current;
+  }
+  if (current.decisionTools && current.decisionTools.length > 0) {
+    current = {
+      ...current,
+      decisionTools: current.decisionTools.slice(0, 80).map((t) => ({
+        ...t,
+        description: t.description.slice(0, 80)
+      }))
+    };
+    if (fits(current)) return current;
+  }
+  if (current.capabilities && current.capabilities.leaderboard.length > 0) {
+    current = {
+      ...current,
+      capabilities: {
+        ...current.capabilities,
+        leaderboard: []
+      }
+    };
+    if (fits(current)) return current;
+  }
+  if (current.capabilities && current.capabilities.entries.length > 80) {
+    current = {
+      ...current,
+      capabilities: {
+        ...current.capabilities,
+        entries: current.capabilities.entries.slice(0, 80)
+      }
+    };
+    if (fits(current)) return current;
   }
 
   // Always retain all active (running/queued) runs; progressively trim oldest finished runs.
-  const activeRuns = pass2.runs.filter((r) => isActiveRunStatus(r.status));
-  const finishedRuns = pass2.runs
+  const activeRuns = current.runs.filter((r) => isActiveRunStatus(r.status));
+  const finishedRuns = current.runs
     .filter((r) => !isActiveRunStatus(r.status))
     .sort((a, b) => b.enqueuedAt.localeCompare(a.enqueuedAt));
 
   const keptFinished: RunRecord[] = [];
   const baseSkeleton: DaemonSnapshot = {
-    ...snapshot,
+    ...current,
     runs: activeRuns,
     sessions: []
   };
 
-  let runningBytes = Buffer.byteLength(JSON.stringify(baseSkeleton), "utf8");
-  const budgetForRuns = Math.max(0, maxBytes - runningBytes - 32_768);
+  const runningBytes = Buffer.byteLength(JSON.stringify(baseSkeleton), "utf8");
+  const budgetForRuns = Math.max(0, maxBytes - runningBytes - 16_384);
   let usedRunBytes = 0;
 
   for (const run of finishedRuns) {
@@ -164,21 +212,27 @@ export function compactSnapshotForMcp(
 
   const keptRuns = [...activeRuns, ...keptFinished];
   const keptSessionIds = new Set(keptRuns.map((r) => r.sessionId));
-  const keptSessions = snapshot.sessions.filter((s) => keptSessionIds.has(s.sessionId));
+  const keptSessions = current.sessions.filter((s) => keptSessionIds.has(s.sessionId));
 
   const pass3: DaemonSnapshot = {
-    ...snapshot,
+    ...current,
     runs: keptRuns,
     sessions: keptSessions
   };
-  if (Buffer.byteLength(JSON.stringify(pass3), "utf8") <= maxBytes) {
+  if (fits(pass3)) {
     return pass3;
   }
 
-  return {
-    ...pass3,
-    sessions: []
+  // Final guaranteed valid DaemonSnapshot skeleton (preserves config & concurrency).
+  const minimal: DaemonSnapshot = {
+    config: current.config,
+    concurrency: current.concurrency,
+    runs: activeRuns,
+    sessions: [],
+    ...(current.backends ? { backends: current.backends } : {}),
+    ...(current.telemetry ? { telemetry: current.telemetry } : {})
   };
+  return minimal;
 }
 
 function formatSuccess(payload: Record<string, unknown>): CallToolResult {
@@ -342,13 +396,25 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .filter((r) => isActiveRunStatus(r.status))
           .map(summarizeRunForCompactPayload);
 
+        const decisionProvider = snapshot.config.routing.decisionProvider;
+        const preferredDecisionSkill =
+          decisionProvider.mode === "skill" && decisionProvider.skillName
+            ? {
+                name: decisionProvider.skillName,
+                ...(decisionProvider.skillPath ? { skillDir: decisionProvider.skillPath } : {})
+              }
+            : undefined;
+
         return formatSuccess({
           enabled: snapshot.config.enabled,
           triggerMode: snapshot.config.triggerMode,
           routing: {
             strategy: snapshot.config.routing.strategy,
+            hostRole: snapshot.config.routing.hostRole,
+            benchmarkPreset: snapshot.config.routing.benchmarkPreset,
             enableEmpiricalCalibration: snapshot.config.routing.enableEmpiricalCalibration,
-            decisionProviderMode: snapshot.config.routing.decisionProvider.mode
+            decisionProviderMode: decisionProvider.mode,
+            ...(preferredDecisionSkill ? { preferredDecisionSkill } : {})
           },
           permissionCeiling: snapshot.config.defaults.permissionCeiling,
           allowCallerOverride: snapshot.config.defaults.allowCallerOverride,
@@ -420,7 +486,33 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .min(100)
           .max(86_400_000)
           .optional()
-          .describe("Execution timeout in ms starting when the run transitions queued -> running.")
+          .describe("Execution timeout in ms starting when the run transitions queued -> running."),
+        taskScenario: TaskScenarioSchema.optional().describe(
+          "Optional host-classified scenario (coding|review|research|testing) in auto mode when using a local host skill/tool."
+        ),
+        taskComplexity: TaskComplexitySchema.optional().describe(
+          "Optional host-classified complexity (low|medium|high|extreme) in auto mode."
+        ),
+        decisionConfidence: z
+          .number()
+          .min(0)
+          .max(1)
+          .optional()
+          .describe("Optional host decision confidence (0..1)."),
+        decisionSource: z
+          .string()
+          .trim()
+          .min(1)
+          .max(80)
+          .optional()
+          .describe("Optional label of the host skill/tool that produced taskScenario/taskComplexity."),
+        decisionReason: z
+          .string()
+          .trim()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("Optional concise rationale for the host classification.")
       }
     },
     async (args, extra) => {
@@ -438,6 +530,13 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           ...(args.sessionId !== undefined ? { sessionId: args.sessionId } : {}),
           ...(args.batchId !== undefined ? { batchId: args.batchId } : {}),
           ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
+          ...(args.taskScenario !== undefined ? { taskScenario: args.taskScenario } : {}),
+          ...(args.taskComplexity !== undefined ? { taskComplexity: args.taskComplexity } : {}),
+          ...(args.decisionConfidence !== undefined
+            ? { decisionConfidence: args.decisionConfidence }
+            : {}),
+          ...(args.decisionSource !== undefined ? { decisionSource: args.decisionSource } : {}),
+          ...(args.decisionReason !== undefined ? { decisionReason: args.decisionReason } : {}),
           async: true
         });
 
@@ -646,11 +745,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args) => {
       try {
-        const snapshot = await daemonClient.getSnapshot();
+        // Return only view/runId to the model context; the MCP App iframe fetches
+        // full state via app-only `app_get_snapshot` (never leaks other runs or local skills to LLM).
         return formatSuccess({
           view: args?.view ?? "queue",
-          ...(args?.runId ? { runId: args.runId } : {}),
-          snapshot: compactSnapshotForMcp(snapshot)
+          ...(args?.runId ? { runId: args.runId } : {})
         });
       } catch (err) {
         return formatError(err);
@@ -967,9 +1066,9 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "App: Sync Benchmarks",
       description:
-        "On-demand sync of public benchmark priors (e.g. SWE-bench leaderboard) into ~/.submux/capabilities.json.",
+        "On-demand sync of public benchmark leaderboards (Artificial Analysis, LMArena, SWE-bench, LiveCodeBench, or custom URL/file) into ~/.submux/capabilities.json.",
       inputSchema: {
-        preset: z.enum(["swe-bench"]).optional(),
+        preset: BenchmarkPresetSchema.optional(),
         url: z.string().trim().optional(),
         filePath: z.string().trim().optional()
       },
@@ -989,7 +1088,47 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     }
   );
 
-  // 13. app_replay_routing
+  // 13. app_preview_routing
+  registerAppTool(
+    server,
+    "app_preview_routing",
+    {
+      title: "App: Preview Auto Routing",
+      description:
+        "Dry-run auto routing for a sample prompt (strictly read-only; returns classification, matched signals, selected model/effort, and candidate scores without executing).",
+      inputSchema: {
+        prompt: z.string().trim().min(1),
+        permission: PermissionLevelSchema.optional(),
+        taskScenario: TaskScenarioSchema.optional(),
+        taskComplexity: TaskComplexitySchema.optional(),
+        decisionConfidence: z.number().min(0).max(1).optional(),
+        decisionSource: z.string().trim().min(1).max(80).optional(),
+        decisionReason: z.string().trim().min(1).max(300).optional()
+      },
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const result = await daemonClient.previewRouting({
+          prompt: args.prompt,
+          ...(args.permission !== undefined ? { permission: args.permission } : {}),
+          ...(args.taskScenario !== undefined ? { taskScenario: args.taskScenario } : {}),
+          ...(args.taskComplexity !== undefined ? { taskComplexity: args.taskComplexity } : {}),
+          ...(args.decisionConfidence !== undefined
+            ? { decisionConfidence: args.decisionConfidence }
+            : {}),
+          ...(args.decisionSource !== undefined ? { decisionSource: args.decisionSource } : {}),
+          ...(args.decisionReason !== undefined ? { decisionReason: args.decisionReason } : {})
+        });
+        return formatSuccess({ preview: result.preview });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 14. app_replay_routing
   registerAppTool(
     server,
     "app_replay_routing",

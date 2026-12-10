@@ -4,6 +4,7 @@ import type {
   DecisionHttpFormat,
   DecisionProviderMode,
   FeedbackTag,
+  HostRole,
   PermissionLevel,
   RoutingDecisionSource,
   RunStatus,
@@ -39,7 +40,6 @@ export function resolveUiLocale(configured?: UiLocale, hostLocale?: string): Res
     }
     return detectBrowserLocale();
   }
-  // Before config snapshot finishes loading, prefer host/browser zh or zh-CN default.
   if (hostLocale && hostLocale.trim()) {
     return isZhTag(hostLocale) ? "zh-CN" : "en";
   }
@@ -141,6 +141,7 @@ export interface UiMessages {
     decisionHeading: string;
     decisionSources: Record<RoutingDecisionSource, string>;
     complexityLabels: Record<TaskComplexity, string>;
+    complexityShort: Record<TaskComplexity, string>;
     decisionConfidence: (pct: number) => string;
     decisionLatency: (ms: number) => string;
     decisionOverrideBadge: string;
@@ -167,11 +168,9 @@ export interface UiMessages {
   };
   profiles: {
     triggerTitle: string;
-    triggerDesc: string;
     saving: string;
     triggerModes: Record<TriggerMode, { label: string; desc: string }>;
     profilesTitle: (count: number) => string;
-    profilesDesc: string;
     newProfile: string;
     builtinBadge: string;
     toggleProfileTitle: string;
@@ -191,11 +190,14 @@ export interface UiMessages {
     cancel: string;
     saveProfile: string;
     autoTitle: string;
-    autoDesc: string;
     autoStrategyLabel: string;
-    autoStrategies: Record<AutoRoutingStrategy, { label: string; desc: string }>;
+    autoStrategies: Record<AutoRoutingStrategy, { label: string; title: string }>;
+    autoHostRoleLabel: string;
+    autoHostRoles: Record<HostRole, { label: string; desc: string }>;
     autoEmpiricalTitle: string;
-    autoEmpiricalDesc: string;
+    autoEmpiricalBadgeOff: string;
+    autoEmpiricalBadgeActive: (pairs: number) => string;
+    autoEmpiricalBadgeWarmup: (min: number) => string;
     autoProviderLabel: string;
     autoProviderModes: Record<DecisionProviderMode, string>;
     autoEndpointLabel: string;
@@ -211,33 +213,44 @@ export interface UiMessages {
     autoTimeoutLabel: string;
     autoSaveProvider: string;
     autoCancelDraft: string;
-    autoSkillSelectLabel: string;
+    autoSkillSearchPlaceholder: string;
     autoSkillRefresh: string;
     autoSkillEmpty: string;
-    autoSkillReadyBadge: string;
-    autoSkillNeedsScriptBadge: string;
-    autoSkillCredReadyBadge: string;
-    autoSkillCredEnvHint: (envVar: string) => string;
-    autoSkillEndpointLabel: string;
-    autoSkillEndpointPlaceholder: string;
-    transparencyTitle: string;
-    transparencySyncNow: string;
-    transparencyTuneAgents: string;
-    transparencySourceBenchmarkSynced: (source: string, count: number, dateStr: string) => string;
-    transparencySourceBenchmarkUnsynced: string;
-    transparencySourceTelemetryActive: (runs: number) => string;
-    transparencySourceTelemetryWarmup: (runs: number, min: number) => string;
-    transparencyFormula: (capPct: number, fitPct: number, spdPct: number, costPct: number) => string;
-    transparencyScenarioLabel: string;
-    transparencyComplexityLabel: string;
-    transparencyColModel: string;
-    transparencyColScore: string;
-    transparencyColProvenance: string;
-    transparencyColEmpirical: string;
-    transparencyCredibility: Record<CapabilitySource, string>;
-    transparencyNoProbedModels: string;
-    transparencyNoLocalRuns: string;
-    transparencyLocalRuns: (runs: number, successPct: number) => string;
+    autoSkillRecommendedBadge: string;
+    autoSkillHostDelegatedBadge: string;
+    autoSkillUseCustom: (name: string) => string;
+    autoSkillSelectedSummary: (name: string) => string;
+    previewTitle: string;
+    previewPlaceholder: string;
+    previewRunButton: string;
+    previewRunningButton: string;
+    previewTagLabel: string;
+    previewAssignLabel: string;
+    previewSignalsLabel: string;
+    rankingTitle: string;
+    rankingSyncNow: string;
+    rankingCustomUrlOption: string;
+    rankingCustomUrlPlaceholder: string;
+    rankingScopeInstalled: (count: number) => string;
+    rankingScopeFull: (count: number) => string;
+    rankingSortOverall: string;
+    rankingSyncedChip: (source: string, count: number, dateStr: string) => string;
+    rankingUnsyncedChip: string;
+    rankingColModel: string;
+    rankingColScore: string;
+    rankingColSource: string;
+    rankingColEmpirical: string;
+    rankingColBoardScore: string;
+    rankingColMetrics: string;
+    rankingColStatus: string;
+    rankingInstalledBadge: (agent: string) => string;
+    rankingNotInstalledBadge: string;
+    rankingCredibility: Record<CapabilitySource, string>;
+    rankingCredibilityTitle: Record<CapabilitySource, string>;
+    rankingNoProbedModels: string;
+    rankingNoLeaderboard: string;
+    rankingNoLocalRuns: string;
+    rankingLocalRuns: (runs: number, successPct: number) => string;
     replayButton: string;
     replayingButton: string;
     replayHeading: (cases: number) => string;
@@ -250,7 +263,6 @@ export interface UiMessages {
   };
   agents: {
     title: string;
-    desc: string;
     probing: string;
     refreshProbe: string;
     syncBenchmarks: string;
@@ -288,22 +300,16 @@ export interface UiMessages {
   };
   settings: {
     policyTitle: string;
-    policyDescBeforeCode: string;
-    policyDescAfterCode: string;
     saving: string;
     languageTitle: string;
-    languageDesc: string;
     languageOptions: Record<UiLocale, string>;
     maxConcurrentTitle: string;
-    maxConcurrentDesc: string;
     serializeWritesTitle: string;
     serializeWritesDesc: string;
     permissionCeilingTitle: string;
     permissionCeilingDesc: string;
     callerOverrideTitle: string;
-    callerOverrideDesc: string;
     idleExitTitle: string;
-    idleExitDesc: string;
     idleExitOptions: Array<{ label: string; ms: number }>;
     idleExitCustom: (seconds: number) => string;
     telemetryTitle: string;
@@ -312,9 +318,7 @@ export interface UiMessages {
     resetTelemetry: string;
     resettingTelemetry: string;
     hostsTitle: string;
-    hostsDesc: string;
     webUiCardTitle: string;
-    webUiCardDesc: string;
     webUiAlreadyInBrowser: string;
     webUiOpenButton: string;
     hostItems: Array<{ host: string; cmd: string }>;
@@ -329,7 +333,7 @@ const ZH_CN: UiMessages = {
     enabled: "已启用",
     paused: "已暂停",
     openWebButton: "Web 版 ↗",
-    openWebTitle: "在独立浏览器窗口打开 Localhost Web 控制台",
+    openWebTitle: "在独立浏览器打开本地控制台",
     noticeWebOpened: "已在浏览器打开 Web 控制台",
     noticeWebFallback: "请在终端运行 submux ui 打开 Web 控制台",
     switchLangLabel: "EN",
@@ -348,9 +352,9 @@ const ZH_CN: UiMessages = {
     noticeProbeUpdated: "后端探测已更新",
     noticeStopped: (runId) => `已停止 ${runId}`,
     noticeCleared: (count) => `已清理 ${count} 条已完成记录`,
-    noticeFeedbackSaved: "结果反馈已写入埋点账本",
+    noticeFeedbackSaved: "反馈已记录",
     noticeTelemetryReset: (count) => `已清空 ${count} 条埋点记录`,
-    noticeBenchmarksSynced: (count, source) => `已同步 ${count} 条基准先验（${source}）`,
+    noticeBenchmarksSynced: (count, source) => `已同步 ${count} 条榜单数据（${source}）`,
     transportDisconnected: "传输连接尚未建立。",
     authTitle: "Submux 本地控制台",
     authDescPart1: "通过 ",
@@ -382,8 +386,8 @@ const ZH_CN: UiMessages = {
     filterActive: (count) => `进行中 (${count})`,
     filterCompleted: (count) => `已完成 (${count})`,
     filterIssues: (count) => `已停止 / 异常 (${count})`,
-    emptyBeforeCode: "当前视图暂无任务。通过 ",
-    emptyAfterCode: " 派发任务后，可在此实时查看并发、流式日志与文件变更。",
+    emptyBeforeCode: "暂无任务，通过 ",
+    emptyAfterCode: " 派发后可在此查看进度、对话记录与变更。",
     statusLabel: (status, queuePosition) => {
       switch (status) {
         case "running":
@@ -443,8 +447,8 @@ const ZH_CN: UiMessages = {
       explicit: "显式默认",
       profile: "角色路由",
       session_inherit: "会话继承",
-      auto_rules: "自动规则",
-      auto_decision: "决策模型",
+      auto_rules: "内置规则",
+      auto_decision: "决策源",
       fallback: "安全兜底"
     },
     complexityLabels: {
@@ -453,12 +457,18 @@ const ZH_CN: UiMessages = {
       high: "高复杂度",
       extreme: "极高复杂度"
     },
+    complexityShort: {
+      low: "低",
+      medium: "中",
+      high: "高",
+      extreme: "极高"
+    },
     decisionConfidence: (pct) => `置信度 ${pct}%`,
-    decisionLatency: (ms) => `决策 ${ms}ms`,
+    decisionLatency: (ms) => `${ms}ms`,
     decisionOverrideBadge: "调用方覆盖",
     decisionPermissionClamped: (from, to) => `权限收紧 ${from} → ${to}`,
-    decisionFallbackLabel: "兜底原因",
-    decisionCandidatesLabel: "候选对比",
+    decisionFallbackLabel: "兜底",
+    decisionCandidatesLabel: "候选",
     metricsHeading: "耗时与活动",
     metricQueueWait: (label) => `排队 ${label}`,
     metricFirstEvent: (label) => `首事件 ${label}`,
@@ -487,24 +497,22 @@ const ZH_CN: UiMessages = {
   },
   profiles: {
     triggerTitle: "触发模式",
-    triggerDesc: "控制宿主 Agent 何时允许通过 submux 委派子任务。",
     saving: "保存中...",
     triggerModes: {
       explicit: {
         label: "仅显式触发",
-        desc: "仅在用户明确要求调用外部子智能体时委派。"
+        desc: "仅在用户手动指定时委派"
       },
       profile: {
-        label: "按角色路由（推荐）",
-        desc: "仅允许已启用的角色运行；已禁用角色会被硬拒绝（PROFILE_DISABLED）。"
+        label: "按角色路由",
+        desc: "仅运行下方已启用角色"
       },
       auto: {
         label: "智能自动路由",
-        desc: "自动识别任务场景与复杂度，结合能力先验矩阵与本机埋点选择最优模型与思考深度。"
+        desc: "自动打标并匹配模型与思考深度"
       }
     },
     profilesTitle: (count) => `路由角色 (${count})`,
-    profilesDesc: "每个角色固定后端、模型、思考深度与权限上限，绝不静默降级。",
     newProfile: "+ 新建角色",
     builtinBadge: "内置",
     toggleProfileTitle: "启用或禁用该角色",
@@ -519,100 +527,125 @@ const ZH_CN: UiMessages = {
     modalNameLabel: "角色名称",
     modalNamePlaceholder: "例如 文档与发布说明",
     modalWhenLabel: "适用场景",
-    modalWhenPlaceholder: "展示给宿主 Agent，用于判断何时选用该角色",
+    modalWhenPlaceholder: "宿主 Agent 选用该角色的依据",
     modalPermissionLabel: "权限级别",
     cancel: "取消",
     saveProfile: "保存角色",
-    autoTitle: "智能自动路由引擎",
-    autoDesc: "在「智能自动路由」模式下，未指定角色（或传 auto）时自动打标、评分选型并受本机埋点自校准。",
+    autoTitle: "智能自动路由",
     autoStrategyLabel: "路由偏好",
     autoStrategies: {
-      balanced: { label: "均衡（推荐）", desc: "兼顾质量、思考深度匹配与响应速度" },
-      quality: { label: "质量优先", desc: "优先高能力模型与更深推理" },
-      fast: { label: "速度优先", desc: "优先快速低成本模型与轻量思考" }
+      balanced: { label: "均衡", title: "能力 46% · 深度契合 28% · 速度 18% · 成本 8%" },
+      quality: { label: "质量优先", title: "能力 62% · 深度契合 26% · 速度 8% · 成本 4%" },
+      fast: { label: "速度优先", title: "能力 28% · 深度契合 22% · 速度 36% · 成本 14%" }
     },
-    autoEmpiricalTitle: "本机埋点贝叶斯自校准",
-    autoEmpiricalDesc: "根据 ~/.submux/telemetry.ndjson 的实测成功率与用户反馈动态微调候选分数。",
+    autoHostRoleLabel: "主 / 子协作模式",
+    autoHostRoles: {
+      "host-plan-sub-exec": {
+        label: "主思考 · 子执行",
+        desc: "主 Agent 拆解方案，子 Agent 轻量执行"
+      },
+      "sub-full": {
+        label: "主分派 · 子全权",
+        desc: "主 Agent 仅分派，子 Agent 负责思考与执行"
+      },
+      collaborative: {
+        label: "协同参与",
+        desc: "主子共同参与，按需并行与复核"
+      }
+    },
+    autoEmpiricalTitle: "本机埋点自校准",
+    autoEmpiricalBadgeOff: "已关闭",
+    autoEmpiricalBadgeActive: (pairs) => `已生效 · ${pairs} 组合`,
+    autoEmpiricalBadgeWarmup: (min) => `满 ${min} 次/组合生效`,
     autoProviderLabel: "任务打标决策源",
     autoProviderModes: {
-      rules: "内置确定性规则（默认，零延迟）",
-      skill: "本机 Agent 决策技能 / 工具（推荐）",
-      http: "外部决策服务（HTTP / System One）",
+      rules: "内置规则（0ms）",
+      skill: "本机 Agent 技能 / 工具",
+      http: "外部 HTTP 决策服务",
       command: "本地命令 Hook（stdio JSON）"
     },
     autoEndpointLabel: "决策服务 URL",
-    autoEndpointPlaceholder: "https://decision.example.com/api/openapi/decision/systemone",
+    autoEndpointPlaceholder: "https://decision.example.com/classify",
     autoHttpFormatLabel: "协议格式",
     autoHttpFormats: {
       generic: "通用 JSON ({ prompt } -> { scenario, complexity })",
-      "local-decision": "System One / local-decision (state + questions)",
-      "typesafe-ai": "TypeSafe Jev System One (state + questions)"
+      systemone: "System One (state + questions)"
     },
-    autoTokenEnvLabel: "Token 环境变量名（不存明文）",
-    autoTokenEnvPlaceholder: "ROUTER_PROD_TOKEN",
-    autoCommandLabel: "本地可执行命令",
+    autoTokenEnvLabel: "Token 环境变量名",
+    autoTokenEnvPlaceholder: "DECISION_API_TOKEN",
+    autoCommandLabel: "可执行命令",
     autoCommandPlaceholder: "node",
-    autoArgsLabel: "命令参数（空格分隔）",
+    autoArgsLabel: "命令参数",
     autoArgsPlaceholder: "/path/to/classifier.mjs",
-    autoTimeoutLabel: "决策超时 (ms)",
-    autoSaveProvider: "保存决策源",
+    autoTimeoutLabel: "超时 (ms)",
+    autoSaveProvider: "保存",
     autoCancelDraft: "取消",
-    autoSkillSelectLabel: "选择当前本机 Agent 已安装的决策技能 / 工具",
-    autoSkillRefresh: "刷新本机技能",
-    autoSkillEmpty:
-      "未在 ~/.gemini/config/skills、~/.codex/skills、~/.claude/skills 或 ~/.cursor/skills 发现决策类技能。",
-    autoSkillReadyBadge: "可执行",
-    autoSkillNeedsScriptBadge: "仅指引（无脚本）",
-    autoSkillCredReadyBadge: "本机凭证就绪",
-    autoSkillCredEnvHint: (envVar) => `需配置环境变量 ${envVar}`,
-    autoSkillEndpointLabel: "服务地址（可选，留空走技能默认）",
-    autoSkillEndpointPlaceholder: "https://decision.example.com",
-    transparencyTitle: "模型排行与数据源透明视图",
-    transparencySyncNow: "同步公开基准",
-    transparencyTuneAgents: "去 Agents 调优 →",
-    transparencySourceBenchmarkSynced: (source, count, dateStr) =>
-      `公开基准：${source}（已同步 ${count} 个模型 · ${dateStr}）`,
-    transparencySourceBenchmarkUnsynced: "公开基准：尚未同步外部榜单（当前仅使用内置经验先验）",
-    transparencySourceTelemetryActive: (runs) =>
-      `本机埋点：已累计 ${runs} 次实测（贝叶斯自校准已生效）`,
-    transparencySourceTelemetryWarmup: (runs, min) =>
-      `本机埋点：已累计 ${runs} 次（同组合达到 ${min} 次后自动参与校准）`,
-    transparencyFormula: (capPct, fitPct, spdPct, costPct) =>
-      `当前权重公式：能力先验 ${capPct}% + 深度契合 ${fitPct}% + 速度 ${spdPct}% + 成本 ${costPct}% + 本机埋点校准 (±0.22)`,
-    transparencyScenarioLabel: "场景",
-    transparencyComplexityLabel: "复杂度",
-    transparencyColModel: "排名 / 模型与推荐深度",
-    transparencyColScore: "综合分与拆解",
-    transparencyColProvenance: "数据来源与可信度",
-    transparencyColEmpirical: "本机实测",
-    transparencyCredibility: {
-      synced: "官方榜单实测 · 高可信",
-      override: "用户手动调优",
-      curated: "内置经验先验 · 非实时榜单",
-      inferred: "家族曲线推断 · 低置信"
+    autoSkillSearchPlaceholder: "搜索本机已安装技能，或输入自定义技能名...",
+    autoSkillRefresh: "刷新",
+    autoSkillEmpty: "未找到匹配的本机技能。",
+    autoSkillRecommendedBadge: "推荐",
+    autoSkillHostDelegatedBadge: "宿主调用",
+    autoSkillUseCustom: (name) => `使用自定义技能 /${name}`,
+    autoSkillSelectedSummary: (name) => `已选 /${name}（由宿主 Agent 按其 SKILL.md 执行）`,
+    previewTitle: "路由试测",
+    previewPlaceholder: "输入一段提示词或需求，测试打标与模型分配（不实际执行）...",
+    previewRunButton: "试测",
+    previewRunningButton: "计算中...",
+    previewTagLabel: "打标",
+    previewAssignLabel: "分配",
+    previewSignalsLabel: "信号",
+    rankingTitle: "模型排行",
+    rankingSyncNow: "同步",
+    rankingCustomUrlOption: "自定义 URL...",
+    rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
+    rankingScopeInstalled: (count) => `仅已接入 (${count})`,
+    rankingScopeFull: (count) => `完整榜单 (${count})`,
+    rankingSortOverall: "综合",
+    rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} 条 · ${dateStr}`,
+    rankingUnsyncedChip: "内置先验",
+    rankingColModel: "模型 · 深度",
+    rankingColScore: "综合分",
+    rankingColSource: "来源",
+    rankingColEmpirical: "实测",
+    rankingColBoardScore: "榜单分",
+    rankingColMetrics: "细分 · 耗时 / 成本",
+    rankingColStatus: "状态",
+    rankingInstalledBadge: (agent) => `已接入 · ${agent}`,
+    rankingNotInstalledBadge: "未接入",
+    rankingCredibility: {
+      synced: "实时榜单",
+      override: "已调优",
+      curated: "内置先验",
+      inferred: "家族推断"
     },
-    transparencyNoProbedModels: "尚未探测到可用模型，请先到 Agents 页点击「重新探测」。",
-    transparencyNoLocalRuns: "暂无实测",
-    transparencyLocalRuns: (runs, successPct) => `${runs} 次 · ${successPct}%`,
-    replayButton: "运行回放评测",
+    rankingCredibilityTitle: {
+      synced: "已命中当前同步的公开评测榜单实测数据",
+      override: "用户在 Agents 页手动覆盖的能力分",
+      curated: "当前榜单未收录该模型，使用内置基准先验",
+      inferred: "未知模型，按模型家族曲线推断"
+    },
+    rankingNoProbedModels: "未探测到可用模型，请到 Agents 页刷新探测。",
+    rankingNoLeaderboard: "尚未同步公开榜单，点击上方「同步」拉取完整排行。",
+    rankingNoLocalRuns: "—",
+    rankingLocalRuns: (runs, successPct) => `${runs}次 · ${successPct}%`,
+    replayButton: "回放评测",
     replayingButton: "评测中...",
-    replayHeading: (cases) => `量化回放对比（${cases} 条基准用例 · 静态默认 → 智能 auto）`,
-    replayMatchRate: (b, a) => `场景匹配率 ${b}% → ${a}%`,
-    replayOverthinkRate: (b, a) => `过度思考浪费 ${b}% → ${a}%`,
-    replayUnderProvisionRate: (b, a) => `欠配风险 ${b}% → ${a}%`,
-    replayRelLatency: (b, a) => `预估耗时 ${b}x → ${a}x`,
+    replayHeading: (cases) => `回放对比（${cases} 用例 · 静态默认 → 智能 auto）`,
+    replayMatchRate: (b, a) => `匹配率 ${b}% → ${a}%`,
+    replayOverthinkRate: (b, a) => `过度思考 ${b}% → ${a}%`,
+    replayUnderProvisionRate: (b, a) => `欠配 ${b}% → ${a}%`,
+    replayRelLatency: (b, a) => `耗时 ${b}x → ${a}x`,
     replayInvalidRate: (p) => `无效模型 ${p}%`,
     replayHistorical: (nr, nt, pk, pt) =>
-      `历史反馈回放：负反馈重路由 ${nr}/${nt} · 正反馈保持 ${pk}/${pt}`
+      `历史反馈：负反馈重路由 ${nr}/${nt} · 正反馈保持 ${pk}/${pt}`
   },
   agents: {
     title: "Agent CLI 后端",
-    desc: "守护进程在干净环境中探测本机 Agent 与可用模型，配置绝不保存明文密钥。",
     probing: "探测中...",
     refreshProbe: "重新探测",
-    syncBenchmarks: "同步基准",
+    syncBenchmarks: "同步榜单",
     syncingBenchmarks: "同步中...",
-    syncedBadge: (source) => `已同步基准 · ${source}`,
+    syncedBadge: (source) => source,
     available: "已就绪",
     unavailable: "不可用",
     plannedBadge: "规划中",
@@ -623,13 +656,13 @@ const ZH_CN: UiMessages = {
     hideModels: "收起目录",
     modelColHeader: "模型与思考深度",
     effortColHeader: "支持思考深度",
-    capabilityColHeader: "能力先验",
+    capabilityColHeader: "能力分",
     perfColHeader: "本机实测",
     capabilitySources: {
-      curated: "内置基准",
-      synced: "已同步",
+      curated: "内置先验",
+      synced: "实时榜单",
       inferred: "家族推断",
-      override: "自定义"
+      override: "已调优"
     },
     scenarioLabels: {
       coding: "编码",
@@ -640,41 +673,35 @@ const ZH_CN: UiMessages = {
     scoreShort: { coding: "编", review: "审", research: "研", testing: "测", speed: "速" },
     autoExcludedBadge: "不参与 auto",
     tuneButton: "调优",
-    tuneModalTitle: (model) => `能力先验调优：${model}`,
-    tuneAllowAuto: "允许智能 auto 自动选用此模型",
-    tuneScenariosLabel: "推荐适用场景",
-    tuneScoresLabel: "场景能力与速度评分（0–100）",
+    tuneModalTitle: (model) => `能力分覆盖：${model}`,
+    tuneAllowAuto: "允许智能 auto 选用此模型",
+    tuneScenariosLabel: "推荐场景",
+    tuneScoresLabel: "评分（0–100）",
     tuneResetDefault: "恢复默认",
-    tuneSave: "保存覆盖",
-    perfRunsSummary: (runs, successPct) => `实测 ${runs} 次 · 成功率 ${successPct}%`,
+    tuneSave: "保存",
+    perfRunsSummary: (runs, successPct) => `实测 ${runs} 次 · ${successPct}%`,
     perfCacheLabel: (pct) => `缓存 ${pct}%`,
-    noModelsCatalog: "未探测到模型目录，将在执行时由后端校验。",
-    codexDesc: "本机 Codex CLI 非交互执行与多轮续写后端",
-    claudePlannedDesc: "本机 Claude Code CLI 执行后端",
-    directApiPlannedDesc: "OpenAI / Anthropic / Gemini / Ollama 直连后端"
+    noModelsCatalog: "未探测到模型目录。",
+    codexDesc: "本机 Codex CLI",
+    claudePlannedDesc: "本机 Claude Code CLI",
+    directApiPlannedDesc: "OpenAI / Anthropic / Gemini / Ollama"
   },
   settings: {
     policyTitle: "通用与并发策略",
-    policyDescBeforeCode: "修改后自动保存到 ",
-    policyDescAfterCode: "。",
     saving: "保存中...",
     languageTitle: "界面语言",
-    languageDesc: "控制面板显示语言，随配置持久保存。",
     languageOptions: {
       "zh-CN": "简体中文",
       en: "English",
       auto: "跟随宿主（自动）"
     },
     maxConcurrentTitle: "最大并发子智能体数",
-    maxConcurrentDesc: "所有已连接 IDE 与终端窗口共享的全局执行槽位上限。",
     serializeWritesTitle: "同工作区写操作串行化",
-    serializeWritesDesc: "按真实路径与最近 .git 根目录归一化，阻止父子目录并发写冲突；只读任务免锁并行。",
+    serializeWritesDesc: "按 .git 根目录串行化写任务；只读任务并行免锁。",
     permissionCeilingTitle: "全局权限上限",
-    permissionCeilingDesc: "跨所有角色的硬上限；省略权限启动时默认最高仍为工作区写入。",
+    permissionCeilingDesc: "省略权限启动时最高仍默认为工作区写入。",
     callerOverrideTitle: "允许调用方覆盖模型/思考深度",
-    callerOverrideDesc: "关闭时调用方必须使用角色固定的模型与思考深度。",
-    idleExitTitle: "守护进程空闲自动退出",
-    idleExitDesc: "无运行/排队任务且无活跃 MCP/UI 连接超过设定时间后自动停止 submuxd。",
+    idleExitTitle: "空闲自动退出",
     idleExitOptions: [
       { label: "1 分钟", ms: 60_000 },
       { label: "5 分钟", ms: 300_000 },
@@ -683,20 +710,17 @@ const ZH_CN: UiMessages = {
       { label: "60 分钟", ms: 3_600_000 }
     ],
     idleExitCustom: (seconds) => `${seconds} 秒（自定义）`,
-    telemetryTitle: "决策与执行埋点账本",
-    telemetryDescBeforeCode: "以脱敏指标持久化至 ",
-    telemetryDescAfterCode: (runs) =>
-      `（不含提示词与密钥），清理任务列表不会删除历史实测；当前已累计 ${runs} 次任务。`,
+    telemetryTitle: "本机埋点账本",
+    telemetryDescBeforeCode: "脱敏指标存于 ",
+    telemetryDescAfterCode: (runs) => `（不含提示词与密钥），已累计 ${runs} 次。`,
     resetTelemetry: "清空埋点",
     resettingTelemetry: "清空中...",
-    hostsTitle: "独立 Web 控制台与多宿主接入",
-    hostsDesc: "Codex CLI、Claude Code、Cursor 等不支持内嵌 UI 的宿主可直接打开同款本地 Web 控制台；安装器自动合并配置不覆盖已有项。",
-    webUiCardTitle: "独立浏览器 Web 控制台",
-    webUiCardDesc: "与内嵌面板共用同一个本地 submuxd 守护进程，在任意浏览器打开管理全部任务与配置。",
-    webUiAlreadyInBrowser: "当前已在浏览器打开",
-    webUiOpenButton: "打开 Web 控制台 ↗",
+    hostsTitle: "Web 控制台与多宿主接入",
+    webUiCardTitle: "浏览器 Web 控制台",
+    webUiAlreadyInBrowser: "已在浏览器打开",
+    webUiOpenButton: "打开 Web 版 ↗",
     hostItems: [
-      { host: "Antigravity（原生 MCP App 插件）", cmd: "npx submux init --target antigravity" },
+      { host: "Antigravity（原生 MCP App）", cmd: "npx submux init --target antigravity" },
       { host: "Codex CLI（MCP + SKILL.md）", cmd: "npx submux init --target codex" },
       { host: "Claude Code（MCP + SKILL.md）", cmd: "npx submux init --target claude" },
       { host: "Cursor（MCP + Rules）", cmd: "npx submux init --target cursor" }
@@ -712,7 +736,7 @@ const EN: UiMessages = {
     enabled: "Enabled",
     paused: "Paused",
     openWebButton: "Web UI ↗",
-    openWebTitle: "Open Localhost Web UI in your default browser",
+    openWebTitle: "Open Localhost Web UI in your browser",
     noticeWebOpened: "Opened Web UI in browser",
     noticeWebFallback: "Run `submux ui` in your terminal to open the Web UI",
     switchLangLabel: "中文",
@@ -727,13 +751,13 @@ const EN: UiMessages = {
     snapshotFailedBeforeCode: "Unable to load daemon snapshot. Ensure ",
     snapshotFailedAfterCode: " is running.",
     retry: "Retry",
-    noticeSaved: "Configuration saved",
+    noticeSaved: "Saved",
     noticeProbeUpdated: "Backend probe updated",
     noticeStopped: (runId) => `Stopped ${runId}`,
     noticeCleared: (count) => `Cleared ${count} finished run(s)`,
-    noticeFeedbackSaved: "Feedback saved to telemetry ledger",
+    noticeFeedbackSaved: "Feedback saved",
     noticeTelemetryReset: (count) => `Cleared ${count} telemetry record(s)`,
-    noticeBenchmarksSynced: (count, source) => `Synced ${count} benchmark prior(s) (${source})`,
+    noticeBenchmarksSynced: (count, source) => `Synced ${count} entries (${source})`,
     transportDisconnected: "Transport not connected.",
     authTitle: "Submux Local Console",
     authDescPart1: "Open via ",
@@ -741,7 +765,7 @@ const EN: UiMessages = {
     authDescPart3: ".",
     authTokenLabel: "Daemon Bearer Token",
     authTokenPlaceholder: "64-character hex token",
-    authConnectButton: "Connect to Local Daemon"
+    authConnectButton: "Connect"
   },
   permissions: {
     "read-only": "read-only",
@@ -759,21 +783,21 @@ const EN: UiMessages = {
     refresh: "Refresh",
     clearing: "Clearing...",
     clearFinished: (count) => `Clear Finished (${count})`,
-    clearFinishedTitle: "Removes finished sessions while preserving queued and running sessions",
+    clearFinishedTitle: "Removes finished sessions while preserving active sessions",
     filtersAriaLabel: "Filter runs",
     filterAll: (count) => `All (${count})`,
     filterActive: (count) => `Active (${count})`,
     filterCompleted: (count) => `Completed (${count})`,
     filterIssues: (count) => `Stopped / Issues (${count})`,
-    emptyBeforeCode: "No runs in this view yet. Delegate a task via ",
-    emptyAfterCode: " to monitor concurrency, streaming logs, and diffs here.",
+    emptyBeforeCode: "No runs yet. Delegate via ",
+    emptyAfterCode: " to inspect transcripts, progress, and diffs.",
     statusLabel: (status, queuePosition) =>
       status === "queued" && queuePosition ? `queued #${queuePosition}` : status,
     turnLabel: (turnIndex) => `turn ${turnIndex}`,
     stop: "Stop",
     stopping: "Stopping...",
     inspect: "Inspect",
-    hideDetail: "Hide Detail",
+    hideDetail: "Hide",
     runIdLabel: "runId",
     sessionIdLabel: "sessionId",
     threadLabel: "thread",
@@ -781,22 +805,22 @@ const EN: UiMessages = {
     resultHeading: "Result",
     errorHeading: (code) => `Error (${code ?? "ERROR"})`,
     diffHeading: "File Diff Summary",
-    eventsHeading: (count) => `Streaming Events (${count})`,
+    eventsHeading: (count) => `Events (${count})`,
     loading: "Loading...",
-    reloadLogs: "Reload Logs",
-    fetchingEvents: "Fetching event stream...",
-    noEvents: "No events recorded yet.",
+    reloadLogs: "Reload",
+    fetchingEvents: "Fetching events...",
+    noEvents: "No events recorded.",
     chatDelegatedByHost: "Delegated Prompt",
     chatSubagentRole: "Subagent Reply",
     chatReadOnlyHint: "Read-only transcript",
     chatStepsSummary: (thoughts, tools, files) => {
       const parts: string[] = [];
       if (thoughts > 0) parts.push(`${thoughts} thoughts`);
-      if (tools > 0) parts.push(`${tools} tool calls`);
-      if (files > 0) parts.push(`${files} file changes`);
+      if (tools > 0) parts.push(`${tools} tools`);
+      if (files > 0) parts.push(`${files} files`);
       return `Execution steps (${parts.join(" · ")})`;
     },
-    chatQueuedWaiting: "Queued, waiting for an execution slot...",
+    chatQueuedWaiting: "Queued, waiting for a slot...",
     chatStreamingReply: "Subagent is running...",
     showRawEvents: (count) => `Raw Events & Debug IDs (${count})`,
     hideRawEvents: "Hide Raw Events",
@@ -807,12 +831,12 @@ const EN: UiMessages = {
     kpiFeedback: (pos, neg) => `feedback +${pos} / -${neg}`,
     decisionHeading: "Routing Decision",
     decisionSources: {
-      explicit: "Default Policy",
-      profile: "Profile Route",
-      session_inherit: "Session Inherit",
-      auto_rules: "Auto Rules",
-      auto_decision: "Decision Model",
-      fallback: "Safe Fallback"
+      explicit: "Default",
+      profile: "Profile",
+      session_inherit: "Inherited",
+      auto_rules: "Rules",
+      auto_decision: "Decision",
+      fallback: "Fallback"
     },
     complexityLabels: {
       low: "Low complexity",
@@ -820,15 +844,21 @@ const EN: UiMessages = {
       high: "High complexity",
       extreme: "Extreme complexity"
     },
-    decisionConfidence: (pct) => `conf ${pct}%`,
-    decisionLatency: (ms) => `route ${ms}ms`,
-    decisionOverrideBadge: "Caller override",
-    decisionPermissionClamped: (from, to) => `Permission clamped ${from} → ${to}`,
+    complexityShort: {
+      low: "Low",
+      medium: "Med",
+      high: "High",
+      extreme: "Max"
+    },
+    decisionConfidence: (pct) => `${pct}%`,
+    decisionLatency: (ms) => `${ms}ms`,
+    decisionOverrideBadge: "Override",
+    decisionPermissionClamped: (from, to) => `${from} → ${to}`,
     decisionFallbackLabel: "Fallback",
     decisionCandidatesLabel: "Candidates",
     metricsHeading: "Timing & Activity",
     metricQueueWait: (label) => `queue ${label}`,
-    metricFirstEvent: (label) => `first event ${label}`,
+    metricFirstEvent: (label) => `first ${label}`,
     metricRunDuration: (label) => `run ${label}`,
     metricTools: (count) => `tools ${count}`,
     metricThinking: (count) => `thinking ${count}`,
@@ -854,25 +884,22 @@ const EN: UiMessages = {
   },
   profiles: {
     triggerTitle: "Trigger Mode",
-    triggerDesc: "Controls when host agents are permitted to delegate tasks through submux.",
     saving: "Saving...",
     triggerModes: {
       explicit: {
         label: "Explicit Only",
-        desc: "Delegate only when the user explicitly requests an external subagent."
+        desc: "Delegate only when asked"
       },
       profile: {
-        label: "Profile Routing (Recommended)",
-        desc: "Only enabled profiles may run; disabled profiles are hard-rejected with PROFILE_DISABLED."
+        label: "Profile Routing",
+        desc: "Only enabled profiles may run"
       },
       auto: {
-        label: "Smart Auto Routing",
-        desc: "Classifies task scenario & complexity and selects optimal (model, reasoningEffort) via capability priors and local telemetry."
+        label: "Smart Auto",
+        desc: "Auto-tag tasks & pick model/effort"
       }
     },
     profilesTitle: (count) => `Routing Profiles (${count})`,
-    profilesDesc:
-      "Each Profile pins backend, model, reasoning effort, and permission ceiling with zero silent fallback.",
     newProfile: "+ New Profile",
     builtinBadge: "Built-in",
     toggleProfileTitle: "Enable or disable this profile",
@@ -887,101 +914,125 @@ const EN: UiMessages = {
     modalNameLabel: "Name",
     modalNamePlaceholder: "e.g. Documentation & Release Notes",
     modalWhenLabel: "When To Use",
-    modalWhenPlaceholder: "Guidance shown to host agents when selecting this profile",
+    modalWhenPlaceholder: "Guidance shown to host agents",
     modalPermissionLabel: "Permission Level",
     cancel: "Cancel",
-    saveProfile: "Save Profile",
-    autoTitle: "Smart Auto Routing Engine",
-    autoDesc: "When triggerMode is 'auto' and profile is omitted (or 'auto'), submux classifies tasks, scores available (model, effort) pairs, and calibrates from local telemetry.",
-    autoStrategyLabel: "Routing Preference",
+    saveProfile: "Save",
+    autoTitle: "Smart Auto Routing",
+    autoStrategyLabel: "Preference",
     autoStrategies: {
-      balanced: { label: "Balanced (Default)", desc: "Balances capability, effort alignment, and speed" },
-      quality: { label: "Quality First", desc: "Favors top reasoning models and deeper effort" },
-      fast: { label: "Speed First", desc: "Favors fast, lightweight models and lower latency" }
+      balanced: { label: "Balanced", title: "Capability 46% · Effort Fit 28% · Speed 18% · Cost 8%" },
+      quality: { label: "Quality First", title: "Capability 62% · Effort Fit 26% · Speed 8% · Cost 4%" },
+      fast: { label: "Speed First", title: "Capability 28% · Effort Fit 22% · Speed 36% · Cost 14%" }
     },
-    autoEmpiricalTitle: "Local Telemetry Bayesian Calibration",
-    autoEmpiricalDesc: "Continuously adjusts candidate scores using empirical success rates and feedback in ~/.submux/telemetry.ndjson.",
-    autoProviderLabel: "Task Decision Provider",
+    autoHostRoleLabel: "Host / Subagent Role",
+    autoHostRoles: {
+      "host-plan-sub-exec": {
+        label: "Host Plans · Sub Executes",
+        desc: "Host reasons & specs; subagent runs lighter"
+      },
+      "sub-full": {
+        label: "Host Dispatches · Sub Full",
+        desc: "Subagent handles both reasoning & execution"
+      },
+      collaborative: {
+        label: "Collaborative",
+        desc: "Host & subagents co-develop and cross-check"
+      }
+    },
+    autoEmpiricalTitle: "Local Telemetry Calibration",
+    autoEmpiricalBadgeOff: "Off",
+    autoEmpiricalBadgeActive: (pairs) => `Active · ${pairs} pair${pairs === 1 ? "" : "s"}`,
+    autoEmpiricalBadgeWarmup: (min) => `${min} runs/pair to activate`,
+    autoProviderLabel: "Task Classifier",
     autoProviderModes: {
-      rules: "Built-in Deterministic Rules (Default, 0ms)",
-      skill: "Local Agent Decision Skill / Tool (Recommended)",
-      http: "External Decision Service (HTTP / System One)",
-      command: "Local CLI Command Hook (stdio JSON)"
+      rules: "Built-in Rules (0ms)",
+      skill: "Local Agent Skill / Tool",
+      http: "External HTTP Endpoint",
+      command: "Local Command Hook (stdio JSON)"
     },
-    autoEndpointLabel: "Decision Endpoint URL",
-    autoEndpointPlaceholder: "https://decision.example.com/api/openapi/decision/systemone",
+    autoEndpointLabel: "Endpoint URL",
+    autoEndpointPlaceholder: "https://decision.example.com/classify",
     autoHttpFormatLabel: "Protocol Format",
     autoHttpFormats: {
       generic: "Generic JSON ({ prompt } -> { scenario, complexity })",
-      "local-decision": "System One / local-decision (state + questions)",
-      "typesafe-ai": "TypeSafe Jev System One (state + questions)"
+      systemone: "System One (state + questions)"
     },
-    autoTokenEnvLabel: "Token Env Var Name (no plaintext secret)",
-    autoTokenEnvPlaceholder: "ROUTER_PROD_TOKEN",
-    autoCommandLabel: "Executable Command",
+    autoTokenEnvLabel: "Token Env Var",
+    autoTokenEnvPlaceholder: "DECISION_API_TOKEN",
+    autoCommandLabel: "Command",
     autoCommandPlaceholder: "node",
-    autoArgsLabel: "Arguments (space-separated)",
+    autoArgsLabel: "Arguments",
     autoArgsPlaceholder: "/path/to/classifier.mjs",
     autoTimeoutLabel: "Timeout (ms)",
-    autoSaveProvider: "Save Provider",
+    autoSaveProvider: "Save",
     autoCancelDraft: "Cancel",
-    autoSkillSelectLabel: "Select a locally installed Agent decision skill / tool",
-    autoSkillRefresh: "Refresh Local Skills",
-    autoSkillEmpty:
-      "No decision skills found under ~/.gemini/config/skills, ~/.codex/skills, ~/.claude/skills, or ~/.cursor/skills.",
-    autoSkillReadyBadge: "Runnable",
-    autoSkillNeedsScriptBadge: "Guidance Only",
-    autoSkillCredReadyBadge: "Credentials Ready",
-    autoSkillCredEnvHint: (envVar) => `Set env ${envVar}`,
-    autoSkillEndpointLabel: "Service Base URL (optional, defaults to skill setting)",
-    autoSkillEndpointPlaceholder: "https://decision.example.com",
-    transparencyTitle: "Model Ranking & Data Provenance",
-    transparencySyncNow: "Sync Public Benchmarks",
-    transparencyTuneAgents: "Tune in Agents →",
-    transparencySourceBenchmarkSynced: (source, count, dateStr) =>
-      `Public Benchmark: ${source} (${count} models synced · ${dateStr})`,
-    transparencySourceBenchmarkUnsynced:
-      "Public Benchmark: Not synced yet (using built-in heuristic priors only)",
-    transparencySourceTelemetryActive: (runs) =>
-      `Local Telemetry: ${runs} run(s) recorded (Bayesian calibration active)`,
-    transparencySourceTelemetryWarmup: (runs, min) =>
-      `Local Telemetry: ${runs} run(s) recorded (calibrates once a pair reaches ${min} runs)`,
-    transparencyFormula: (capPct, fitPct, spdPct, costPct) =>
-      `Active weights: Capability ${capPct}% + Effort Fit ${fitPct}% + Speed ${spdPct}% + Cost ${costPct}% + Local Calibration (±0.22)`,
-    transparencyScenarioLabel: "Scenario",
-    transparencyComplexityLabel: "Complexity",
-    transparencyColModel: "Rank / Model & Best Effort",
-    transparencyColScore: "Score Breakdown",
-    transparencyColProvenance: "Source & Credibility",
-    transparencyColEmpirical: "Local Runs",
-    transparencyCredibility: {
-      synced: "Synced Leaderboard · High",
-      override: "Custom Override",
-      curated: "Built-in Prior · Heuristic",
-      inferred: "Family Curve · Low Confidence"
+    autoSkillSearchPlaceholder: "Search installed skills or enter a custom name...",
+    autoSkillRefresh: "Refresh",
+    autoSkillEmpty: "No matching local skills.",
+    autoSkillRecommendedBadge: "Recommended",
+    autoSkillHostDelegatedBadge: "Host Skill",
+    autoSkillUseCustom: (name) => `Use custom skill /${name}`,
+    autoSkillSelectedSummary: (name) => `Selected /${name} (invoked by host Agent per SKILL.md)`,
+    previewTitle: "Route Simulator",
+    previewPlaceholder: "Type any prompt or task to test tagging and model assignment (dry-run)...",
+    previewRunButton: "Test",
+    previewRunningButton: "Testing...",
+    previewTagLabel: "Tags",
+    previewAssignLabel: "Route",
+    previewSignalsLabel: "Signals",
+    rankingTitle: "Model Rankings",
+    rankingSyncNow: "Sync",
+    rankingCustomUrlOption: "Custom URL...",
+    rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
+    rankingScopeInstalled: (count) => `Installed (${count})`,
+    rankingScopeFull: (count) => `Full Board (${count})`,
+    rankingSortOverall: "Overall",
+    rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} · ${dateStr}`,
+    rankingUnsyncedChip: "Built-in Prior",
+    rankingColModel: "Model · Effort",
+    rankingColScore: "Score",
+    rankingColSource: "Source",
+    rankingColEmpirical: "Local",
+    rankingColBoardScore: "Board",
+    rankingColMetrics: "Breakdown · Time / Cost",
+    rankingColStatus: "Status",
+    rankingInstalledBadge: (agent) => `Installed · ${agent}`,
+    rankingNotInstalledBadge: "Not Installed",
+    rankingCredibility: {
+      synced: "Live Board",
+      override: "Custom",
+      curated: "Built-in",
+      inferred: "Inferred"
     },
-    transparencyNoProbedModels: "No probed models yet. Run Refresh Probe in Agents first.",
-    transparencyNoLocalRuns: "No runs yet",
-    transparencyLocalRuns: (runs, successPct) => `${runs}x · ${successPct}%`,
-    replayButton: "Run Replay Eval",
+    rankingCredibilityTitle: {
+      synced: "Matched against the synced live benchmark leaderboard",
+      override: "Manually overridden in Agents",
+      curated: "Model not present on current board; using built-in prior",
+      inferred: "Unknown model inferred from family curve"
+    },
+    rankingNoProbedModels: "No probed models yet. Refresh Probe in Agents.",
+    rankingNoLeaderboard: "Not synced yet. Click Sync to load the full leaderboard.",
+    rankingNoLocalRuns: "—",
+    rankingLocalRuns: (runs, successPct) => `${runs}x · ${successPct}%`,
+    replayButton: "Replay Eval",
     replayingButton: "Evaluating...",
-    replayHeading: (cases) => `Before → After Replay (${cases} golden cases · Static Default → Smart Auto)`,
+    replayHeading: (cases) => `Replay (${cases} golden cases · Static → Auto)`,
     replayMatchRate: (b, a) => `Match ${b}% → ${a}%`,
     replayOverthinkRate: (b, a) => `Overthink ${b}% → ${a}%`,
-    replayUnderProvisionRate: (b, a) => `Under-provision ${b}% → ${a}%`,
-    replayRelLatency: (b, a) => `Est. latency ${b}x → ${a}x`,
-    replayInvalidRate: (p) => `Invalid model ${p}%`,
+    replayUnderProvisionRate: (b, a) => `Under ${b}% → ${a}%`,
+    replayRelLatency: (b, a) => `Latency ${b}x → ${a}x`,
+    replayInvalidRate: (p) => `Invalid ${p}%`,
     replayHistorical: (nr, nt, pk, pt) =>
-      `Historical feedback: negative rerouted ${nr}/${nt} · positive kept ${pk}/${pt}`
+      `Feedback: negative rerouted ${nr}/${nt} · positive kept ${pk}/${pt}`
   },
   agents: {
     title: "Agent CLI Backends",
-    desc: "Daemon probes local agent binaries and model catalogs in a clean environment without storing plaintext secrets.",
     probing: "Probing...",
     refreshProbe: "Refresh Probe",
-    syncBenchmarks: "Sync Benchmarks",
+    syncBenchmarks: "Sync Board",
     syncingBenchmarks: "Syncing...",
-    syncedBadge: (source) => `Benchmarks synced · ${source}`,
+    syncedBadge: (source) => source,
     available: "Ready",
     unavailable: "Unavailable",
     plannedBadge: "Planned",
@@ -992,11 +1043,11 @@ const EN: UiMessages = {
     hideModels: "Hide",
     modelColHeader: "Model & Efforts",
     effortColHeader: "Reasoning Efforts",
-    capabilityColHeader: "Capability Prior",
+    capabilityColHeader: "Scores",
     perfColHeader: "Local Metrics",
     capabilitySources: {
       curated: "Built-in",
-      synced: "Synced",
+      synced: "Live Board",
       inferred: "Inferred",
       override: "Custom"
     },
@@ -1007,47 +1058,37 @@ const EN: UiMessages = {
       testing: "Testing"
     },
     scoreShort: { coding: "Code", review: "Rev", research: "Res", testing: "Test", speed: "Spd" },
-    autoExcludedBadge: "Excluded from auto",
+    autoExcludedBadge: "Excluded",
     tuneButton: "Tune",
-    tuneModalTitle: (model) => `Tune Capability Prior: ${model}`,
-    tuneAllowAuto: "Allow Smart Auto to select this model",
+    tuneModalTitle: (model) => `Override Scores: ${model}`,
+    tuneAllowAuto: "Allow Smart Auto selection",
     tuneScenariosLabel: "Recommended Scenarios",
-    tuneScoresLabel: "Capability & Speed Scores (0–100)",
-    tuneResetDefault: "Reset Default",
-    tuneSave: "Save Override",
-    perfRunsSummary: (runs, successPct) => `${runs} runs · ${successPct}% ok`,
+    tuneScoresLabel: "Scores (0–100)",
+    tuneResetDefault: "Reset",
+    tuneSave: "Save",
+    perfRunsSummary: (runs, successPct) => `${runs} runs · ${successPct}%`,
     perfCacheLabel: (pct) => `cache ${pct}%`,
-    noModelsCatalog: "No model catalog discovered yet.",
-    codexDesc: "Local Codex CLI non-interactive execution & session resume",
-    claudePlannedDesc: "Local Claude Code CLI execution adapter",
-    directApiPlannedDesc: "Direct OpenAI / Anthropic / Gemini / Ollama API adapter"
+    noModelsCatalog: "No models discovered.",
+    codexDesc: "Local Codex CLI",
+    claudePlannedDesc: "Local Claude Code CLI",
+    directApiPlannedDesc: "OpenAI / Anthropic / Gemini / Ollama"
   },
   settings: {
-    policyTitle: "General & Concurrency Policies",
-    policyDescBeforeCode: "Changes are persisted eagerly to ",
-    policyDescAfterCode: ".",
+    policyTitle: "General & Concurrency",
     saving: "Saving...",
-    languageTitle: "Interface Language",
-    languageDesc: "Display language for the Submux console, persisted in config.",
+    languageTitle: "Language",
     languageOptions: {
       "zh-CN": "简体中文",
       en: "English",
       auto: "Follow Host (Auto)"
     },
     maxConcurrentTitle: "Max Concurrent Subagents",
-    maxConcurrentDesc: "Global execution slot cap shared across all connected IDE and CLI windows.",
     serializeWritesTitle: "Serialize Same-Workspace Writes",
-    serializeWritesDesc:
-      "Normalizes paths via realpath + nearest .git root and prevents overlapping parent/child writes while letting read-only runs bypass locks.",
+    serializeWritesDesc: "Serializes writes per .git root; read-only runs execute in parallel.",
     permissionCeilingTitle: "Global Permission Ceiling",
-    permissionCeilingDesc:
-      "Hard upper bound across all profiles. Omitting permission on launch always defaults to workspace-write even when set to full-access.",
+    permissionCeilingDesc: "Omitting permission on launch still defaults to workspace-write.",
     callerOverrideTitle: "Allow Caller Model/Effort Override",
-    callerOverrideDesc:
-      "When disabled, callers must use each Profile's pinned model and reasoning effort.",
     idleExitTitle: "Daemon Idle Auto-Exit",
-    idleExitDesc:
-      "Automatically stops submuxd once no queued/running tasks or connected MCP/UI sessions remain.",
     idleExitOptions: [
       { label: "1 minute", ms: 60_000 },
       { label: "5 minutes", ms: 300_000 },
@@ -1056,22 +1097,17 @@ const EN: UiMessages = {
       { label: "60 minutes", ms: 3_600_000 }
     ],
     idleExitCustom: (seconds) => `${seconds}s (Custom)`,
-    telemetryTitle: "Decision & Execution Telemetry",
-    telemetryDescBeforeCode: "Stored locally in ",
-    telemetryDescAfterCode: (runs) =>
-      ` (metrics only, no prompts or secrets). Clearing finished runs keeps telemetry intact; ${runs} run(s) recorded.`,
-    resetTelemetry: "Reset Telemetry",
+    telemetryTitle: "Local Telemetry Ledger",
+    telemetryDescBeforeCode: "Anonymized metrics in ",
+    telemetryDescAfterCode: (runs) => ` (no prompts/secrets); ${runs} run(s) recorded.`,
+    resetTelemetry: "Reset",
     resettingTelemetry: "Resetting...",
-    hostsTitle: "Standalone Web UI & Multi-Host Setup",
-    hostsDesc:
-      "Terminal hosts without embedded MCP Apps (Codex CLI, Claude Code, Cursor) can open the exact same console in any browser; installers merge cleanly without overwriting existing MCP entries.",
-    webUiCardTitle: "Standalone Browser Web UI",
-    webUiCardDesc:
-      "Shares the exact same local submuxd daemon and opens in your default browser.",
-    webUiAlreadyInBrowser: "Active in browser",
+    hostsTitle: "Web UI & Host Integration",
+    webUiCardTitle: "Browser Web Console",
+    webUiAlreadyInBrowser: "Active",
     webUiOpenButton: "Open Web UI ↗",
     hostItems: [
-      { host: "Antigravity (Native MCP App Plugin)", cmd: "npx submux init --target antigravity" },
+      { host: "Antigravity (Native MCP App)", cmd: "npx submux init --target antigravity" },
       { host: "Codex CLI (MCP + SKILL.md)", cmd: "npx submux init --target codex" },
       { host: "Claude Code (MCP + SKILL.md)", cmd: "npx submux init --target claude" },
       { host: "Cursor (MCP + Rules)", cmd: "npx submux init --target cursor" }

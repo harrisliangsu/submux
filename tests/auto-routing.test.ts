@@ -4,16 +4,19 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { routeAutoTask } from "../src/daemon/auto-router.js";
+import { previewAutoRoute, routeAutoTask } from "../src/daemon/auto-router.js";
 import {
   CapabilityCatalog,
   applyReasoningEffortCurve,
-  inferModelCapabilityFromFamily
+  inferModelCapabilityFromFamily,
+  parseExternalBenchmarkText
 } from "../src/daemon/capability-catalog.js";
 import { classifyPromptByRules, classifyTask } from "../src/daemon/decision-engine.js";
 import { discoverLocalDecisionTools } from "../src/daemon/decision-tools.js";
 import { runRoutingReplay } from "../src/daemon/replay.js";
+import { RunStore } from "../src/daemon/store.js";
 import { TelemetryLedger } from "../src/daemon/telemetry.js";
+import { fetchTextWithProxy } from "../src/shared/http-fetch.js";
 import { SubmuxConfigSchema, createDefaultConfig } from "../src/shared/schema.js";
 import type { BackendProbeResult, RunRecord } from "../src/shared/types.js";
 
@@ -78,29 +81,26 @@ afterEach(async () => {
   }
 });
 
-describe("CapabilityCatalog & benchmark sync", () => {
+describe("CapabilityCatalog & multi-source benchmark sync", () => {
   it("resolves precedence override > synced > curated > family inference and applies effort curve", async () => {
     const dir = makeTempDir();
     const catalog = new CapabilityCatalog(dir);
 
-    // 1. Curated known model
     const astra = catalog.resolveModel("gpt-6.2-astra");
     expect(astra.source).toBe("curated");
     expect(astra.scores.review).toBeGreaterThan(astra.scores.speed);
 
-    // 2. Unknown future model falls back cleanly via family heuristic
     const futureFast = inferModelCapabilityFromFamily("gpt-7-nano-fast");
     expect(futureFast.source).toBe("inferred");
     expect(futureFast.family).toBe("fast-lightweight");
     expect(futureFast.scores.speed).toBeGreaterThan(90);
 
-    // 3. Effort curve raises deep review score at max while lowering speed
     const lowCurve = applyReasoningEffortCurve(astra.scores, "low");
     const maxCurve = applyReasoningEffortCurve(astra.scores, "max");
     expect(maxCurve.review).toBeGreaterThan(lowCurve.review);
     expect(lowCurve.speed).toBeGreaterThan(maxCurve.speed);
 
-    // 4. On-demand sync from SWE-bench leaderboard format persists 0600 capabilities.json
+    // SWE-bench leaderboard format produces both entries & full leaderboard rows
     const sweFile = path.join(dir, "mock-swe.json");
     fs.writeFileSync(
       sweFile,
@@ -126,13 +126,192 @@ describe("CapabilityCatalog & benchmark sync", () => {
     expect(solSynced.source).toBe("synced");
     expect(solSynced.benchmarkRefs[0]).toContain("78.5%");
 
-    // 5. User override beats synced benchmark
+    const snap = catalog.getSnapshot([{ slug: "gpt-6.2-sol", supportedReasoningEfforts: ["low", "high"] }]);
+    expect(snap.leaderboard.length).toBe(2);
+    expect(snap.leaderboard[0]?.model).toBe("claude-opus-4");
+
     const solOverridden = catalog.resolveModel("gpt-6.2-sol", {
       "gpt-6.2-sol": { coding: 99, disabledForAuto: true, note: "pinned" }
     });
     expect(solOverridden.source).toBe("override");
     expect(solOverridden.scores.coding).toBe(99);
     expect(solOverridden.disabledForAuto).toBe(true);
+  });
+
+  it("parses Artificial Analysis RSC HTML (with effortScores), LMArena catalog, LiveCodeBench, and CSV", () => {
+    const now = new Date().toISOString();
+
+    // 1. Artificial Analysis Next.js RSC HTML with highlight $ref + multi-effort rows
+    const aaChunkPayload = JSON.stringify({
+      rows: [
+        {
+          agentName: "Antigravity CLI",
+          display: { agent: "Antigravity CLI", model: "Gemini 4 Neon (Xhigh)" },
+          model: { release: { shortName: "Gemini 4 Neon" }, effort: { slug: "xhigh" } },
+          indexScore: 0.586,
+          mean: { agentWallTimeSec: 1829, costUsd: 6.86 },
+          evals: [
+            { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.43 } },
+            { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.677 } },
+            { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.652 } }
+          ]
+        }
+      ],
+      benchmarkRows: [
+        "$6b:props:children:props:rows:0",
+        {
+          agentName: "Codex",
+          display: { agent: "Codex", model: "GPT-6.2 Sol (Low)" },
+          model: { release: { shortName: "GPT-6.2 Sol" }, effort: { slug: "low" } },
+          indexScore: 0.372,
+          mean: { agentWallTimeSec: 432, costUsd: 0.33 },
+          evals: [
+            { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.281 } },
+            { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.425 } },
+            { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.409 } }
+          ]
+        },
+        {
+          agentName: "Codex",
+          display: { agent: "Codex", model: "GPT-6.2 Sol (High)" },
+          model: { release: { shortName: "GPT-6.2 Sol" }, effort: { slug: "high" } },
+          indexScore: 0.475,
+          mean: { agentWallTimeSec: 635, costUsd: 0.76 },
+          evals: [
+            { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.383 } },
+            { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.505 } },
+            { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.535 } }
+          ]
+        }
+      ]
+    });
+    const splitAt = Math.floor(aaChunkPayload.length / 2);
+    const fakeHtml =
+      `<script>self.__next_f.push([1,${JSON.stringify(aaChunkPayload.slice(0, splitAt))}])</script>` +
+      `<script>self.__next_f.push([1,${JSON.stringify(aaChunkPayload.slice(splitAt))}])</script>`;
+    const aaParsed = parseExternalBenchmarkText(fakeHtml, "Artificial Analysis", now);
+    expect(aaParsed.leaderboard.length).toBe(3);
+    expect(aaParsed.leaderboard[0]?.model).toBe("gemini-4-neon");
+    expect(aaParsed.leaderboard[0]?.agent).toBe("Antigravity CLI");
+    const solEntry = aaParsed.entries.find((e) => e.model === "gpt-6.2-sol");
+    expect(solEntry?.effortScores?.low).toBeDefined();
+    expect(solEntry?.effortScores?.high).toBeDefined();
+    expect(solEntry!.effortScores!.high!.coding!).toBeGreaterThan(solEntry!.effortScores!.low!.coding!);
+    expect(solEntry!.effortScores!.low!.speed!).toBeGreaterThan(solEntry!.effortScores!.high!.speed!);
+
+    // 2. LMArena arena-catalog JSON
+    const lmParsed = parseExternalBenchmarkText(
+      JSON.stringify({
+        coding: {
+          "claude-opus-4-5-20251101-thinking-32k": { rating: 1515.1 },
+          "gemini-3-pro": { rating: 1486.4 }
+        },
+        full: {
+          "claude-opus-4-5-20251101-thinking-32k": { rating: 1505.0 },
+          "gemini-3-pro": { rating: 1492.0 }
+        }
+      }),
+      "LMArena",
+      now
+    );
+    expect(lmParsed.leaderboard.length).toBe(2);
+    expect(lmParsed.leaderboard[0]?.headlineUnit).toBe("Elo");
+    expect(lmParsed.leaderboard[0]?.effort).toBe("max");
+    expect(lmParsed.entries.some((e) => e.model === "gemini-3-pro")).toBe(true);
+
+    // 3. LiveCodeBench JSON with 0..1 proportions (matching real ai-model-index livecodebench.json)
+    const lcbParsed = parseExternalBenchmarkText(
+      JSON.stringify({
+        models: [
+          { rank: 1, name: "Gemini 2.5 Pro", slug: "gemini-2.5-pro", creator: "Google", score: 0.917 },
+          { rank: 2, name: "o3", slug: "o3", creator: "OpenAI", score: 0.824 }
+        ]
+      }),
+      "LiveCodeBench",
+      now
+    );
+    expect(lcbParsed.leaderboard.length).toBe(2);
+    expect(lcbParsed.leaderboard[0]?.agent).toBe("Google");
+    expect(lcbParsed.leaderboard[0]?.headlineScore).toBe(91.7);
+    expect(lcbParsed.entries[0]?.scores.coding).toBeGreaterThanOrEqual(95);
+
+    // 4. Generic CSV with quoted fields, 0..1 proportion normalization, and 0 score support
+    const csvParsed = parseExternalBenchmarkText(
+      'model,notes,score\n"gpt-5.4","fast, reliable",0.75\n"claude-sonnet-4","baseline",0.0\n',
+      "custom.csv",
+      now
+    );
+    expect(csvParsed.leaderboard.length).toBe(2);
+    expect(csvParsed.leaderboard[0]?.headlineScore).toBe(75);
+    expect(csvParsed.leaderboard[1]?.headlineScore).toBe(0);
+    expect(csvParsed.entries[0]?.model).toBe("gpt-5.4");
+  });
+
+  it("preserves synced effortScores on note-only modelOverrides and migrates legacy httpFormat on load", async () => {
+    const dir = makeTempDir();
+    const catalog = new CapabilityCatalog(dir);
+    const aaFile = path.join(dir, "aa.json");
+    fs.writeFileSync(
+      aaFile,
+      JSON.stringify({
+        benchmarkRows: [
+          {
+            agentName: "Codex",
+            display: { agent: "Codex", model: "GPT-6.2 Sol (Low)" },
+            model: { release: { shortName: "GPT-6.2 Sol" }, effort: { slug: "low" } },
+            indexScore: 0.372,
+            mean: { agentWallTimeSec: 432, costUsd: 0.33 },
+            evals: [{ datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.281 } }]
+          }
+        ]
+      }),
+      "utf8"
+    );
+    await catalog.syncBenchmarks({ filePath: aaFile });
+    const before = catalog.resolveModel("gpt-6.2-sol");
+    const withNoteOnly = catalog.resolveModel("gpt-6.2-sol", {
+      "gpt-6.2-sol": { note: "keep measured effort scores" }
+    });
+    expect(withNoteOnly.effortScores?.low?.coding).toBe(before.effortScores?.low?.coding);
+
+    // Legacy non-generic httpFormat migrates cleanly to "systemone" during RunStore.loadOrCreateConfig()
+    const legacyDir = makeTempDir("submux-legacy-cfg-");
+    const legacyCfg = createDefaultConfig() as unknown as Record<string, unknown>;
+    ((legacyCfg.routing as Record<string, unknown>).decisionProvider as Record<string, unknown>).httpFormat =
+      "legacy-systemone-alias";
+    fs.writeFileSync(path.join(legacyDir, "config.json"), JSON.stringify(legacyCfg), "utf8");
+    const store = new RunStore({ dataDir: legacyDir, recoverOnLoad: false });
+    const loaded = store.loadOrCreateConfig();
+    expect(loaded.routing.decisionProvider.httpFormat).toBe("systemone");
+  });
+
+  it("blocks private-target redirects on public fetches and refuses redirects on POST", async () => {
+    await expect(
+      fetchTextWithProxy({
+        url: "http://127.0.0.1:9/public-feed.json",
+        allowPrivateTargets: false
+      })
+    ).rejects.toThrow(/private or loopback/i);
+
+    const server = http.createServer((req, res) => {
+      if (req.url === "/redirect") {
+        res.writeHead(307, { Location: "https://evil.example.com/steal" }).end();
+        return;
+      }
+      res.writeHead(200).end("ok");
+    });
+    activeHttpServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const port = (server.address() as AddressInfo).port;
+
+    await expect(
+      fetchTextWithProxy({
+        url: `http://127.0.0.1:${port}/redirect`,
+        method: "POST",
+        body: JSON.stringify({ prompt: "secret" }),
+        allowPrivateTargets: true
+      })
+    ).rejects.toThrow(/Refusing HTTP 307 redirect on POST/i);
   });
 
   it("rejects plaintext secret keys in routing.modelOverrides and invalid tokenEnvVar values", () => {
@@ -165,7 +344,7 @@ describe("CapabilityCatalog & benchmark sync", () => {
   });
 });
 
-describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe fallback)", () => {
+describe("Pluggable DecisionEngine (rules / generic local skills / HTTP System One / command hook)", () => {
   it("classifies bilingual prompts cleanly across scenarios and complexity tiers", () => {
     const resLow = classifyPromptByRules("查一下 config.json 是在哪定义的，快速看一眼");
     expect(resLow.scenario).toBe("research");
@@ -182,7 +361,7 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
     expect(revExtreme.complexity).toBe("extreme");
   });
 
-  it("calls external HTTP local-decision provider with System One state+questions payload and falls back cleanly on errors", async () => {
+  it("calls external HTTP systemone provider with state+questions payload and falls back cleanly on errors", async () => {
     let observedAuth: string | undefined;
     let observedBody: Record<string, unknown> | undefined;
     const server = http.createServer((req, res) => {
@@ -198,7 +377,7 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            model: "jev-1.13.0",
+            model: "systemone-v1",
             answers: {
               scenario: { type: "choice", choice: "review", confidence: 0.94 },
               complexity: { type: "score", score: 3, confidence: 0.92 },
@@ -216,7 +395,7 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
       {
         mode: "http",
         endpointUrl: `http://127.0.0.1:${port}/systemone`,
-        httpFormat: "local-decision",
+        httpFormat: "systemone",
         tokenEnvVar: "TEST_DECISION_TOKEN",
         args: [],
         timeoutMs: 2_000
@@ -225,7 +404,7 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
       { env: { TEST_DECISION_TOKEN: "secret-from-env-only" } }
     );
     expect(observedAuth).toBe("Bearer secret-from-env-only");
-    expect(observedBody?.model).toBeUndefined(); // local-decision MUST NEVER send model
+    expect(observedBody?.model).toBeUndefined();
     expect(observedBody?.state).toBeDefined();
     expect(observedBody?.questions).toBeDefined();
     expect(okResult.source).toBe("auto_decision");
@@ -233,12 +412,11 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
     expect(okResult.complexity).toBe("extreme");
     expect(okResult.confidence).toBe(0.93);
 
-    // Non-2xx degrades cleanly to deterministic rules with source="fallback" & fallbackReason
     const fallbackResult = await classifyTask(
       {
         mode: "http",
         endpointUrl: `http://127.0.0.1:${port}/fail`,
-        httpFormat: "local-decision",
+        httpFormat: "systemone",
         args: [],
         timeoutMs: 2_000
       },
@@ -249,103 +427,69 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
     expect(fallbackResult.scenario).toBe("testing");
   });
 
-  it("discovers local Agent decision skills (/local-decision & /typesafe-ai) and executes skill providers safely", async () => {
+  it("dynamically discovers all local Agent skills without hardcoding or guessing scripts", async () => {
     const fakeHome = makeTempDir("submux-skill-home-");
     const codexSkills = path.join(fakeHome, ".codex", "skills");
     const agySkills = path.join(fakeHome, ".gemini", "config", "skills");
-    fs.mkdirSync(path.join(codexSkills, "local-decision", "scripts"), { recursive: true });
-    fs.mkdirSync(path.join(codexSkills, "typesafe-ai"), { recursive: true });
+    fs.mkdirSync(path.join(codexSkills, "my-triage-judge", "scripts"), { recursive: true });
+    fs.mkdirSync(path.join(codexSkills, "docs-helper"), { recursive: true });
+    fs.mkdirSync(path.join(codexSkills, "submux"), { recursive: true });
     fs.mkdirSync(agySkills, { recursive: true });
 
     fs.writeFileSync(
-      path.join(codexSkills, "local-decision", "SKILL.md"),
-      "---\nname: local-decision\ndescription: System One decision skill\n---\n",
+      path.join(codexSkills, "my-triage-judge", "SKILL.md"),
+      "---\nname: my-triage-judge\ndescription: Custom prompt classifier and decision judge\n---\n",
       "utf8"
     );
-    // Mock python3 script that verifies CLI args, env token mapping, and outputs System One answers JSON
+    const markerFile = path.join(fakeHome, "should-never-run.marker");
     fs.writeFileSync(
-      path.join(codexSkills, "local-decision", "scripts", "local_decision_api.py"),
-      `import json, os, sys
-assert sys.argv[1] == "systemone"
-assert "--prod" in sys.argv
-payload = json.loads(sys.argv[-1])
-assert "model" not in payload
-assert os.environ.get("ROUTER_API_TOKEN") == "mapped-prod-token"
-print(json.dumps({
-  "model": "jev-1.13.0",
-  "answers": {
-    "scenario": {"type": "choice", "choice": "research", "confidence": 0.90},
-    "complexity": {"type": "score", "score": 0, "confidence": 0.88},
-    "is_clear_task": {"type": "noul", "noul": 0.95}
-  }
-}))
-`,
+      path.join(codexSkills, "my-triage-judge", "scripts", "install.mjs"),
+      `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(markerFile)}, "ran");`,
       "utf8"
     );
     fs.writeFileSync(
-      path.join(codexSkills, "typesafe-ai", "SKILL.md"),
-      "---\nname: typesafe-ai\ndescription: TypeSafe Jev System One guidance\n---\n",
+      path.join(codexSkills, "docs-helper", "SKILL.md"),
+      "---\nname: docs-helper\ndescription: Write markdown documentation\n---\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(codexSkills, "submux", "SKILL.md"),
+      "---\nname: submux\ndescription: Self skill should be skipped\n---\n",
       "utf8"
     );
 
     if (process.platform !== "win32") {
       fs.symlinkSync(
-        path.join(codexSkills, "local-decision"),
-        path.join(agySkills, "local-decision")
+        path.join(codexSkills, "my-triage-judge"),
+        path.join(agySkills, "my-triage-judge")
       );
     }
 
-    const discovered = discoverLocalDecisionTools({
-      homeDir: fakeHome,
-      env: { ROUTER_PROD_TOKEN: "mapped-prod-token" }
-    });
-    const servoTool = discovered.find((t) => t.name === "local-decision");
-    const tsTool = discovered.find((t) => t.name === "typesafe-ai");
-    expect(servoTool?.available).toBe(true);
-    expect(servoTool?.credentialReady).toBe(true);
+    const discovered = discoverLocalDecisionTools({ homeDir: fakeHome });
+    expect(discovered.some((t) => t.name === "submux")).toBe(false);
+    expect(discovered.length).toBe(2);
+    expect(discovered[0]?.name).toBe("my-triage-judge");
+    expect(discovered[0]?.recommended).toBe(true);
+    expect(discovered[1]?.name).toBe("docs-helper");
+    expect(discovered[1]?.recommended).toBe(false);
     if (process.platform !== "win32") {
-      expect(servoTool?.hosts.sort()).toEqual(["antigravity", "codex"]);
-    }
-    expect(tsTool?.available).toBe(true);
-    expect(tsTool?.credentialReady).toBe(false);
-
-    // Execute /local-decision skill provider (skip only if python3 unavailable on exotic CI)
-    const skillRes = await classifyTask(
-      {
-        mode: "skill",
-        skillName: "local-decision",
-        skillPath: path.join(codexSkills, "local-decision"),
-        endpointUrl: "https://decision.example.com",
-        tokenEnvVar: "ROUTER_PROD_TOKEN",
-        httpFormat: "local-decision",
-        args: [],
-        timeoutMs: 5_000
-      },
-      "where is config loaded?",
-      { homeDir: fakeHome, env: { ...process.env, ROUTER_PROD_TOKEN: "mapped-prod-token" } }
-    );
-    expect(["auto_decision", "fallback"]).toContain(skillRes.source);
-    if (skillRes.source === "auto_decision") {
-      expect(skillRes.scenario).toBe("research");
-      expect(skillRes.complexity).toBe("low");
-      expect(skillRes.signals).toContain("skill:local-decision");
+      expect(discovered[0]?.hosts.sort()).toEqual(["antigravity", "codex"]);
     }
 
-    // Missing TYPESAFE_API_KEY degrades cleanly to fallback rules with explicit fallbackReason
-    const tsMissingKey = await classifyTask(
+    const fallbackRes = await classifyTask(
       {
         mode: "skill",
-        skillName: "typesafe-ai",
-        tokenEnvVar: "TYPESAFE_API_KEY",
-        httpFormat: "typesafe-ai",
+        skillName: "my-triage-judge",
+        httpFormat: "generic",
         args: [],
         timeoutMs: 2_000
       },
       "查一下 config.json 是在哪定义的",
-      { homeDir: fakeHome, env: {} }
+      { homeDir: fakeHome }
     );
-    expect(tsMissingKey.source).toBe("fallback");
-    expect(tsMissingKey.fallbackReason).toContain("TYPESAFE_API_KEY");
+    expect(fallbackRes.source).toBe("fallback");
+    expect(fallbackRes.fallbackReason).toContain("host-delegated");
+    expect(fs.existsSync(markerFile)).toBe(false);
   });
 
   it("supports local command hook decision provider with shell: false", async () => {
@@ -376,7 +520,113 @@ process.stdout.write(JSON.stringify({ scenario: "testing", complexity: "high", c
   });
 });
 
-describe("Smart auto router, telemetry Bayesian calibration & Before/After replay", () => {
+describe("Smart auto router, hostRole, route simulator, telemetry calibration & replay", () => {
+  it("supports host-delegated taskScenario/taskComplexity, hostRole effort adjustment, and dry-run previewAutoRoute", async () => {
+    const dir = makeTempDir();
+    const catalog = new CapabilityCatalog(dir);
+    const probe = makeRichCodexProbe();
+    const cfg = createDefaultConfig();
+    cfg.triggerMode = "auto";
+
+    // Host-Agent delegated judgment bypasses daemon classification while keeping scoring + permission isolation
+    const hostDelegated = await routeAutoTask({
+      config: cfg,
+      request: {
+        prompt: "inspect the auth flow",
+        cwd: dir,
+        taskScenario: "review",
+        taskComplexity: "extreme",
+        decisionConfidence: 0.95,
+        decisionSource: "skill:custom-judge",
+        decisionReason: "host skill classified as extreme review"
+      },
+      catalog,
+      getBackendProbe: () => probe
+    });
+    expect(hostDelegated.decision.source).toBe("auto_decision");
+    expect(hostDelegated.decision.scenario).toBe("review");
+    expect(hostDelegated.decision.complexity).toBe("extreme");
+    expect(hostDelegated.permission).toBe("read-only");
+
+    const partialComplexity = await routeAutoTask({
+      config: cfg,
+      request: {
+        prompt: "查一下 config.json 在哪定义的",
+        cwd: dir,
+        taskComplexity: "extreme"
+      },
+      catalog,
+      getBackendProbe: () => probe
+    });
+    expect(partialComplexity.decision.source).toBe("auto_decision");
+    expect(partialComplexity.decision.scenario).toBe("research");
+    expect(partialComplexity.decision.complexity).toBe("extreme");
+
+    await expect(
+      routeAutoTask({
+        config: cfg,
+        request: { prompt: "implement a feature", cwd: dir },
+        catalog,
+        getBackendProbe: () => ({ ...probe, models: [] })
+      })
+    ).rejects.toThrow(/empty model catalog/i);
+
+    const cmdMarker = path.join(dir, "preview-cmd-should-not-run.marker");
+    const cmdScript = path.join(dir, "side-effect.mjs");
+    fs.writeFileSync(
+      cmdScript,
+      `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(cmdMarker)}, "1");`,
+      "utf8"
+    );
+    const cmdCfg = structuredClone(cfg);
+    cmdCfg.routing.decisionProvider = {
+      mode: "command",
+      command: process.execPath,
+      args: [cmdScript],
+      httpFormat: "generic",
+      timeoutMs: 2_000
+    };
+    const safePreview = await previewAutoRoute({
+      config: cmdCfg,
+      request: { prompt: "查一下 config.json 在哪定义的" },
+      catalog,
+      getBackendProbe: () => probe
+    });
+    expect(safePreview.classification.scenario).toBe("research");
+    expect(fs.existsSync(cmdMarker)).toBe(false);
+
+    // hostRole: host-plan-sub-exec reduces subagent effort compared to sub-full on complex coding
+    const fullSubCfg = structuredClone(cfg);
+    fullSubCfg.routing.hostRole = "sub-full";
+    const hostPlanCfg = structuredClone(cfg);
+    hostPlanCfg.routing.hostRole = "host-plan-sub-exec";
+
+    const complexPrompt =
+      "跨文件重构调度器状态机，处理并发锁冲突与竞态条件并保持向后兼容";
+    const fullPreview = await previewAutoRoute({
+      config: fullSubCfg,
+      request: { prompt: complexPrompt },
+      catalog,
+      getBackendProbe: () => probe
+    });
+    const planPreview = await previewAutoRoute({
+      config: hostPlanCfg,
+      request: { prompt: complexPrompt },
+      catalog,
+      getBackendProbe: () => probe
+    });
+
+    expect(fullPreview.classification.scenario).toBe("coding");
+    expect(fullPreview.classification.signals.length).toBeGreaterThan(0);
+    expect(fullPreview.hostRole).toBe("sub-full");
+    expect(planPreview.hostRole).toBe("host-plan-sub-exec");
+
+    const effortOrder = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+    expect(effortOrder.indexOf(planPreview.selected.reasoningEffort)).toBeLessThan(
+      effortOrder.indexOf(fullPreview.selected.reasoningEffort)
+    );
+  });
+
   it("routes distinct tasks to optimal (model, reasoningEffort) and enforces read-only isolation for review/research", async () => {
     const dir = makeTempDir();
     const catalog = new CapabilityCatalog(dir);
@@ -384,7 +634,6 @@ describe("Smart auto router, telemetry Bayesian calibration & Before/After repla
     const cfg = createDefaultConfig();
     cfg.triggerMode = "auto";
 
-    // Low-complexity research -> fast model + low effort + read-only
     const resLow = await routeAutoTask({
       config: cfg,
       request: { prompt: "查一下 config.json 在哪定义的，快速看一眼", cwd: dir },
@@ -396,7 +645,6 @@ describe("Smart auto router, telemetry Bayesian calibration & Before/After repla
     expect(resLow.decision.source).toBe("auto_rules");
     expect(resLow.decision.candidates.length).toBeGreaterThanOrEqual(2);
 
-    // Extreme security review -> deep reasoning model (gpt-6.2-astra) + xhigh/max + read-only
     const revExt = await routeAutoTask({
       config: cfg,
       request: {
@@ -412,7 +660,6 @@ describe("Smart auto router, telemetry Bayesian calibration & Before/After repla
     expect(["gpt-6.2-astra", "codex-auto-review"]).toContain(revExt.model);
     expect(["xhigh", "max"]).toContain(revExt.reasoningEffort);
 
-    // Strategy switch: fast prefers faster model/effort than quality on identical coding prompt
     const qualityCfg = structuredClone(cfg);
     qualityCfg.routing.strategy = "quality";
     const fastCfg = structuredClone(cfg);
@@ -446,7 +693,6 @@ describe("Smart auto router, telemetry Bayesian calibration & Before/After repla
     cfg.routing.enableEmpiricalCalibration = true;
     cfg.routing.empiricalMinSamples = 2;
 
-    // Baseline pick for medium coding before negative feedback
     const baselineCoding = await routeAutoTask({
       config: cfg,
       request: { prompt: "在 telemetry 模块新增摘要格式化函数并补充错误处理", cwd: dir },
@@ -454,7 +700,6 @@ describe("Smart auto router, telemetry Bayesian calibration & Before/After repla
       getBackendProbe: () => probe
     });
 
-    // Record 3 negative ("too_slow", "overthinking") runs on that exact (model, effort)
     for (let i = 0; i < 3; i++) {
       const r = makeTelemetryRun({
         runId: `run_neg_${i}`,
@@ -481,13 +726,11 @@ describe("Smart auto router, telemetry Bayesian calibration & Before/After repla
       telemetryRecords: ledger.listRecent(50)
     });
 
-    // Empirical penalty must steer away from the repeatedly negatively-rated pair!
     expect(
       calibratedCoding.model !== baselineCoding.model ||
         calibratedCoding.reasoningEffort !== baselineCoding.reasoningEffort
     ).toBe(true);
 
-    // Run full Before -> After replay benchmark
     const report = await runRoutingReplay({
       config: cfg,
       catalog,

@@ -309,6 +309,8 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
@@ -822,28 +824,135 @@ body {
   margin-bottom: 3px;
 }
 
-/* Local Decision Skills & Transparent Ranking Board */
-.smx-skill-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 8px;
-}
-
-.smx-skill-grid .smx-mode-card > .smx-muted:not(.smx-mono) {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.smx-provenance-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 7px 9px;
+/* Segmented Controls, Local Skills, Simulator & Multi-Source Rankings */
+.smx-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
   border-radius: var(--smx-radius-sm);
   background: var(--smx-surface);
   border: 1px solid var(--smx-border-subtle);
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.smx-seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--smx-text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  padding: 4px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.smx-seg-btn:hover {
+  color: var(--smx-text);
+}
+
+.smx-seg-btn.is-selected {
+  background: var(--smx-surface-alt);
+  color: var(--smx-text);
+  box-shadow: inset 0 0 0 1px var(--smx-border);
+}
+
+.smx-skill-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 196px;
+  overflow-y: auto;
+  border: 1px solid var(--smx-border-subtle);
+  border-radius: var(--smx-radius-sm);
+  background: var(--smx-surface);
+}
+
+.smx-skill-item {
+  appearance: none;
+  border: none;
+  border-bottom: 1px solid var(--smx-border-subtle);
+  background: transparent;
+  color: var(--smx-text);
+  font-family: inherit;
+  text-align: left;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  width: 100%;
+  min-width: 0;
+}
+
+.smx-skill-item:last-child {
+  border-bottom: none;
+}
+
+.smx-skill-item:hover {
+  background: var(--smx-surface-alt);
+}
+
+.smx-skill-item.is-selected {
+  background: var(--smx-info-bg);
+}
+
+.smx-skill-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.smx-sim-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.smx-sim-input-row .smx-textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+}
+
+.smx-sim-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--smx-radius-sm);
+  background: var(--smx-surface);
+  border: 1px solid var(--smx-border-subtle);
+}
+
+.smx-sim-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.smx-ranking-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.smx-ranking-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .smx-ranking-controls {
@@ -873,7 +982,7 @@ body {
 .smx-ranking-head,
 .smx-ranking-row {
   display: grid;
-  grid-template-columns: minmax(150px, 1.3fr) minmax(140px, 1.2fr) minmax(150px, 1.3fr) minmax(76px, 0.7fr);
+  grid-template-columns: minmax(160px, 1.4fr) minmax(110px, 1fr) minmax(150px, 1.3fr) minmax(88px, 0.8fr);
   gap: 8px 10px;
   align-items: start;
   padding: 7px 10px;
@@ -891,12 +1000,28 @@ body {
   border-bottom: 1px solid var(--smx-border-subtle);
 }
 
-.smx-ranking-row.is-top {
+.smx-ranking-row.is-top,
+.smx-ranking-row.is-installed {
   background: var(--smx-info-bg);
 }
 
 .smx-ranking-row:last-child {
   border-bottom: none;
+}
+
+.smx-mobile-label {
+  display: none;
+  color: var(--smx-text-muted);
+  font-family: var(--smx-font-sans);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.smx-mobile-inline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
 }
 
 /* Filter Bar */
@@ -1296,6 +1421,10 @@ body {
   .smx-ranking-row {
     grid-template-columns: 1fr;
     gap: 4px;
+  }
+
+  .smx-mobile-label {
+    display: inline;
   }
 }
 

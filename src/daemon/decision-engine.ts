@@ -1,7 +1,5 @@
 import { spawn } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { discoverLocalDecisionTools } from "./decision-tools.js";
+import { fetchTextWithProxy } from "../shared/http-fetch.js";
 import { TaskComplexitySchema, TaskScenarioSchema } from "../shared/schema.js";
 import type {
   DecisionProviderConfig,
@@ -30,39 +28,129 @@ interface SignalRule {
 
 const SCENARIO_RULES: Record<TaskScenario, SignalRule[]> = {
   review: [
-    { tag: "code_review", pattern: /(代码审查|审查|评审|code\s*review|pr\s*review|diff\s*review|second\s*opinion|第二意见|review\s*(一下|下|这|本次|当前)|\breview\b.*\bdiff\b|\bdiff\b.*\breview\b)/i, weight: 4 },
-    { tag: "audit", pattern: /(审计|漏洞|安全检查|隐患|边界缺陷|bug\s*hunt|security\s*audit|audit\b|inspect\s+diff)/i, weight: 3.5 },
-    { tag: "architecture_review", pattern: /(架构评审|风险评估|并发隐患|review\s+(this|the|my|our))/i, weight: 3 },
-    { tag: "readonly_check", pattern: /(只读审查|只看不改|read-only\s+review|do\s+not\s+modify)/i, weight: 2 }
+    {
+      tag: "code_review",
+      pattern:
+        /(代码审查|审查|评审|code\s*review|pr\s*review|diff\s*review|second\s*opinion|第二意见|review\s*(一下|下|这|本次|当前)|\breview\b.*\bdiff\b|\bdiff\b.*\breview\b)/i,
+      weight: 4
+    },
+    {
+      tag: "audit",
+      pattern:
+        /(审计|漏洞|安全检查|隐患|边界缺陷|bug\s*hunt|security\s*audit|audit\b|inspect\s+diff)/i,
+      weight: 3.5
+    },
+    {
+      tag: "architecture_review",
+      pattern: /(架构评审|风险评估|并发隐患|review\s+(this|the|my|our))/i,
+      weight: 3
+    },
+    {
+      tag: "readonly_check",
+      pattern: /(只读审查|只看不改|read-only\s+review|do\s+not\s+modify)/i,
+      weight: 2
+    }
   ],
   research: [
-    { tag: "explore", pattern: /(探索|调研|梳理|盘点|分析一下|了解一下|explore|research|survey|investigate)/i, weight: 3.5 },
-    { tag: "trace", pattern: /(调用链|在哪定义|哪里调用|入口在哪|追踪|源码逻辑|call\s*chain|where\s+is|find\s+all|grep|trace\s+how)/i, weight: 3.5 },
-    { tag: "log_analysis", pattern: /(日志分析|排查日志|解释一下|explain\s+how|summarize\s+the\s+codebase|read\s+and\s+summarize)/i, weight: 3 },
-    { tag: "lookup", pattern: /(查一下|看看.*怎么实现|列出所有|list\s+all\s+endpoints|how\s+does\s+.*work)/i, weight: 2.5 }
+    {
+      tag: "explore",
+      pattern: /(探索|调研|梳理|盘点|分析一下|了解一下|explore|research|survey|investigate)/i,
+      weight: 3.5
+    },
+    {
+      tag: "trace",
+      pattern:
+        /(调用链|在哪定义|哪里调用|入口在哪|追踪|源码逻辑|call\s*chain|where\s+is|find\s+all|grep|trace\s+how)/i,
+      weight: 3.5
+    },
+    {
+      tag: "log_analysis",
+      pattern:
+        /(日志分析|排查日志|解释一下|explain\s+how|summarize\s+the\s+codebase|read\s+and\s+summarize)/i,
+      weight: 3
+    },
+    {
+      tag: "lookup",
+      pattern: /(查一下|看看.*怎么实现|列出所有|list\s+all\s+endpoints|how\s+does\s+.*work)/i,
+      weight: 2.5
+    }
   ],
   testing: [
-    { tag: "unit_test", pattern: /(单测|单元测试|集成测试|测试覆盖|测试用例|unit\s*test|integration\s*test|vitest|jest|pytest|mocha)/i, weight: 4 },
-    { tag: "run_tests", pattern: /(跑测试|运行测试|执行测试|run\s+(the\s+)?tests?|npm\s+test|verify\s+fix)/i, weight: 3.5 },
-    { tag: "repro_debug", pattern: /(复现|排错|修.*失败|failing\s+test|repro(duce)?|flaky\s+test|regression\s+test)/i, weight: 3 }
+    {
+      tag: "unit_test",
+      pattern:
+        /(单测|单元测试|集成测试|测试覆盖|测试用例|unit\s*test|integration\s*test|vitest|jest|pytest|mocha)/i,
+      weight: 4
+    },
+    {
+      tag: "run_tests",
+      pattern: /(跑测试|运行测试|执行测试|run\s+(the\s+)?tests?|npm\s+test|verify\s+fix)/i,
+      weight: 3.5
+    },
+    {
+      tag: "repro_debug",
+      pattern: /(复现|排错|修.*失败|failing\s+test|repro(duce)?|flaky\s+test|regression\s+test)/i,
+      weight: 3
+    }
   ],
   coding: [
-    { tag: "implement", pattern: /(实现|新增|开发|编写|补齐|接入|改造|implement|build|create|add\s+a?\s*(new\s+)?feature|write\s+a?\s*module)/i, weight: 3.5 },
-    { tag: "refactor", pattern: /(重构|拆分|迁移|优化架构|refactor|migrate|rewrite|extract\s+module)/i, weight: 3.5 },
-    { tag: "fix_bug", pattern: /(修复|修一下|改一下|调整|更新文案|fix\s+(the|a|this)?\s*(bug|typo|issue|crash|leak)|patch\b|rename\b)/i, weight: 3 }
+    {
+      tag: "implement",
+      pattern:
+        /(实现|新增|开发|编写|补齐|接入|改造|implement|build|create|add\s+a?\s*(new\s+)?feature|write\s+a?\s*module)/i,
+      weight: 3.5
+    },
+    {
+      tag: "refactor",
+      pattern: /(重构|拆分|迁移|优化架构|refactor|migrate|rewrite|extract\s+module)/i,
+      weight: 3.5
+    },
+    {
+      tag: "fix_bug",
+      pattern:
+        /(修复|修一下|改一下|调整|更新文案|fix\s+(the|a|this)?\s*(bug|typo|issue|crash|leak)|patch\b|rename\b)/i,
+      weight: 3
+    }
   ]
 };
 
 const COMPLEXITY_BOOST_RULES: SignalRule[] = [
-  { tag: "concurrency_race", pattern: /(并发|竞态|死锁|原子性|锁冲突|race\s*condition|deadlock|mutex|atomic|thread-?safe)/i, weight: 2.2 },
-  { tag: "security_crypto", pattern: /(安全|鉴权|权限绕过|注入|加密|csrf|xss|ssrf|auth(entication|orization)?\s*bypass|vulnerability|security)/i, weight: 2.0 },
-  { tag: "architecture_cross_file", pattern: /(跨文件|全仓|端到端|状态机|调度器|重构整个|架构|分布式|cross-?file|end-to-end|architecture|state\s*machine|scheduler|multi-?module)/i, weight: 1.8 },
-  { tag: "deep_thorough", pattern: /(深度|彻底|全面|严格|极端边界|复杂|极难|thorough|deep|comprehensive|edge\s*cases?|invariant)/i, weight: 1.4 }
+  {
+    tag: "concurrency_race",
+    pattern: /(并发|竞态|死锁|原子性|锁冲突|race\s*condition|deadlock|mutex|atomic|thread-?safe)/i,
+    weight: 2.2
+  },
+  {
+    tag: "security_crypto",
+    pattern:
+      /(安全|鉴权|权限绕过|注入|加密|csrf|xss|ssrf|auth(entication|orization)?\s*bypass|vulnerability|security)/i,
+    weight: 2.0
+  },
+  {
+    tag: "architecture_cross_file",
+    pattern:
+      /(跨文件|全仓|端到端|状态机|调度器|重构整个|架构|分布式|cross-?file|end-to-end|architecture|state\s*machine|scheduler|multi-?module)/i,
+    weight: 1.8
+  },
+  {
+    tag: "deep_thorough",
+    pattern: /(深度|彻底|全面|严格|极端边界|复杂|极难|thorough|deep|comprehensive|edge\s*cases?|invariant)/i,
+    weight: 1.4
+  }
 ];
 
 const COMPLEXITY_REDUCE_RULES: SignalRule[] = [
-  { tag: "trivial_edit", pattern: /(拼写|错别字|改个文案|改个名|顺手|简单|一行|小改|typo|one-?line|quick\s+fix|minor|trivial|rename\s+variable|format\b)/i, weight: 2.0 },
-  { tag: "quick_lookup", pattern: /(快速|查一下|看一眼|哪里定义|quick\s+check|where\s+is|list\s+files|find\s+file)/i, weight: 1.6 }
+  {
+    tag: "trivial_edit",
+    pattern:
+      /(拼写|错别字|改个文案|改个名|顺手|简单|一行|小改|typo|one-?line|quick\s+fix|minor|trivial|rename\s+variable|format\b)/i,
+    weight: 2.0
+  },
+  {
+    tag: "quick_lookup",
+    pattern: /(快速|查一下|看一眼|哪里定义|quick\s+check|where\s+is|list\s+files|find\s+file)/i,
+    weight: 1.6
+  }
 ];
 
 export function classifyPromptByRules(
@@ -74,7 +162,7 @@ export function classifyPromptByRules(
   const signals: string[] = [];
 
   const scenarioScores: Record<TaskScenario, number> = {
-    coding: 0.5, // slight default bias when prompt is purely imperative without explicit review/research/test markers
+    coding: 0.5,
     review: 0,
     research: 0,
     testing: 0
@@ -89,7 +177,6 @@ export function classifyPromptByRules(
     }
   }
 
-  // Permission hint breaks ties safely without overriding explicit strong signals.
   if (requestedPermission === "read-only") {
     scenarioScores.review += 0.6;
     scenarioScores.research += 0.8;
@@ -103,7 +190,6 @@ export function classifyPromptByRules(
   const [topScenario, topScore] = rankedScenarios[0]!;
   const secondScore = rankedScenarios[1]?.[1] ?? 0;
 
-  // Compute complexity score (baseline ~1.2 -> medium).
   let complexityNumeric = 1.2;
 
   for (const rule of COMPLEXITY_BOOST_RULES) {
@@ -119,7 +205,6 @@ export function classifyPromptByRules(
     }
   }
 
-  // Length & multi-step structure hints.
   if (text.length > 600) {
     complexityNumeric += 0.9;
     signals.push("complex:long_prompt");
@@ -148,7 +233,10 @@ export function classifyPromptByRules(
 
   const margin = Math.max(0, topScore - secondScore);
   const confidence = Number(
-    Math.min(0.96, Math.max(0.52, 0.55 + margin * 0.09 + Math.min(signals.length, 4) * 0.03)).toFixed(2)
+    Math.min(
+      0.96,
+      Math.max(0.52, 0.55 + margin * 0.09 + Math.min(signals.length, 4) * 0.03)
+    ).toFixed(2)
   );
 
   const signalSummary = signals.length > 0 ? signals.slice(0, 4).join(", ") : "default_coding";
@@ -172,9 +260,8 @@ const SCORE_INDEX_TO_COMPLEXITY: readonly TaskComplexity[] = [
 ];
 
 /**
- * Builds a System One bundled typed-question payload aligned with both
- * `/local-decision` (`POST /api/openapi/decision/systemone`, never passing `model`)
- * and `/typesafe-ai` (TypeSafe Jev System One primitives: choice + score + companion noul).
+ * Builds a standard System One bundled typed-question payload
+ * (`state` + `questions` with `choice`, `score`, and `noul` primitives).
  */
 export function buildSystemOneDecisionPayload(
   prompt: string,
@@ -236,7 +323,7 @@ function parseDecisionPayload(raw: unknown): {
   }
   const obj = raw as Record<string, unknown>;
 
-  // Format 1: Official System One response `{ model?, answers: { scenario, complexity, is_clear_task? } }`.
+  // Format 1: Standard System One response `{ model?, answers: { scenario, complexity, is_clear_task? } }`.
   const answers =
     obj.answers && typeof obj.answers === "object"
       ? (obj.answers as Record<string, unknown>)
@@ -337,7 +424,6 @@ export async function callHttpDecisionProvider(
     throw new Error("HTTP decision provider requires endpointUrl.");
   }
   const env = opts.env ?? process.env;
-  const fetchImpl = opts.fetchFn ?? fetch;
   const token = provider.tokenEnvVar ? env[provider.tokenEnvVar]?.trim() : undefined;
 
   const headers: Record<string, string> = {
@@ -349,7 +435,7 @@ export async function callHttpDecisionProvider(
   }
 
   const body =
-    provider.httpFormat === "local-decision" || provider.httpFormat === "typesafe-ai"
+    provider.httpFormat === "systemone"
       ? buildSystemOneDecisionPayload(prompt, opts.requestedPermission)
       : {
           prompt: prompt.slice(0, 4000),
@@ -357,18 +443,23 @@ export async function callHttpDecisionProvider(
           complexities: ["low", "medium", "high", "extreme"]
         };
 
-  const res = await fetchImpl(provider.endpointUrl, {
+  const res = await fetchTextWithProxy({
+    url: provider.endpointUrl,
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(provider.timeoutMs)
+    timeoutMs: provider.timeoutMs,
+    maxBytes: 256 * 1024,
+    allowPrivateTargets: true,
+    env,
+    ...(opts.fetchFn ? { fetchFn: opts.fetchFn } : {})
   });
 
   if (!res.ok) {
     throw new Error(`Decision endpoint returned HTTP ${res.status}.`);
   }
 
-  const json = (await res.json()) as unknown;
+  const json = JSON.parse(res.text) as unknown;
   const parsed = parseDecisionPayload(json);
 
   return {
@@ -384,48 +475,87 @@ export async function callHttpDecisionProvider(
   };
 }
 
+const MAX_COMMAND_OUTPUT_BYTES = 64 * 1024;
+
 function runSpawnedJsonCommand(
   command: string,
   args: string[],
   timeoutMs: number,
-  opts: { stdinPayload?: string; env?: NodeJS.ProcessEnv } = {}
+  opts: { stdinPayload?: string } = {}
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     // Invariant 8: strictly shell: false.
     const child = spawn(command, args, {
       shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
-      ...(opts.env ? { env: opts.env } : {})
+      stdio: ["pipe", "pipe", "pipe"]
     });
 
     const outChunks: Buffer[] = [];
-    const errChunks: Buffer[] = [];
+    let outBytes = 0;
+    let errBytes = 0;
     let settled = false;
+    let killTimer: NodeJS.Timeout | undefined;
 
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
+    const terminateChild = (): void => {
+      try {
         child.kill("SIGTERM");
-        reject(new Error(`Decision command timed out after ${timeoutMs}ms.`));
+      } catch {
+        // Ignore if already exited.
       }
-    }, timeoutMs);
+      killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // Ignore if already exited.
+        }
+      }, 1_000);
+      killTimer.unref?.();
+    };
 
-    child.stdout.on("data", (chunk: Buffer) => outChunks.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
-    child.once("error", (err) => {
+    const fail = (err: Error, shouldKill = false): void => {
       if (!settled) {
         settled = true;
         clearTimeout(timer);
+        if (shouldKill) {
+          terminateChild();
+        } else if (killTimer) {
+          clearTimeout(killTimer);
+        }
         reject(err);
       }
+    };
+
+    const timer = setTimeout(() => {
+      fail(new Error(`Decision command timed out after ${timeoutMs}ms.`), true);
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      outBytes += chunk.length;
+      if (outBytes > MAX_COMMAND_OUTPUT_BYTES) {
+        fail(new Error("Decision command stdout exceeded 64 KiB limit."), true);
+        return;
+      }
+      outChunks.push(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      errBytes += chunk.length;
+      if (errBytes > MAX_COMMAND_OUTPUT_BYTES) {
+        fail(new Error("Decision command stderr exceeded 64 KiB limit."), true);
+      }
+    });
+    child.once("error", (err) => {
+      fail(err);
     });
     child.once("close", (code) => {
+      if (killTimer) clearTimeout(killTimer);
       if (!settled) {
         settled = true;
         clearTimeout(timer);
         if (code !== 0) {
-          const errText = Buffer.concat(errChunks).toString("utf8").trim();
-          reject(new Error(`Decision command exited with code ${code}: ${errText || "no stderr"}`));
+          // Never embed raw stderr text in fallbackReason/telemetry.
+          reject(new Error(`Decision command exited with code ${code ?? "unknown"}.`));
           return;
         }
         resolve(Buffer.concat(outChunks).toString("utf8").trim());
@@ -473,125 +603,24 @@ export async function callCommandDecisionProvider(
   };
 }
 
+/**
+ * Local Agent skill mode is strictly host-Agent delegated (zero guessed script execution).
+ *
+ * The host Agent reads `routing.preferredDecisionSkill` from `submux_status`, invokes that
+ * skill per its own `SKILL.md` (preserving its auth/URL/flags), and passes `taskScenario` /
+ * `taskComplexity` into `submux_run`. When a direct caller invokes the daemon without
+ * supplying those fields, degrade cleanly to deterministic rules with an explicit note.
+ */
 export async function callSkillDecisionProvider(
-  provider: DecisionProviderConfig,
-  prompt: string,
-  opts: {
-    requestedPermission?: PermissionLevel;
-    env?: NodeJS.ProcessEnv;
-    fetchFn?: typeof fetch;
-    homeDir?: string;
-  } = {}
+  provider: DecisionProviderConfig
 ): Promise<TaskClassificationResult> {
-  const startMs = Date.now();
-  const env = opts.env ?? process.env;
   const skillName = provider.skillName?.trim();
   if (!skillName) {
     throw new Error("Skill decision provider requires skillName.");
   }
-
-  // Resolve skill directory from explicit skillPath or local discovery.
-  let skillDir = provider.skillPath?.trim();
-  let discoveredScript: string | undefined;
-  if (!skillDir || !fs.existsSync(skillDir)) {
-    const discovered = discoverLocalDecisionTools({
-      ...(opts.homeDir ? { homeDir: opts.homeDir } : {}),
-      env
-    }).find((t) => t.name === skillName || t.id === skillName);
-    if (discovered) {
-      skillDir = discovered.skillDir;
-      discoveredScript = discovered.scriptPath;
-    }
-  }
-
-  if (skillName === "local-decision") {
-    const apiScript =
-      discoveredScript ??
-      (skillDir ? path.join(skillDir, "scripts", "local_decision_api.py") : undefined);
-    if (!apiScript || !fs.existsSync(apiScript)) {
-      throw new Error("Local /local-decision script (scripts/local_decision_api.py) not found.");
-    }
-    const baseUrl = provider.endpointUrl?.trim() || "https://decision.example.com";
-    const payload = buildSystemOneDecisionPayload(prompt, opts.requestedPermission);
-
-    // Map configured tokenEnvVar (or ROUTER_PROD_TOKEN) -> ROUTER_API_TOKEN only in child env.
-    const childEnv: NodeJS.ProcessEnv = { ...env };
-    const envVarName = provider.tokenEnvVar?.trim() || (env.ROUTER_PROD_TOKEN ? "ROUTER_PROD_TOKEN" : undefined);
-    if (envVarName && env[envVarName]?.trim()) {
-      childEnv.ROUTER_API_TOKEN = env[envVarName]!.trim();
-    }
-
-    const stdout = await runSpawnedJsonCommand(
-      "python3",
-      [apiScript, "systemone", "--prod", "--base-url", baseUrl, JSON.stringify(payload)],
-      provider.timeoutMs,
-      { env: childEnv }
-    );
-    const parsed = parseDecisionPayload(JSON.parse(stdout) as unknown);
-    return {
-      scenario: parsed.scenario,
-      complexity: parsed.complexity,
-      confidence: parsed.confidence,
-      source: "auto_decision",
-      signals: ["skill:local-decision"],
-      reason: parsed.reason ?? `Skill /local-decision classified as ${parsed.scenario}/${parsed.complexity}`,
-      decisionMs: Math.max(0, Date.now() - startMs)
-    };
-  }
-
-  if (skillName === "typesafe-ai") {
-    const endpointUrl = provider.endpointUrl?.trim() || "https://api.typesafe.ai/v1/ask";
-    const tokenEnvVar = provider.tokenEnvVar?.trim() || "TYPESAFE_API_KEY";
-    if (!env[tokenEnvVar]?.trim()) {
-      throw new Error(`Environment variable '${tokenEnvVar}' is not set for /typesafe-ai.`);
-    }
-    const httpRes = await callHttpDecisionProvider(
-      {
-        ...provider,
-        mode: "http",
-        endpointUrl,
-        httpFormat: "typesafe-ai",
-        tokenEnvVar
-      },
-      prompt,
-      opts
-    );
-    return {
-      ...httpRes,
-      signals: ["skill:typesafe-ai"],
-      reason: `Skill /typesafe-ai · ${httpRes.reason}`
-    };
-  }
-
-  // Generic local Agent skill with executable script.
-  const scriptPath = discoveredScript ?? (provider.command ? provider.command : undefined);
-  if (!scriptPath || !fs.existsSync(scriptPath)) {
-    throw new Error(`Skill '/${skillName}' has no executable classifier script.`);
-  }
-  const ext = path.extname(scriptPath).toLowerCase();
-  const runtimeCmd =
-    ext === ".py" ? "python3" : ext === ".js" || ext === ".mjs" ? process.execPath : scriptPath;
-  const runtimeArgs =
-    runtimeCmd === scriptPath ? [...provider.args] : [scriptPath, ...provider.args];
-
-  const stdout = await runSpawnedJsonCommand(runtimeCmd, runtimeArgs, provider.timeoutMs, {
-    stdinPayload: JSON.stringify({
-      prompt: prompt.slice(0, 4000),
-      scenarios: ["coding", "review", "research", "testing"],
-      complexities: ["low", "medium", "high", "extreme"]
-    }),
-    env
-  });
-  const parsed = parseDecisionPayload(JSON.parse(stdout) as unknown);
-  return {
-    scenario: parsed.scenario,
-    complexity: parsed.complexity,
-    confidence: parsed.confidence,
-    source: "auto_decision",
-    signals: [`skill:${skillName}`],
-    reason: parsed.reason ?? `Skill /${skillName} classified as ${parsed.scenario}/${parsed.complexity}`,
-    decisionMs: Math.max(0, Date.now() - startMs)
-  };
+  throw new Error(
+    `Skill '/${skillName}' is host-delegated (pass taskScenario/taskComplexity from host Agent).`
+  );
 }
 
 /**
@@ -616,7 +645,7 @@ export async function classifyTask(
   const startMs = Date.now();
   try {
     if (provider.mode === "skill") {
-      return await callSkillDecisionProvider(provider, prompt, opts);
+      return await callSkillDecisionProvider(provider);
     }
     if (provider.mode === "http") {
       return await callHttpDecisionProvider(provider, prompt, opts);
@@ -625,12 +654,13 @@ export async function classifyTask(
   } catch (err) {
     const fallbackReason = err instanceof Error ? err.message : String(err);
     const rules = classifyPromptByRules(prompt, opts.requestedPermission);
-    const label = provider.mode === "skill" && provider.skillName ? `/${provider.skillName}` : provider.mode;
+    const label =
+      provider.mode === "skill" && provider.skillName ? `/${provider.skillName}` : provider.mode;
     return {
       ...rules,
       source: "fallback",
-      fallbackReason: `${label} failed: ${fallbackReason}`.slice(0, 240),
-      reason: `${rules.reason} (fallback after ${label} error)`,
+      fallbackReason: `${label}: ${fallbackReason}`.slice(0, 240),
+      reason: `${rules.reason} (fallback after ${label})`,
       decisionMs: Math.max(0, Date.now() - startMs)
     };
   }

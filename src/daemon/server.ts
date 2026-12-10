@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 import type { AdapterRegistry } from "../adapters/types.js";
 import {
   EnqueueRunRequestSchema,
+  PreviewRoutingRequestSchema,
   ReplayRoutingRequestSchema,
   SUBMUX_VERSION,
   SubmitFeedbackRequestSchema,
@@ -23,7 +24,7 @@ import {
   type SchedulerNotification,
   type SubmuxConfig
 } from "../shared/types.js";
-import { routeAutoTask } from "./auto-router.js";
+import { defaultPermissionForScenario, previewAutoRoute, routeAutoTask } from "./auto-router.js";
 import { CapabilityCatalog } from "./capability-catalog.js";
 import { discoverLocalDecisionTools } from "./decision-tools.js";
 import {
@@ -445,6 +446,30 @@ export class DaemonServer {
         return;
       }
 
+      if (method === "POST" && pathname === "/api/routing/preview") {
+        const raw = await readJsonBody(req);
+        const parsed = PreviewRoutingRequestSchema.parse(raw);
+        const cfg = this.scheduler.getConfig();
+        let probe: BackendProbeResult | undefined;
+        if (this.getBackendProbe) {
+          probe = this.getBackendProbe(cfg.defaults.backend);
+        } else if (this.adapters) {
+          probe =
+            this.adapters.getCachedProbe(cfg.defaults.backend) ??
+            (await this.adapters.probe(cfg.defaults.backend));
+        }
+        const preview = await previewAutoRoute({
+          config: cfg,
+          request: parsed,
+          catalog: this.capabilities,
+          ...(probe ? { getBackendProbe: () => probe } : {}),
+          telemetrySummary: this.telemetry.getSummary(),
+          telemetryRecords: this.telemetry.listRecent(200)
+        });
+        sendJson(res, 200, { preview });
+        return;
+      }
+
       if (method === "POST" && pathname === "/api/routing/replay") {
         const raw = await readJsonBody(req);
         const parsed = ReplayRoutingRequestSchema.parse(raw);
@@ -588,7 +613,8 @@ export class DaemonServer {
           ...(inheritedProfileId ? { inheritedProfileId } : {})
         });
 
-        // Re-check live config after any async decision call so concurrent tightening cannot be bypassed.
+        // Re-check live config (enabled, matched profile enabled/permission, and global ceiling)
+        // after any async decision call so concurrent tightening cannot be bypassed.
         const latestConfig = this.scheduler.getConfig();
         if (!latestConfig.enabled) {
           throw new SubmuxError(
@@ -597,10 +623,40 @@ export class DaemonServer {
             403
           );
         }
+        let liveProfilePermission = resolvedPolicy.permission;
+        if (resolvedPolicy.profileId) {
+          const latestProfile = latestConfig.profiles.find((p) => p.id === resolvedPolicy.profileId);
+          const isExplicitProfileRun =
+            resolvedPolicy.decision.source === "profile" ||
+            resolvedPolicy.decision.source === "session_inherit";
+          if (!latestProfile || !latestProfile.enabled) {
+            if (isExplicitProfileRun) {
+              throw new SubmuxError(
+                "PROFILE_DISABLED",
+                `Profile '${resolvedPolicy.profileId}' was disabled before enqueue.`,
+                403,
+                { profileId: resolvedPolicy.profileId }
+              );
+            }
+            // In auto mode, detach disabled profile and enforce scenario default permission.
+            delete resolvedPolicy.profileId;
+            const scenario = resolvedPolicy.decision.scenario;
+            if (
+              scenario === "coding" ||
+              scenario === "review" ||
+              scenario === "research" ||
+              scenario === "testing"
+            ) {
+              liveProfilePermission = defaultPermissionForScenario(scenario);
+            }
+          } else {
+            liveProfilePermission = latestProfile.permission;
+          }
+        }
         const finalProbe = probeLookup?.(resolvedPolicy.backend);
         const finalPermission = clampPermission({
           requested: resolvedPolicy.permission,
-          profilePermission: resolvedPolicy.permission,
+          profilePermission: liveProfilePermission,
           permissionCeiling: latestConfig.defaults.permissionCeiling,
           supportedPermissions: finalProbe?.supportedPermissions ?? [
             "read-only",

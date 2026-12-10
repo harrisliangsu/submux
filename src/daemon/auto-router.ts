@@ -1,5 +1,9 @@
 import type { CapabilityCatalog } from "./capability-catalog.js";
-import { classifyTask, type TaskClassificationResult } from "./decision-engine.js";
+import {
+  classifyPromptByRules,
+  classifyTask,
+  type TaskClassificationResult
+} from "./decision-engine.js";
 import { clampPermission, resolveRunPolicy, type ResolvedRunPolicy } from "./policy.js";
 import {
   buildEmpiricalIndex,
@@ -13,8 +17,10 @@ import {
   type BackendProbeResult,
   type EnqueueRunRequest,
   type PermissionLevel,
+  type PreviewRoutingRequest,
   type RoutingDecision,
   type RoutingDecisionCandidate,
+  type RoutingPreviewResult,
   type SubmuxConfig,
   type TaskScenario,
   type TelemetryRecord,
@@ -39,6 +45,80 @@ function defaultPermissionForScenario(scenario: TaskScenario): PermissionLevel {
     default:
       return "workspace-write";
   }
+}
+
+export { defaultPermissionForScenario };
+
+interface HostJudgmentHints {
+  taskScenario?: TaskScenario | undefined;
+  taskComplexity?: PreviewRoutingRequest["taskComplexity"];
+  decisionConfidence?: number | undefined;
+  decisionSource?: string | undefined;
+  decisionReason?: string | undefined;
+}
+
+/**
+ * Shared classification resolver used by both live `routeAutoTask` and dry-run
+ * `previewAutoRoute`. Preserves any partial or complete host-delegated judgment
+ * (`taskScenario` and/or `taskComplexity`) and fills missing dimensions via rules.
+ */
+async function resolveTaskClassification(params: {
+  config: SubmuxConfig;
+  prompt: string;
+  permission?: PermissionLevel | undefined;
+  hostHints: HostJudgmentHints;
+  dryRunOnly?: boolean;
+  env?: NodeJS.ProcessEnv | undefined;
+  fetchFn?: typeof fetch | undefined;
+}): Promise<TaskClassificationResult> {
+  const { config, prompt, permission, hostHints, dryRunOnly } = params;
+  const hasHostJudgment =
+    hostHints.taskScenario !== undefined || hostHints.taskComplexity !== undefined;
+
+  if (hasHostJudgment) {
+    const needsRulesFill =
+      hostHints.taskScenario === undefined || hostHints.taskComplexity === undefined;
+    const rulesFill = needsRulesFill ? classifyPromptByRules(prompt, permission) : undefined;
+    const scenario = hostHints.taskScenario ?? rulesFill!.scenario;
+    const complexity = hostHints.taskComplexity ?? rulesFill!.complexity;
+    const sourceTag = hostHints.decisionSource?.trim() || "host-agent";
+    const signals = [
+      `caller:${sourceTag}`,
+      ...(rulesFill ? rulesFill.signals.slice(0, 4) : [])
+    ];
+    return {
+      scenario,
+      complexity,
+      confidence: hostHints.decisionConfidence ?? rulesFill?.confidence ?? 0.9,
+      source: "auto_decision",
+      signals,
+      reason:
+        hostHints.decisionReason?.trim() ||
+        `Host-delegated (${sourceTag}): ${scenario}/${complexity}`,
+      decisionMs: 0
+    };
+  }
+
+  // Dry-run simulator is strictly read-only: never spawns external commands or sends outbound HTTP.
+  if (dryRunOnly) {
+    const rules = classifyPromptByRules(prompt, permission);
+    const provider = config.routing.decisionProvider;
+    if (provider.mode === "rules") {
+      return rules;
+    }
+    const label =
+      provider.mode === "skill" && provider.skillName ? `/${provider.skillName}` : provider.mode;
+    return {
+      ...rules,
+      reason: `${rules.reason} (dry-run rules; live mode uses ${label})`
+    };
+  }
+
+  return classifyTask(config.routing.decisionProvider, prompt, {
+    ...(permission ? { requestedPermission: permission } : {}),
+    ...(params.env ? { env: params.env } : {}),
+    ...(params.fetchFn ? { fetchFn: params.fetchFn } : {})
+  });
 }
 
 export interface RouteAutoTaskInput {
@@ -88,12 +168,22 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
 
   const routingStartMs = Date.now();
   const routingCfg = config.routing;
+
   const classification =
     input.classificationOverride ??
-    (await classifyTask(routingCfg.decisionProvider, request.prompt, {
-      ...(request.permission ? { requestedPermission: request.permission } : {}),
-      ...(input.env ? { env: input.env } : {}),
-      ...(input.fetchFn ? { fetchFn: input.fetchFn } : {})
+    (await resolveTaskClassification({
+      config,
+      prompt: request.prompt,
+      permission: request.permission,
+      hostHints: {
+        taskScenario: request.taskScenario,
+        taskComplexity: request.taskComplexity,
+        decisionConfidence: request.decisionConfidence,
+        decisionSource: request.decisionSource,
+        decisionReason: request.decisionReason
+      },
+      env: input.env,
+      fetchFn: input.fetchFn
     }));
 
   const backend = config.defaults.backend;
@@ -111,7 +201,15 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
 
   // Build candidate pool strictly from available probed models (Invariant 6: zero unprobed/unavailable models).
   const candidateModelSpecs: Array<{ slug: string; efforts: string[] }> = [];
-  if (probe && probe.models.length > 0) {
+  if (getBackendProbe) {
+    if (!probe || probe.models.length === 0) {
+      throw new SubmuxError(
+        "INVALID_MODEL",
+        `Backend '${backend}' reported an empty model catalog; refresh backend probe first.`,
+        400,
+        { backend }
+      );
+    }
     for (const m of probe.models) {
       const cap = catalog.resolveModel(m.slug, routingCfg.modelOverrides);
       if (cap.disabledForAuto) continue;
@@ -122,7 +220,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       candidateModelSpecs.push({ slug: m.slug, efforts });
     }
   } else {
-    // Fallback when unit tests omit getBackendProbe: evaluate models declared in enabled profiles + defaults.
+    // Fallback strictly when unit tests omit getBackendProbe altogether.
     const seen = new Map<string, Set<string>>();
     const add = (slug: string, effort: string): void => {
       const cap = catalog.resolveModel(slug, routingCfg.modelOverrides);
@@ -167,6 +265,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
         scenario: classification.scenario,
         complexity: classification.complexity,
         strategy: routingCfg.strategy,
+        hostRole: routingCfg.hostRole,
         enableEmpiricalCalibration: routingCfg.enableEmpiricalCalibration,
         empiricalMinSamples: routingCfg.empiricalMinSamples,
         empiricalLookup: empiricalIndex.get(`${backend}\0${spec.slug}\0${effort}`)
@@ -356,5 +455,81 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
     reasoningEffort: selectedEffort,
     permission,
     decision
+  };
+}
+
+/**
+ * Dry-run simulator for Smart Auto Routing (zero execution, zero queue mutation).
+ * Evaluates a user-provided prompt using the live config, decision provider,
+ * benchmark priors, hostRole, and local telemetry calibration.
+ */
+export async function previewAutoRoute(input: {
+  config: SubmuxConfig;
+  request: PreviewRoutingRequest;
+  catalog: CapabilityCatalog;
+  getBackendProbe?: (backendId: string) => BackendProbeResult | undefined;
+  telemetrySummary?: TelemetrySummary;
+  telemetryRecords?: readonly TelemetryRecord[];
+  env?: NodeJS.ProcessEnv;
+  fetchFn?: typeof fetch;
+}): Promise<RoutingPreviewResult> {
+  const { config, request, catalog, getBackendProbe } = input;
+  const simConfig: SubmuxConfig = {
+    ...config,
+    enabled: true,
+    triggerMode: "auto"
+  };
+
+  const classification = await resolveTaskClassification({
+    config: simConfig,
+    prompt: request.prompt,
+    permission: request.permission,
+    hostHints: {
+      taskScenario: request.taskScenario,
+      taskComplexity: request.taskComplexity,
+      decisionConfidence: request.decisionConfidence,
+      decisionSource: request.decisionSource,
+      decisionReason: request.decisionReason
+    },
+    dryRunOnly: true,
+    env: input.env,
+    fetchFn: input.fetchFn
+  });
+
+  const resolved = await routeAutoTask({
+    config: simConfig,
+    request: {
+      prompt: request.prompt,
+      cwd: process.cwd(),
+      profile: "auto",
+      ...(request.permission ? { permission: request.permission } : {})
+    },
+    catalog,
+    ...(getBackendProbe ? { getBackendProbe } : {}),
+    ...(input.telemetrySummary ? { telemetrySummary: input.telemetrySummary } : {}),
+    ...(input.telemetryRecords ? { telemetryRecords: input.telemetryRecords } : {}),
+    classificationOverride: classification
+  });
+
+  return {
+    classification: {
+      scenario: classification.scenario,
+      complexity: classification.complexity,
+      confidence: classification.confidence,
+      source: classification.source,
+      signals: classification.signals,
+      reason: classification.reason,
+      decisionMs: classification.decisionMs,
+      ...(classification.fallbackReason ? { fallbackReason: classification.fallbackReason } : {})
+    },
+    selected: {
+      backend: resolved.backend,
+      ...(resolved.profileId ? { profileId: resolved.profileId } : {}),
+      model: resolved.model,
+      reasoningEffort: resolved.reasoningEffort,
+      permission: resolved.permission
+    },
+    hostRole: config.routing.hostRole,
+    decision: resolved.decision
   };
 }
