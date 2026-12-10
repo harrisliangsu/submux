@@ -1,7 +1,12 @@
 import { useMemo, useState } from "react";
-import { BENCHMARK_PRESETS, BENCHMARK_PRESET_META } from "../../../src/shared/schema.js";
+import {
+  BENCHMARK_PRESETS,
+  BENCHMARK_PRESET_META,
+  KNOWN_BACKENDS
+} from "../../../src/shared/schema.js";
 import type {
   BackendProbeResult,
+  BackendStatus,
   BenchmarkPreset,
   CapabilityCatalogSnapshot,
   ModelCapabilityEntry,
@@ -184,29 +189,45 @@ export function AgentsView({
     return { backendTotals, byModel };
   }, [telemetry]);
 
-  const knownAgents: Array<{
-    id: string;
-    name: string;
-    desc: string;
-    planned?: boolean;
-  }> = [
-    { id: "codex", name: "Codex CLI", desc: a.codexDesc },
-    { id: "claude", name: "Claude Code CLI", desc: a.claudePlannedDesc, planned: true },
-    { id: "direct-api", name: "Direct-API", desc: a.directApiPlannedDesc, planned: true }
-  ];
+  const resolveStatus = (probe?: BackendProbeResult): BackendStatus | "unprobed" => {
+    if (!probe) return "unprobed";
+    if (probe.status) return probe.status;
+    return probe.available ? "ready" : "error";
+  };
 
+  const statusOrder = (status: BackendStatus | "unprobed"): number => {
+    switch (status) {
+      case "ready":
+        return 0;
+      case "unauthenticated":
+        return 1;
+      case "error":
+        return 2;
+      case "not_installed":
+        return 3;
+      default:
+        return 4;
+    }
+  };
+
+  const knownAgentList = KNOWN_BACKENDS.map((b) => ({
+    id: b.id,
+    name: b.name,
+    loginHint: b.loginHint
+  }));
   const extraBackendIds = Object.keys(backends).filter(
-    (id) => !knownAgents.some((agent) => agent.id === id)
+    (id) => !knownAgentList.some((agent) => agent.id === id)
   );
-  const agentRows: Array<{
-    id: string;
-    name: string;
-    desc: string;
-    planned?: boolean;
-  }> = [
-    ...knownAgents,
-    ...extraBackendIds.map((id) => ({ id, name: id, desc: "" }))
-  ];
+  const agentRows = [
+    ...knownAgentList,
+    ...extraBackendIds.map((id) => ({ id, name: id, loginHint: "" }))
+  ].sort(
+    (left, right) =>
+      statusOrder(resolveStatus(backends[left.id])) -
+      statusOrder(resolveStatus(backends[right.id]))
+  );
+
+  const readyAgentCount = agentRows.filter((row) => backends[row.id]?.available).length;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -214,8 +235,13 @@ export function AgentsView({
         <div className="smx-section-head">
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <h2 className="smx-section-title">{a.title}</h2>
+            <span
+              className={`smx-badge smx-mono${readyAgentCount > 0 ? " smx-badge-success" : ""}`}
+            >
+              {a.readyCountBadge(readyAgentCount, agentRows.length)}
+            </span>
             {capabilities?.syncSourceLabel && (
-              <span className="smx-badge smx-badge-success">
+              <span className="smx-badge">
                 {a.syncedBadge(capabilities.syncSourceLabel)}
               </span>
             )}
@@ -267,43 +293,64 @@ export function AgentsView({
         <div className="smx-agent-list">
           {agentRows.map((agent) => {
             const probe = backends[agent.id];
-            const isPlanned = Boolean(agent.planned && !probe);
+            const status = resolveStatus(probe);
+            const isNotInstalled = status === "not_installed";
             const expanded = Boolean(expandedBackends[agent.id]);
             const modelCount = probe?.models.length ?? 0;
             const boundProfiles = profileCountByBackend.get(agent.id) ?? 0;
             const backendPerf = statsByBackend.backendTotals.get(agent.id);
+            const providers = probe?.configuredProviders ?? [];
+            const loginHint = probe?.authHint || agent.loginHint;
+
+            const statusBadgeClass =
+              status === "ready"
+                ? "smx-badge-success"
+                : status === "unauthenticated"
+                  ? "smx-badge-warning"
+                  : status === "error"
+                    ? "smx-badge-danger"
+                    : "";
+            const statusText =
+              status === "ready"
+                ? a.available
+                : status === "unauthenticated"
+                  ? a.unauthenticated
+                  : status === "not_installed"
+                    ? a.notInstalled
+                    : status === "error"
+                      ? a.errorStatus
+                      : a.notProbed;
 
             return (
               <div
                 key={agent.id}
-                className={`smx-agent-row${isPlanned ? " is-planned" : ""}`}
+                className={`smx-agent-row${isNotInstalled ? " is-planned" : ""}`}
                 data-backend-id={agent.id}
+                data-backend-status={status}
               >
                 <div className="smx-agent-main">
                   <div className="smx-agent-info">
                     <div className="smx-agent-title-line">
                       <strong>{agent.name}</strong>
-                      {isPlanned ? (
-                        <span className="smx-badge">{a.plannedBadge}</span>
-                      ) : probe ? (
-                        <span
-                          className={`smx-badge ${
-                            probe.available ? "smx-badge-success" : "smx-badge-danger"
-                          }`}
-                        >
+                      <span className={`smx-badge ${statusBadgeClass}`}>
+                        {(status === "ready" || status === "unauthenticated" || status === "error") && (
                           <span className="smx-dot" />
-                          {probe.available ? a.available : a.unavailable}
-                        </span>
-                      ) : (
-                        <span className="smx-badge">{a.notProbed}</span>
-                      )}
+                        )}
+                        {statusText}
+                      </span>
                       {probe?.version && (
                         <span className="smx-muted smx-mono">{probe.version}</span>
                       )}
+                      {status === "ready" &&
+                        providers.slice(0, 4).map((prov) => (
+                          <span key={prov} className="smx-badge smx-mono">
+                            {prov}
+                          </span>
+                        ))}
                     </div>
 
                     <div className="smx-agent-sub">
-                      {probe ? (
+                      {probe && status !== "not_installed" ? (
                         <>
                           {probe.binaryPath && (
                             <code
@@ -334,12 +381,17 @@ export function AgentsView({
                             </span>
                           )}
                         </>
-                      ) : (
-                        <span className="smx-muted">{agent.desc}</span>
-                      )}
+                      ) : null}
                     </div>
 
-                    {probe?.error && (
+                    {status === "unauthenticated" && loginHint && (
+                      <div className="smx-agent-auth-hint">
+                        <span className="smx-muted">{a.loginHintPrefix}:</span>
+                        <code className="smx-inline-code">{loginHint}</code>
+                      </div>
+                    )}
+
+                    {status === "error" && probe?.error && (
                       <div className="smx-muted" style={{ color: "var(--smx-danger)" }}>
                         {probe.error}
                       </div>

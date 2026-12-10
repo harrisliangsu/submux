@@ -47,6 +47,7 @@ export interface BackendAdapter {
 export class AdapterRegistry {
   private readonly adapters = new Map<string, BackendAdapter>();
   private readonly cachedProbes = new Map<string, BackendProbeResult>();
+  private readonly inFlightProbes = new Map<string, Promise<BackendProbeResult>>();
 
   public register(adapter: BackendAdapter): void {
     this.adapters.set(adapter.id, adapter);
@@ -68,6 +69,13 @@ export class AdapterRegistry {
     return Object.fromEntries(this.cachedProbes.entries());
   }
 
+  public hasCachedAll(): boolean {
+    for (const id of this.adapters.keys()) {
+      if (!this.cachedProbes.has(id)) return false;
+    }
+    return this.adapters.size > 0;
+  }
+
   public async probe(
     backendId: string,
     opts?: { force?: boolean }
@@ -77,6 +85,7 @@ export class AdapterRegistry {
       return {
         backend: backendId,
         available: false,
+        status: "error",
         supportedPermissions: [],
         models: [],
         error: `Backend '${backendId}' is not registered.`,
@@ -84,9 +93,27 @@ export class AdapterRegistry {
       };
     }
 
-    const result = await adapter.probe(opts);
-    this.cachedProbes.set(backendId, result);
-    return result;
+    if (!opts?.force) {
+      const existing = this.inFlightProbes.get(backendId);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const run = adapter
+      .probe(opts)
+      .then((result) => {
+        this.cachedProbes.set(backendId, result);
+        return result;
+      })
+      .finally(() => {
+        if (this.inFlightProbes.get(backendId) === run) {
+          this.inFlightProbes.delete(backendId);
+        }
+      });
+
+    this.inFlightProbes.set(backendId, run);
+    return run;
   }
 
   public async probeAll(opts?: {

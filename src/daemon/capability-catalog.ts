@@ -93,7 +93,7 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
   {
     model: "gpt-6-sol",
     family: "sol",
-    scores: { coding: 86, review: 83, research: 86, testing: 85, speed: 85, costEfficiency: 84 },
+    scores: { coding: 79, review: 77, research: 80, testing: 79, speed: 85, costEfficiency: 84 },
     recommendedScenarios: ["coding", "research"],
     recommendedEfforts: { coding: "medium", review: "high", research: "low", testing: "medium" },
     benchmarkRefs: ["Model Family Prior"]
@@ -101,7 +101,7 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
   {
     model: "gpt-6-luna",
     family: "luna",
-    scores: { coding: 78, review: 75, research: 90, testing: 81, speed: 95, costEfficiency: 95 },
+    scores: { coding: 74, review: 72, research: 85, testing: 76, speed: 94, costEfficiency: 95 },
     recommendedScenarios: ["research", "testing"],
     recommendedEfforts: { coding: "medium", review: "medium", research: "low", testing: "low" },
     benchmarkRefs: ["Artificial Analysis Speed"]
@@ -109,7 +109,7 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
   {
     model: "gpt-5.6-sol",
     family: "sol",
-    scores: { coding: 82, review: 79, research: 83, testing: 82, speed: 87, costEfficiency: 86 },
+    scores: { coding: 75, review: 73, research: 77, testing: 76, speed: 87, costEfficiency: 86 },
     recommendedScenarios: ["research", "coding"],
     recommendedEfforts: { coding: "medium", review: "high", research: "low", testing: "medium" },
     benchmarkRefs: ["Model Family Prior"]
@@ -117,7 +117,7 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
   {
     model: "gpt-5.6-terra",
     family: "terra",
-    scores: { coding: 81, review: 77, research: 81, testing: 84, speed: 86, costEfficiency: 85 },
+    scores: { coding: 74, review: 71, research: 75, testing: 78, speed: 86, costEfficiency: 85 },
     recommendedScenarios: ["testing"],
     recommendedEfforts: { coding: "medium", review: "high", research: "low", testing: "medium" },
     benchmarkRefs: ["Model Family Prior"]
@@ -125,7 +125,7 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
   {
     model: "gpt-5.6-luna",
     family: "luna",
-    scores: { coding: 73, review: 70, research: 86, testing: 76, speed: 96, costEfficiency: 96 },
+    scores: { coding: 70, review: 68, research: 81, testing: 73, speed: 95, costEfficiency: 96 },
     recommendedScenarios: ["research"],
     recommendedEfforts: { coding: "low", review: "medium", research: "low", testing: "low" },
     benchmarkRefs: ["Model Family Prior"]
@@ -133,7 +133,7 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
   {
     model: "gpt-reserve",
     family: "reserve",
-    scores: { coding: 85, review: 84, research: 84, testing: 84, speed: 76, costEfficiency: 75 },
+    scores: { coding: 78, review: 77, research: 78, testing: 78, speed: 76, costEfficiency: 75 },
     recommendedScenarios: ["coding"],
     recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
     benchmarkRefs: ["Model Family Prior"]
@@ -201,6 +201,78 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
     recommendedScenarios: ["research", "review", "coding"],
     recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
     benchmarkRefs: ["LiveCodeBench", "SWE-bench Verified"]
+  },
+  {
+    model: "gemini-4-neon",
+    family: "gemini-flagship",
+    scores: { coding: 95, review: 95, research: 96, testing: 94, speed: 74, costEfficiency: 70 },
+    recommendedScenarios: ["coding", "review", "research"],
+    recommendedEfforts: { coding: "high", review: "xhigh", research: "medium", testing: "high" },
+    benchmarkRefs: ["Artificial Analysis"]
+  },
+  {
+    model: "gemini-4-carbon",
+    family: "gemini-pro",
+    scores: { coding: 91, review: 92, research: 94, testing: 92, speed: 82, costEfficiency: 80 },
+    recommendedScenarios: ["coding", "research", "testing"],
+    recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["Artificial Analysis"]
+  },
+  {
+    model: "gemini-4-hydrogen",
+    family: "gemini-pro",
+    scores: { coding: 89, review: 89, research: 91, testing: 89, speed: 84, costEfficiency: 84 },
+    recommendedScenarios: ["coding", "research"],
+    recommendedEfforts: { coding: "medium", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["Artificial Analysis"]
+  },
+  {
+    model: "gemini-3.5-flash-lite",
+    family: "fast-lightweight",
+    scores: { coding: 74, review: 71, research: 85, testing: 77, speed: 96, costEfficiency: 96 },
+    recommendedScenarios: ["research"],
+    recommendedEfforts: { coding: "medium", review: "medium", research: "low", testing: "low" },
+    benchmarkRefs: ["Built-in Speed Prior"]
+  },
+  {
+    model: "claude-opus-4-6",
+    family: "claude-opus",
+    scores: { coding: 95, review: 96, research: 92, testing: 91, speed: 62, costEfficiency: 56 },
+    recommendedScenarios: ["review", "coding"],
+    recommendedEfforts: { coding: "high", review: "max", research: "medium", testing: "high" },
+    benchmarkRefs: ["SWE-bench Verified", "Artificial Analysis"]
+  },
+  {
+    model: "claude-sonnet-4-6",
+    family: "claude-sonnet",
+    scores: { coding: 93, review: 91, research: 91, testing: 92, speed: 82, costEfficiency: 78 },
+    recommendedScenarios: ["coding", "testing", "research"],
+    recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["SWE-bench Verified", "Artificial Analysis"]
+  },
+  {
+    model: "kimi-k3.1-pro",
+    family: "kimi",
+    scores: { coding: 86, review: 86, research: 89, testing: 91, speed: 80, costEfficiency: 84 },
+    recommendedScenarios: ["testing", "research", "coding"],
+    recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["Artificial Analysis"]
+  },
+  {
+    model: "glm-5.3",
+    family: "glm",
+    scores: { coding: 82, review: 82, research: 87, testing: 81, speed: 85, costEfficiency: 88 },
+    recommendedScenarios: ["research", "coding"],
+    recommendedEfforts: { coding: "medium", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["Artificial Analysis"]
+  },
+  {
+    model: "qwen3-coder-plus",
+    family: "qwen",
+    scores: { coding: 86, review: 83, research: 85, testing: 85, speed: 86, costEfficiency: 88 },
+    recommendedScenarios: ["coding", "testing"],
+    recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["LiveCodeBench"]
   }
 ];
 
@@ -301,10 +373,47 @@ function getBaseSeedForModel(modelSlug: string): ModelCapabilityEntry {
   return inferModelCapabilityFromFamily(modelSlug);
 }
 
-export function inferModelCapabilityFromFamily(modelSlug: string): ModelCapabilityEntry {
-  const lower = modelSlug.toLowerCase();
+export function stripProviderPrefix(rawSlug: string): string {
+  const trimmed = rawSlug.trim();
+  const slashIdx = trimmed.lastIndexOf("/");
+  const base = slashIdx >= 0 ? trimmed.slice(slashIdx + 1) : trimmed;
+  return base.replace(/[:#][^/:]+$/, "").trim();
+}
 
-  if (/review/.test(lower)) {
+export function buildModelLookupCandidates(rawSlug: string): string[] {
+  const candidates: string[] = [];
+  const push = (val: string): void => {
+    const k = val.trim().toLowerCase();
+    if (k && !candidates.includes(k)) candidates.push(k);
+  };
+
+  push(rawSlug);
+  const slashIdx = rawSlug.lastIndexOf("/");
+  const providerPrefix = slashIdx >= 0 ? rawSlug.slice(0, slashIdx).trim().toLowerCase() : "";
+  const stripped = stripProviderPrefix(rawSlug);
+  push(stripped);
+
+  const slugified = toModelSlug(stripped);
+  push(slugified);
+
+  const withoutSuffix = slugified.replace(/-(free|highspeed|preview|latest|turbo)$/i, "");
+  push(withoutSuffix);
+
+  // Map provider-qualified short names like `kimi-coding/k3.1-pro` -> `kimi-k3.1-pro`.
+  if (providerPrefix.includes("kimi") && /^k\d/.test(withoutSuffix)) {
+    push(`kimi-${withoutSuffix}`);
+  }
+  if (providerPrefix.includes("zhipu") && !withoutSuffix.startsWith("glm-")) {
+    push(`glm-${withoutSuffix}`);
+  }
+
+  return candidates;
+}
+
+export function inferModelCapabilityFromFamily(modelSlug: string): ModelCapabilityEntry {
+  const bare = stripProviderPrefix(modelSlug).toLowerCase();
+
+  if (/review/.test(bare)) {
     return {
       model: modelSlug,
       family: "review",
@@ -318,27 +427,14 @@ export function inferModelCapabilityFromFamily(modelSlug: string): ModelCapabili
     };
   }
 
-  if (/(astra|opus|fable|\bo3\b|ultra|pro|r1|neon)/.test(lower)) {
-    return {
-      model: modelSlug,
-      family: "deep-reasoning",
-      source: "inferred",
-      sourceLabel: "Family Curve Fallback",
-      scores: { coding: 90, review: 93, research: 85, testing: 87, speed: 64, costEfficiency: 60 },
-      recommendedScenarios: ["review", "coding"],
-      recommendedEfforts: { coding: "high", review: "max", research: "medium", testing: "high" },
-      disabledForAuto: false,
-      benchmarkRefs: ["Inferred (deep-reasoning family)"]
-    };
-  }
-
-  if (/(luna|mini|flash|haiku|nano|lite|fast)/.test(lower)) {
+  // Check fast/lightweight family BEFORE deep-reasoning so `flash-lite` or `mini-pro` isn't misclassified.
+  if (/(luna|mini|flash|haiku|nano|lite|fast|highspeed|spark)/.test(bare)) {
     return {
       model: modelSlug,
       family: "fast-lightweight",
       source: "inferred",
       sourceLabel: "Family Curve Fallback",
-      scores: { coding: 76, review: 73, research: 87, testing: 79, speed: 94, costEfficiency: 94 },
+      scores: { coding: 74, review: 71, research: 84, testing: 76, speed: 94, costEfficiency: 94 },
       recommendedScenarios: ["research", "testing"],
       recommendedEfforts: { coding: "medium", review: "medium", research: "low", testing: "low" },
       disabledForAuto: false,
@@ -346,13 +442,27 @@ export function inferModelCapabilityFromFamily(modelSlug: string): ModelCapabili
     };
   }
 
-  if (/(terra|codex)/.test(lower)) {
+  if (/(astra|opus|fable|\bo3\b|ultra|\bmax\b|pro|r1|neon)/.test(bare)) {
+    return {
+      model: modelSlug,
+      family: "deep-reasoning",
+      source: "inferred",
+      sourceLabel: "Family Curve Fallback",
+      scores: { coding: 86, review: 89, research: 83, testing: 84, speed: 66, costEfficiency: 62 },
+      recommendedScenarios: ["review", "coding"],
+      recommendedEfforts: { coding: "high", review: "max", research: "medium", testing: "high" },
+      disabledForAuto: false,
+      benchmarkRefs: ["Inferred (deep-reasoning family)"]
+    };
+  }
+
+  if (/(terra|codex|coder|sonnet)/.test(bare)) {
     return {
       model: modelSlug,
       family: "agentic-exec",
       source: "inferred",
       sourceLabel: "Family Curve Fallback",
-      scores: { coding: 88, review: 83, research: 85, testing: 90, speed: 80, costEfficiency: 79 },
+      scores: { coding: 84, review: 80, research: 82, testing: 86, speed: 80, costEfficiency: 79 },
       recommendedScenarios: ["testing", "coding"],
       recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
       disabledForAuto: false,
@@ -360,7 +470,7 @@ export function inferModelCapabilityFromFamily(modelSlug: string): ModelCapabili
     };
   }
 
-  if (/(sol|sonnet|gpt-6|gpt-5)/.test(lower)) {
+  if (/(sol|sonnet|gpt-6|gpt-5)/.test(bare)) {
     return {
       model: modelSlug,
       family: "balanced-flagship",
@@ -546,9 +656,9 @@ function parseArtificialAnalysisRows(
         ? Number(row.mean.costUsd.toFixed(2))
         : undefined;
 
-    const coding = clampScore(38 + ((fcPct ?? idxPct) / maxFc) * 58);
-    const research = clampScore(38 + ((qnaPct ?? idxPct) / maxQna) * 58);
-    const testing = clampScore(38 + ((tbPct ?? idxPct) / maxTb) * 58);
+    const coding = clampScore(42 + ((fcPct ?? idxPct) / maxFc) * 54);
+    const research = clampScore(42 + ((qnaPct ?? idxPct) / maxQna) * 54);
+    const testing = clampScore(42 + ((tbPct ?? idxPct) / maxTb) * 54);
     const deepBonus =
       effort === "max" || effort === "xhigh"
         ? 3.5
@@ -1305,9 +1415,30 @@ export class CapabilityCatalog {
     overrides?: Record<string, ModelCapabilityOverride>
   ): ModelCapabilityEntry {
     this.reloadIfDiskChanged();
-    const lower = modelSlug.toLowerCase();
-    const syncedMatch = this.synced?.entries.find((e) => e.model.toLowerCase() === lower);
-    const curatedSeed = CURATED_BY_SLUG.get(lower);
+    const lookupKeys = buildModelLookupCandidates(modelSlug);
+    const syncedEntries = this.synced?.entries ?? [];
+    let syncedMatch: ModelCapabilityEntry | undefined;
+    for (const key of lookupKeys) {
+      syncedMatch = syncedEntries.find((e) => e.model.toLowerCase() === key);
+      if (syncedMatch) break;
+    }
+    if (!syncedMatch) {
+      // Allow versioned-date matches like `deepseek-v4.1-flash` -> `deepseek-v4.1-flash-1017`.
+      const strippedSlug = lookupKeys[lookupKeys.length - 1] ?? "";
+      if (strippedSlug.length >= 6) {
+        syncedMatch = syncedEntries.find(
+          (e) =>
+            e.model.toLowerCase().startsWith(`${strippedSlug}-`) ||
+            strippedSlug.startsWith(`${e.model.toLowerCase()}-`)
+        );
+      }
+    }
+
+    let curatedSeed: CuratedCapabilitySeed | undefined;
+    for (const key of lookupKeys) {
+      curatedSeed = CURATED_BY_SLUG.get(key);
+      if (curatedSeed) break;
+    }
 
     let base: ModelCapabilityEntry;
     if (syncedMatch) {
@@ -1329,9 +1460,10 @@ export class CapabilityCatalog {
       base = inferModelCapabilityFromFamily(modelSlug);
     }
 
+    const lower = modelSlug.toLowerCase();
     const override =
       overrides?.[modelSlug] ??
-      Object.entries(overrides ?? {}).find(([k]) => k.toLowerCase() === lower)?.[1];
+      Object.entries(overrides ?? {}).find(([k]) => lookupKeys.includes(k.toLowerCase()))?.[1];
 
     if (!override) {
       return base;

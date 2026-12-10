@@ -579,6 +579,8 @@ export class CodexCliAdapter implements BackendAdapter {
       const unavailable: BackendProbeResult = {
         backend: this.id,
         available: false,
+        status: "not_installed",
+        authHint: "codex login",
         supportedPermissions: [...this.supportedPermissions],
         models: [],
         error: "Codex CLI binary ('codex') was not found in PATH or common install locations.",
@@ -597,6 +599,8 @@ export class CodexCliAdapter implements BackendAdapter {
       const failed: BackendProbeResult = {
         backend: this.id,
         available: false,
+        status: "error",
+        authHint: "codex login",
         binaryPath,
         supportedPermissions: [...this.supportedPermissions],
         models: [],
@@ -626,9 +630,34 @@ export class CodexCliAdapter implements BackendAdapter {
       }
     }
 
+    const authFile = path.join(this.codexHome, "auth.json");
+    const hasAuthFile = fs.existsSync(authFile) && fs.statSync(authFile).size > 2;
+    const hasEnvAuth = Boolean(this.env.OPENAI_API_KEY?.trim() || this.env.CODEX_API_KEY?.trim());
+
+    if (models.length === 0 && !hasAuthFile && !hasEnvAuth) {
+      const unauth: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "unauthenticated",
+        configuredProviders: [],
+        authHint: "codex login",
+        binaryPath,
+        version,
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error: "Codex CLI is not signed in. Run 'codex login' or set OPENAI_API_KEY.",
+        probedAt
+      };
+      this.cachedProbe = { result: unauth, expiresAt: now + this.cacheTtlMs };
+      return structuredClone(unauth);
+    }
+
     const result: BackendProbeResult = {
       backend: this.id,
       available: true,
+      status: "ready",
+      configuredProviders: [hasEnvAuth && !hasAuthFile ? "openai (env)" : "openai-codex"],
+      authHint: "codex login",
       binaryPath,
       version,
       supportedPermissions: [...this.supportedPermissions],

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BENCHMARK_PRESETS, BENCHMARK_PRESET_META } from "../../../src/shared/schema.js";
+import {
+  BENCHMARK_PRESETS,
+  BENCHMARK_PRESET_META,
+  KNOWN_BACKENDS
+} from "../../../src/shared/schema.js";
 import {
   STRATEGY_WEIGHTS,
-  buildEmpiricalIndex,
-  getReasoningEffortRank,
-  scoreCandidateCombination,
-  type CandidateScoreBreakdown
+  getReasoningEffortRank
 } from "../../../src/shared/routing-score.js";
 import type {
   AutoRoutingStrategy,
@@ -27,7 +28,6 @@ import type {
   RoutingReplayReport,
   SubmuxConfig,
   SyncBenchmarksRequest,
-  TaskComplexity,
   TaskScenario,
   TelemetrySummary,
   TriggerMode
@@ -62,9 +62,9 @@ const STRATEGIES_ORDER: AutoRoutingStrategy[] = ["balanced", "quality", "fast"];
 const HOST_ROLES_ORDER: HostRole[] = ["host-plan-sub-exec", "sub-full", "collaborative"];
 const PROVIDER_MODES_ORDER: DecisionProviderMode[] = ["rules", "skill", "http", "command"];
 const SCENARIOS_ORDER: TaskScenario[] = ["coding", "review", "research", "testing"];
-const COMPLEXITIES_ORDER: TaskComplexity[] = ["low", "medium", "high", "extreme"];
 
 type RankingScope = "installed" | "full";
+type InstalledBoardSort = "overall" | TaskScenario;
 type FullBoardSort = "overall" | "coding" | "research" | "testing";
 type BenchmarkSelectValue = BenchmarkPreset | "custom";
 
@@ -80,6 +80,99 @@ function buildProviderDraft(dp: DecisionProviderConfig) {
     argsText: dp.args.join(" "),
     timeoutMs: dp.timeoutMs
   };
+}
+
+function normalizeProviderDraft(
+  draft: ReturnType<typeof buildProviderDraft>,
+  modeOverride?: DecisionProviderMode
+): DecisionProviderConfig {
+  const mode = modeOverride ?? draft.mode;
+  const trimmedSkillName = draft.skillName.trim();
+  const trimmedSkillPath = draft.skillPath.trim();
+  const trimmedUrl = draft.endpointUrl.trim();
+  const trimmedEnv = draft.tokenEnvVar.trim();
+  const trimmedCmd = draft.command.trim();
+  const parsedArgs = draft.argsText
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const timeoutMs = Math.max(100, Math.min(30_000, Number(draft.timeoutMs) || 5_000));
+
+  return {
+    mode,
+    httpFormat: draft.httpFormat,
+    args: mode === "command" ? parsedArgs : [],
+    timeoutMs,
+    ...(mode === "skill" && trimmedSkillName ? { skillName: trimmedSkillName } : {}),
+    ...(mode === "skill" && trimmedSkillPath ? { skillPath: trimmedSkillPath } : {}),
+    ...(mode === "http" && trimmedUrl ? { endpointUrl: trimmedUrl } : {}),
+    ...(mode === "http" && trimmedEnv ? { tokenEnvVar: trimmedEnv } : {}),
+    ...(mode === "command" && trimmedCmd ? { command: trimmedCmd } : {})
+  };
+}
+
+function isSameDecisionProvider(a: DecisionProviderConfig, b: DecisionProviderConfig): boolean {
+  if (a.mode !== b.mode) return false;
+  if (a.mode === "rules") return true;
+  if (a.mode === "skill") {
+    return (
+      (a.skillName ?? "").trim() === (b.skillName ?? "").trim() &&
+      (a.skillPath ?? "").trim() === (b.skillPath ?? "").trim()
+    );
+  }
+  if (a.mode === "http") {
+    return (
+      (a.endpointUrl ?? "").trim() === (b.endpointUrl ?? "").trim() &&
+      a.httpFormat === b.httpFormat &&
+      (a.tokenEnvVar ?? "").trim() === (b.tokenEnvVar ?? "").trim() &&
+      a.timeoutMs === b.timeoutMs
+    );
+  }
+  return (
+    (a.command ?? "").trim() === (b.command ?? "").trim() &&
+    JSON.stringify(a.args) === JSON.stringify(b.args)
+  );
+}
+
+function stripProviderPrefixUi(rawSlug: string): string {
+  const trimmed = rawSlug.trim();
+  const slashIdx = trimmed.lastIndexOf("/");
+  const base = slashIdx >= 0 ? trimmed.slice(slashIdx + 1) : trimmed;
+  return base.replace(/[:#][^/:]+$/, "").trim();
+}
+
+function buildUiModelMatchKeys(rawSlug: string): string[] {
+  const keys: string[] = [];
+  const push = (val: string): void => {
+    const k = val.trim().toLowerCase();
+    if (k && !keys.includes(k)) keys.push(k);
+  };
+  push(rawSlug);
+  const slashIdx = rawSlug.lastIndexOf("/");
+  const provider = slashIdx >= 0 ? rawSlug.slice(0, slashIdx).trim().toLowerCase() : "";
+  const bare = stripProviderPrefixUi(rawSlug);
+  push(bare);
+  const slugified = bare
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, "")
+    .replace(/[^a-z0-9.]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  push(slugified);
+  const noSuffix = slugified.replace(/-(free|highspeed|preview|latest|turbo)$/i, "");
+  push(noSuffix);
+  if (provider.includes("kimi") && /^k\d/.test(noSuffix)) {
+    push(`kimi-${noSuffix}`);
+  }
+  return keys;
+}
+
+function formatEndpointShort(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+  } catch {
+    return url;
+  }
 }
 
 function formatSyncDate(iso?: string): string {
@@ -122,10 +215,22 @@ function getModelChoices(
 }
 
 function formatAgentLabel(backendId: string): string {
-  if (backendId === "codex") return "Codex CLI";
-  if (backendId === "claude") return "Claude Code";
+  const known = KNOWN_BACKENDS.find((b) => b.id === backendId);
+  if (known) return known.name;
   if (backendId === "direct-api") return "Direct-API";
   return backendId;
+}
+
+interface InstalledRankingRow {
+  canonicalKey: string;
+  displayModel: string;
+  agentLabels: string[];
+  backends: string[];
+  capability: ModelCapabilityEntry;
+  activeScore: number;
+  effortEntries: Array<{ effort: string; score: number; isPeak: boolean }>;
+  sampleRuns: number;
+  successRate?: number;
 }
 
 function generateProfileId(name: string, existingProfiles: ProfileConfig[]): string {
@@ -174,7 +279,9 @@ export function ProfilesView({
   const [providerDraft, setProviderDraft] = useState(() =>
     buildProviderDraft(routing.decisionProvider)
   );
-  const [providerDirty, setProviderDirty] = useState(false);
+  const [savingProvider, setSavingProvider] = useState(false);
+  const [justSavedProvider, setJustSavedProvider] = useState(false);
+  const savedFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [skillQuery, setSkillQuery] = useState("");
 
   // Benchmark source switcher & scope state
@@ -185,6 +292,9 @@ export function ProfilesView({
   );
   const [customBenchUrl, setCustomBenchUrl] = useState(routing.benchmarkCustomUrl ?? "");
   const [rankingScope, setRankingScope] = useState<RankingScope>("installed");
+  const [installedSort, setInstalledSort] = useState<InstalledBoardSort>("overall");
+  const [installedAgentFilter, setInstalledAgentFilter] = useState<string>("all");
+  const [showAllInstalledRows, setShowAllInstalledRows] = useState(false);
   const [fullBoardSort, setFullBoardSort] = useState<FullBoardSort>("overall");
   const [showAllFullRows, setShowAllFullRows] = useState(false);
 
@@ -196,15 +306,20 @@ export function ProfilesView({
   const [replaying, setReplaying] = useState(false);
   const [syncingBench, setSyncingBench] = useState(false);
   const [replayReport, setReplayReport] = useState<RoutingReplayReport | null>(null);
-  const [previewScenario, setPreviewScenario] = useState<TaskScenario>("coding");
-  const [previewComplexity, setPreviewComplexity] = useState<TaskComplexity>("medium");
+
+  useEffect(() => {
+    return () => {
+      if (savedFlashTimerRef.current) {
+        clearTimeout(savedFlashTimerRef.current);
+      }
+    };
+  }, []);
 
   // Only resync drafts when the persisted daemon config ACTUALLY changes — never on 2.5s poll ticks!
   useEffect(() => {
     if (savedProviderKey !== lastSavedProviderKeyRef.current) {
       lastSavedProviderKeyRef.current = savedProviderKey;
       setProviderDraft(buildProviderDraft(routing.decisionProvider));
-      setProviderDirty(false);
     }
   }, [savedProviderKey, routing.decisionProvider]);
 
@@ -216,17 +331,24 @@ export function ProfilesView({
     }
   }, [savedBenchKey, routing.benchmarkCustomUrl, routing.benchmarkPreset]);
 
+  const normalizedDraft = useMemo(
+    () => normalizeProviderDraft(providerDraft),
+    [providerDraft]
+  );
+  const isProviderModified = !isSameDecisionProvider(normalizedDraft, routing.decisionProvider);
+
   const updateDraft = (patch: Partial<typeof providerDraft>): void => {
+    setJustSavedProvider(false);
     setProviderDraft((prev) => ({ ...prev, ...patch }));
-    setProviderDirty(true);
   };
 
   const resetProviderDraft = (): void => {
+    setJustSavedProvider(false);
     setProviderDraft(buildProviderDraft(routing.decisionProvider));
-    setProviderDirty(false);
   };
 
   const selectSkillTool = (tool: DiscoveredDecisionTool): void => {
+    setJustSavedProvider(false);
     setProviderDraft((prev) => ({
       ...prev,
       mode: "skill",
@@ -235,7 +357,6 @@ export function ProfilesView({
       endpointUrl: "",
       tokenEnvVar: ""
     }));
-    setProviderDirty(true);
   };
 
   const filteredSkills = useMemo(() => {
@@ -301,39 +422,28 @@ export function ProfilesView({
   };
 
   const saveProviderConfig = async (modeOverride?: DecisionProviderMode): Promise<void> => {
-    const mode = modeOverride ?? providerDraft.mode;
-    const trimmedSkillName = providerDraft.skillName.trim();
-    const trimmedSkillPath = providerDraft.skillPath.trim();
-    const trimmedUrl = providerDraft.endpointUrl.trim();
-    const trimmedEnv = providerDraft.tokenEnvVar.trim();
-    const trimmedCmd = providerDraft.command.trim();
-    const parsedArgs = providerDraft.argsText
-      .split(/\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const timeoutMs = Math.max(100, Math.min(30_000, Number(providerDraft.timeoutMs) || 5_000));
-
-    const nextProvider: DecisionProviderConfig = {
-      mode,
-      httpFormat: providerDraft.httpFormat,
-      args: mode === "command" ? parsedArgs : [],
-      timeoutMs,
-      ...(mode === "skill" && trimmedSkillName ? { skillName: trimmedSkillName } : {}),
-      ...(mode === "skill" && trimmedSkillPath ? { skillPath: trimmedSkillPath } : {}),
-      ...(mode === "http" && trimmedUrl ? { endpointUrl: trimmedUrl } : {}),
-      ...(mode === "http" && trimmedEnv ? { tokenEnvVar: trimmedEnv } : {}),
-      ...(mode === "command" && trimmedCmd ? { command: trimmedCmd } : {})
-    };
-
-    const ok = await onSaveConfig({
-      ...config,
-      routing: {
-        ...routing,
-        decisionProvider: nextProvider
+    const nextProvider = normalizeProviderDraft(providerDraft, modeOverride);
+    setSavingProvider(true);
+    try {
+      const ok = await onSaveConfig({
+        ...config,
+        routing: {
+          ...routing,
+          decisionProvider: nextProvider
+        }
+      });
+      if (ok && nextProvider.mode !== "rules") {
+        setJustSavedProvider(true);
+        if (savedFlashTimerRef.current) {
+          clearTimeout(savedFlashTimerRef.current);
+        }
+        savedFlashTimerRef.current = setTimeout(() => {
+          setJustSavedProvider(false);
+          savedFlashTimerRef.current = null;
+        }, 2800);
       }
-    });
-    if (ok) {
-      setProviderDirty(false);
+    } finally {
+      setSavingProvider(false);
     }
   };
 
@@ -345,8 +455,6 @@ export function ProfilesView({
       const result = await onPreviewRouting({ prompt: trimmed });
       if (result) {
         setSimResult(result);
-        setPreviewScenario(result.classification.scenario);
-        setPreviewComplexity(result.classification.complexity);
       }
     } finally {
       setSimLoading(false);
@@ -416,88 +524,160 @@ export function ProfilesView({
     }
   };
 
-  // Map locally installed models across ALL available probed Agent backends (not just Codex!).
+  // Ready Agent backends available for multi-Agent routing and profile binding.
+  const readyBackendIds = useMemo(
+    () =>
+      Object.entries(backends)
+        .filter(([, probe]) => probe.available && probe.models.length > 0)
+        .map(([id]) => id),
+    [backends]
+  );
+
+  // Map locally installed models across ALL ready Agent backends using canonical lookup keys
+  // so `google-ai-ultra/gemini-4-neon` (Pi/OMP) matches `gemini-4-neon` on public leaderboards.
   const installedModelToAgents = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const [backendId, probe] of Object.entries(backends)) {
       if (!probe.available) continue;
+      const label = formatAgentLabel(backendId);
       for (const m of probe.models) {
-        const key = m.slug.toLowerCase();
-        const existing = map.get(key) ?? [];
-        const label = formatAgentLabel(backendId);
-        if (!existing.includes(label)) {
-          existing.push(label);
-          map.set(key, existing);
+        for (const key of buildUiModelMatchKeys(m.slug)) {
+          const existing = map.get(key) ?? [];
+          if (!existing.includes(label)) {
+            existing.push(label);
+            map.set(key, existing);
+          }
         }
       }
     }
     return map;
   }, [backends]);
 
-  // Installed models ranking using the exact same scorer as AutoRouter (across all probed backends).
-  const installedRankings = useMemo<CandidateScoreBreakdown[]>(() => {
+  // Installed models ranking: clean dimension ranking (overall / coding / review / research / testing)
+  // across all ready Agents, showing real per-effort scores (low..max) whenever the synced board has them.
+  const installedRankings = useMemo<InstalledRankingRow[]>(() => {
     const capMap = new Map<string, ModelCapabilityEntry>();
     for (const entry of capabilities?.entries ?? []) {
       capMap.set(entry.model.toLowerCase(), entry);
     }
 
-    const empiricalIndex = routing.enableEmpiricalCalibration
-      ? buildEmpiricalIndex(telemetry)
-      : new Map();
+    const statsByModel = new Map<string, { total: number; completed: number }>();
+    for (const row of telemetry?.byModelEffort ?? []) {
+      const key = `${row.backend}\0${row.model.toLowerCase()}`;
+      const agg = statsByModel.get(key) ?? { total: 0, completed: 0 };
+      agg.total += row.totalRuns;
+      agg.completed += row.completedRuns;
+      statsByModel.set(key, agg);
+    }
 
-    const bestRows: CandidateScoreBreakdown[] = [];
+    const scoreForSort = (
+      scores: { coding: number; review: number; research: number; testing: number },
+      sortKey: InstalledBoardSort
+    ): number => {
+      if (sortKey === "overall") {
+        return Number(
+          ((scores.coding + scores.review + scores.research + scores.testing) / 4).toFixed(1)
+        );
+      }
+      return Number(scores[sortKey].toFixed(1));
+    };
+
+    const grouped = new Map<string, InstalledRankingRow>();
+    const activeFilter =
+      installedAgentFilter !== "all" && readyBackendIds.includes(installedAgentFilter)
+        ? installedAgentFilter
+        : "all";
+
     for (const [backendId, probe] of Object.entries(backends)) {
       if (!probe.available || probe.models.length === 0) continue;
+      if (activeFilter !== "all" && backendId !== activeFilter) continue;
+      const agentLabel = formatAgentLabel(backendId);
+
       for (const m of probe.models) {
         const cap = capMap.get(m.slug.toLowerCase());
         if (!cap || cap.disabledForAuto) continue;
-        const efforts =
-          m.supportedReasoningEfforts.length > 0
-            ? m.supportedReasoningEfforts
-            : [config.defaults.reasoningEffort];
 
-        let best: CandidateScoreBreakdown | undefined;
-        for (const effort of efforts) {
-          const candidate = scoreCandidateCombination({
-            backend: backendId,
+        const canonicalKey =
+          activeFilter === "all"
+            ? stripProviderPrefixUi(m.slug).toLowerCase()
+            : `${backendId}\0${m.slug.toLowerCase()}`;
+        const displayModel =
+          activeFilter === "all" ? stripProviderPrefixUi(m.slug) : m.slug;
+
+        const effMap = cap.effortScores ?? {};
+        const rawEfforts = Object.entries(effMap)
+          .map(([effort, effScores]) => {
+            const merged = {
+              coding: effScores.coding ?? cap.scores.coding,
+              review: effScores.review ?? cap.scores.review,
+              research: effScores.research ?? cap.scores.research,
+              testing: effScores.testing ?? cap.scores.testing
+            };
+            return {
+              effort,
+              score: scoreForSort(merged, installedSort)
+            };
+          })
+          .sort((a, b) => getReasoningEffortRank(a.effort) - getReasoningEffortRank(b.effort));
+
+        const peakEffortScore =
+          rawEfforts.length > 0 ? Math.max(...rawEfforts.map((e) => e.score)) : undefined;
+        const baseScore = scoreForSort(cap.scores, installedSort);
+        const activeScore = peakEffortScore !== undefined ? Math.max(baseScore, peakEffortScore) : baseScore;
+
+        const effortEntries = rawEfforts.map((e) => ({
+          ...e,
+          isPeak: peakEffortScore !== undefined && e.score === peakEffortScore
+        }));
+
+        const localStat = statsByModel.get(`${backendId}\0${m.slug.toLowerCase()}`);
+        const existing = grouped.get(canonicalKey);
+        if (!existing) {
+          grouped.set(canonicalKey, {
+            canonicalKey,
+            displayModel,
+            agentLabels: [agentLabel],
+            backends: [backendId],
             capability: cap,
-            effort,
-            scenario: previewScenario,
-            complexity: previewComplexity,
-            strategy: routing.strategy,
-            hostRole: routing.hostRole,
-            enableEmpiricalCalibration: routing.enableEmpiricalCalibration,
-            empiricalMinSamples: routing.empiricalMinSamples,
-            empiricalLookup: empiricalIndex.get(`${backendId}\0${m.slug}\0${effort}`)
+            activeScore,
+            effortEntries,
+            sampleRuns: localStat?.total ?? 0,
+            ...(localStat && localStat.total > 0
+              ? { successRate: localStat.completed / localStat.total }
+              : {})
           });
+        } else {
+          if (!existing.agentLabels.includes(agentLabel)) {
+            existing.agentLabels.push(agentLabel);
+            existing.backends.push(backendId);
+          }
+          if (localStat && localStat.total > 0) {
+            const prevCompleted = Math.round((existing.successRate ?? 0) * existing.sampleRuns);
+            const nextTotal = existing.sampleRuns + localStat.total;
+            existing.sampleRuns = nextTotal;
+            existing.successRate = (prevCompleted + localStat.completed) / nextTotal;
+          }
           if (
-            !best ||
-            candidate.score > best.score ||
-            (candidate.score === best.score &&
-              getReasoningEffortRank(candidate.reasoningEffort) <
-                getReasoningEffortRank(best.reasoningEffort))
+            activeScore > existing.activeScore ||
+            (cap.source === "synced" && existing.capability.source !== "synced")
           ) {
-            best = candidate;
+            existing.capability = cap;
+            existing.activeScore = activeScore;
+            existing.effortEntries = effortEntries;
           }
         }
-        if (best) bestRows.push(best);
       }
     }
 
-    bestRows.sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));
-    return bestRows;
-  }, [
-    backends,
-    capabilities,
-    config.defaults.reasoningEffort,
-    previewComplexity,
-    previewScenario,
-    routing.enableEmpiricalCalibration,
-    routing.empiricalMinSamples,
-    routing.hostRole,
-    routing.strategy,
-    telemetry
-  ]);
+    const rows = Array.from(grouped.values());
+    rows.sort(
+      (a, b) =>
+        b.activeScore - a.activeScore ||
+        Number(b.capability.source === "synced") - Number(a.capability.source === "synced") ||
+        a.displayModel.localeCompare(b.displayModel)
+    );
+    return rows;
+  }, [backends, capabilities, installedAgentFilter, installedSort, readyBackendIds, telemetry]);
 
   const fullLeaderboardRows = useMemo<BenchmarkLeaderboardRow[]>(() => {
     const rows = [...(capabilities?.leaderboard ?? [])];
@@ -584,9 +764,22 @@ export function ProfilesView({
     }
   };
 
+  const displayedInstalledRows = showAllInstalledRows
+    ? installedRankings
+    : installedRankings.slice(0, 12);
+
   const displayedFullRows = showAllFullRows
     ? fullLeaderboardRows
     : fullLeaderboardRows.slice(0, 12);
+
+  const activeSavedProviderLabel =
+    routing.decisionProvider.mode === "skill" && routing.decisionProvider.skillName
+      ? `/${routing.decisionProvider.skillName}`
+      : routing.decisionProvider.mode === "http" && routing.decisionProvider.endpointUrl
+        ? formatEndpointShort(routing.decisionProvider.endpointUrl)
+        : routing.decisionProvider.mode === "command" && routing.decisionProvider.command
+          ? routing.decisionProvider.command
+          : undefined;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -702,7 +895,18 @@ export function ProfilesView({
 
             {/* Task Classifier / Decision Provider */}
             <div className="smx-setting-row" style={{ paddingTop: "2px", borderBottom: "none", paddingBottom: 0 }}>
-              <strong style={{ fontSize: "12.5px" }}>{pm.autoProviderLabel}</strong>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <strong style={{ fontSize: "12.5px" }}>{pm.autoProviderLabel}</strong>
+                {activeSavedProviderLabel && (
+                  <span
+                    className="smx-badge smx-badge-success smx-mono"
+                    id="badge-active-decision-provider"
+                  >
+                    <span className="smx-dot" />
+                    {activeSavedProviderLabel}
+                  </span>
+                )}
+              </div>
               <select
                 id="select-decision-provider"
                 className="smx-select"
@@ -710,9 +914,9 @@ export function ProfilesView({
                 value={providerDraft.mode}
                 onChange={(e) => {
                   const nextMode = e.target.value as DecisionProviderMode;
+                  setJustSavedProvider(false);
                   if (nextMode === "rules") {
                     setProviderDraft((prev) => ({ ...prev, mode: "rules" }));
-                    setProviderDirty(false);
                     void saveProviderConfig("rules");
                     return;
                   }
@@ -754,21 +958,47 @@ export function ProfilesView({
                 {filteredSkills.length > 0 || (trimmedSkillQuery && !hasExactSkillMatch) ? (
                   <div className="smx-skill-list" role="listbox">
                     {filteredSkills.map((tool) => {
-                      const selected = providerDraft.skillName === tool.name;
+                      const selected =
+                        providerDraft.skillName.trim().toLowerCase() === tool.name.toLowerCase();
+                      const isActiveSaved =
+                        routing.decisionProvider.mode === "skill" &&
+                        (routing.decisionProvider.skillName ?? "").trim().toLowerCase() ===
+                          tool.name.toLowerCase();
+                      const rowClass = [
+                        "smx-skill-item",
+                        selected && isActiveSaved
+                          ? "is-active"
+                          : selected
+                            ? "is-selected"
+                            : ""
+                      ]
+                        .filter(Boolean)
+                        .join(" ");
+
                       return (
                         <button
                           key={tool.id}
                           type="button"
                           role="option"
                           aria-selected={selected}
-                          className={`smx-skill-item${selected ? " is-selected" : ""}`}
+                          className={rowClass}
                           data-decision-skill={tool.name}
                           onClick={() => selectSkillTool(tool)}
                         >
                           <div className="smx-skill-item-top">
-                            <code className="smx-mono" style={{ fontWeight: 600 }}>
+                            <code className="smx-mono" style={{ fontWeight: 650 }}>
                               /{tool.name}
                             </code>
+                            {isActiveSaved && (
+                              <span className="smx-badge smx-badge-success">
+                                ✓ {pm.autoSkillActiveBadge}
+                              </span>
+                            )}
+                            {selected && !isActiveSaved && (
+                              <span className="smx-badge smx-badge-warning">
+                                {pm.autoSkillPendingBadge}
+                              </span>
+                            )}
                             {tool.recommended && (
                               <span className="smx-badge smx-badge-info">
                                 {pm.autoSkillRecommendedBadge}
@@ -789,29 +1019,54 @@ export function ProfilesView({
                         </button>
                       );
                     })}
-                    {trimmedSkillQuery && !hasExactSkillMatch && (
-                      <button
-                        type="button"
-                        id="btn-use-custom-skill"
-                        role="option"
-                        aria-selected={providerDraft.skillName === trimmedSkillQuery}
-                        className={`smx-skill-item${providerDraft.skillName === trimmedSkillQuery ? " is-selected" : ""}`}
-                        onClick={() =>
-                          updateDraft({
-                            mode: "skill",
-                            skillName: trimmedSkillQuery,
-                            skillPath: ""
-                          })
-                        }
-                      >
-                        <div className="smx-skill-item-top">
-                          <code className="smx-mono" style={{ fontWeight: 600 }}>
-                            {pm.autoSkillUseCustom(trimmedSkillQuery)}
-                          </code>
-                          <span className="smx-badge">{pm.autoSkillHostDelegatedBadge}</span>
-                        </div>
-                      </button>
-                    )}
+                    {trimmedSkillQuery && !hasExactSkillMatch && (() => {
+                      const isCustomSelected =
+                        providerDraft.skillName.trim().toLowerCase() ===
+                        trimmedSkillQuery.toLowerCase();
+                      const isCustomActive =
+                        routing.decisionProvider.mode === "skill" &&
+                        (routing.decisionProvider.skillName ?? "").trim().toLowerCase() ===
+                          trimmedSkillQuery.toLowerCase();
+                      return (
+                        <button
+                          type="button"
+                          id="btn-use-custom-skill"
+                          role="option"
+                          aria-selected={isCustomSelected}
+                          className={`smx-skill-item${
+                            isCustomSelected && isCustomActive
+                              ? " is-active"
+                              : isCustomSelected
+                                ? " is-selected"
+                                : ""
+                          }`}
+                          onClick={() =>
+                            updateDraft({
+                              mode: "skill",
+                              skillName: trimmedSkillQuery,
+                              skillPath: ""
+                            })
+                          }
+                        >
+                          <div className="smx-skill-item-top">
+                            <code className="smx-mono" style={{ fontWeight: 650 }}>
+                              {pm.autoSkillUseCustom(trimmedSkillQuery)}
+                            </code>
+                            {isCustomActive && (
+                              <span className="smx-badge smx-badge-success">
+                                ✓ {pm.autoSkillActiveBadge}
+                              </span>
+                            )}
+                            {isCustomSelected && !isCustomActive && (
+                              <span className="smx-badge smx-badge-warning">
+                                {pm.autoSkillPendingBadge}
+                              </span>
+                            )}
+                            <span className="smx-badge">{pm.autoSkillHostDelegatedBadge}</span>
+                          </div>
+                        </button>
+                      );
+                    })()}
                   </div>
                 ) : (
                   <div className="smx-muted" style={{ fontSize: "11.5px" }}>
@@ -819,14 +1074,33 @@ export function ProfilesView({
                   </div>
                 )}
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <span className="smx-muted" style={{ fontSize: "11.5px" }}>
-                    {providerDraft.skillName.trim()
-                      ? pm.autoSkillSelectedSummary(providerDraft.skillName.trim())
-                      : ""}
-                  </span>
-                  <div style={{ display: "flex", gap: "6px" }}>
-                    {providerDirty && (
+                <div className="smx-provider-footer">
+                  {providerDraft.skillName.trim() ? (
+                    <div
+                      id="decision-provider-status-pill"
+                      className={`smx-provider-status ${
+                        isProviderModified
+                          ? "is-pending"
+                          : `is-saved${justSavedProvider ? " is-just-saved" : ""}`
+                      }`}
+                      title={pm.autoSkillHostNote}
+                    >
+                      <span>
+                        {isProviderModified
+                          ? pm.autoProviderStatusPending
+                          : justSavedProvider
+                            ? `✓ ${pm.autoProviderStatusJustSaved}`
+                            : `✓ ${pm.autoProviderStatusActive}`}
+                      </span>
+                      <code className="smx-provider-target">
+                        /{providerDraft.skillName.trim()}
+                      </code>
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                    {isProviderModified && (
                       <button type="button" className="smx-btn" onClick={resetProviderDraft}>
                         {pm.autoCancelDraft}
                       </button>
@@ -834,11 +1108,24 @@ export function ProfilesView({
                     <button
                       type="button"
                       id="btn-save-decision-provider"
-                      className="smx-btn smx-btn-primary"
-                      disabled={saving || !providerDraft.skillName.trim()}
+                      className={`smx-btn ${
+                        !isProviderModified && providerDraft.skillName.trim()
+                          ? `smx-btn-saved${justSavedProvider ? " is-just-saved" : ""}`
+                          : "smx-btn-primary"
+                      }`}
+                      disabled={
+                        saving ||
+                        savingProvider ||
+                        !providerDraft.skillName.trim() ||
+                        !isProviderModified
+                      }
                       onClick={() => void saveProviderConfig("skill")}
                     >
-                      {pm.autoSaveProvider}
+                      {savingProvider
+                        ? pm.autoSavingProvider
+                        : !isProviderModified && providerDraft.skillName.trim()
+                          ? `✓ ${pm.autoSavedProvider}`
+                          : pm.autoSaveProvider}
                     </button>
                   </div>
                 </div>
@@ -897,21 +1184,59 @@ export function ProfilesView({
                     />
                   </label>
                 </div>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-                  {providerDirty && (
-                    <button type="button" className="smx-btn" onClick={resetProviderDraft}>
-                      {pm.autoCancelDraft}
-                    </button>
+                <div className="smx-provider-footer">
+                  {providerDraft.endpointUrl.trim() ? (
+                    <div
+                      id="decision-provider-status-pill"
+                      className={`smx-provider-status ${
+                        isProviderModified
+                          ? "is-pending"
+                          : `is-saved${justSavedProvider ? " is-just-saved" : ""}`
+                      }`}
+                    >
+                      <span>
+                        {isProviderModified
+                          ? pm.autoProviderStatusPending
+                          : justSavedProvider
+                            ? `✓ ${pm.autoProviderStatusJustSaved}`
+                            : `✓ ${pm.autoProviderStatusActive}`}
+                      </span>
+                      <code className="smx-provider-target">
+                        {formatEndpointShort(providerDraft.endpointUrl.trim())}
+                      </code>
+                    </div>
+                  ) : (
+                    <span />
                   )}
-                  <button
-                    type="button"
-                    id="btn-save-decision-provider"
-                    className="smx-btn smx-btn-primary"
-                    disabled={saving || !providerDraft.endpointUrl.trim()}
-                    onClick={() => void saveProviderConfig("http")}
-                  >
-                    {pm.autoSaveProvider}
-                  </button>
+                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                    {isProviderModified && (
+                      <button type="button" className="smx-btn" onClick={resetProviderDraft}>
+                        {pm.autoCancelDraft}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      id="btn-save-decision-provider"
+                      className={`smx-btn ${
+                        !isProviderModified && providerDraft.endpointUrl.trim()
+                          ? `smx-btn-saved${justSavedProvider ? " is-just-saved" : ""}`
+                          : "smx-btn-primary"
+                      }`}
+                      disabled={
+                        saving ||
+                        savingProvider ||
+                        !providerDraft.endpointUrl.trim() ||
+                        !isProviderModified
+                      }
+                      onClick={() => void saveProviderConfig("http")}
+                    >
+                      {savingProvider
+                        ? pm.autoSavingProvider
+                        : !isProviderModified && providerDraft.endpointUrl.trim()
+                          ? `✓ ${pm.autoSavedProvider}`
+                          : pm.autoSaveProvider}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -940,21 +1265,59 @@ export function ProfilesView({
                     />
                   </label>
                 </div>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-                  {providerDirty && (
-                    <button type="button" className="smx-btn" onClick={resetProviderDraft}>
-                      {pm.autoCancelDraft}
-                    </button>
+                <div className="smx-provider-footer">
+                  {providerDraft.command.trim() ? (
+                    <div
+                      id="decision-provider-status-pill"
+                      className={`smx-provider-status ${
+                        isProviderModified
+                          ? "is-pending"
+                          : `is-saved${justSavedProvider ? " is-just-saved" : ""}`
+                      }`}
+                    >
+                      <span>
+                        {isProviderModified
+                          ? pm.autoProviderStatusPending
+                          : justSavedProvider
+                            ? `✓ ${pm.autoProviderStatusJustSaved}`
+                            : `✓ ${pm.autoProviderStatusActive}`}
+                      </span>
+                      <code className="smx-provider-target">
+                        {providerDraft.command.trim()}
+                      </code>
+                    </div>
+                  ) : (
+                    <span />
                   )}
-                  <button
-                    type="button"
-                    id="btn-save-decision-provider"
-                    className="smx-btn smx-btn-primary"
-                    disabled={saving || !providerDraft.command.trim()}
-                    onClick={() => void saveProviderConfig("command")}
-                  >
-                    {pm.autoSaveProvider}
-                  </button>
+                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                    {isProviderModified && (
+                      <button type="button" className="smx-btn" onClick={resetProviderDraft}>
+                        {pm.autoCancelDraft}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      id="btn-save-decision-provider"
+                      className={`smx-btn ${
+                        !isProviderModified && providerDraft.command.trim()
+                          ? `smx-btn-saved${justSavedProvider ? " is-just-saved" : ""}`
+                          : "smx-btn-primary"
+                      }`}
+                      disabled={
+                        saving ||
+                        savingProvider ||
+                        !providerDraft.command.trim() ||
+                        !isProviderModified
+                      }
+                      onClick={() => void saveProviderConfig("command")}
+                    >
+                      {savingProvider
+                        ? pm.autoSavingProvider
+                        : !isProviderModified && providerDraft.command.trim()
+                          ? `✓ ${pm.autoSavedProvider}`
+                          : pm.autoSaveProvider}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1045,11 +1408,11 @@ export function ProfilesView({
                       <span className="smx-muted">{messages.queue.decisionCandidatesLabel}</span>
                       {simResult.decision.candidates.slice(0, 3).map((cand, idx) => (
                         <span
-                          key={`${cand.model}-${cand.reasoningEffort}-${idx}`}
+                          key={`${cand.backend}-${cand.model}-${cand.reasoningEffort}-${idx}`}
                           className={`smx-badge smx-mono${cand.selected ? " smx-badge-info" : ""}`}
                           title={cand.reason}
                         >
-                          {cand.model} · {cand.reasoningEffort}
+                          {formatAgentLabel(cand.backend)} · {cand.model} · {cand.reasoningEffort}
                           {cand.score !== undefined ? ` (${cand.score.toFixed(2)})` : ""}
                         </span>
                       ))}
@@ -1145,28 +1508,33 @@ export function ProfilesView({
 
                 {rankingScope === "installed" ? (
                   <div className="smx-ranking-group">
-                    {SCENARIOS_ORDER.map((sc) => (
-                      <button
-                        key={sc}
-                        type="button"
-                        data-rank-scenario={sc}
-                        className={`smx-chip${previewScenario === sc ? " is-selected" : ""}`}
-                        onClick={() => setPreviewScenario(sc)}
+                    {readyBackendIds.length >= 2 && (
+                      <select
+                        id="select-ranking-agent-filter"
+                        className="smx-select"
+                        style={{ width: "auto", padding: "3px 8px", fontSize: "11.5px" }}
+                        value={installedAgentFilter}
+                        onChange={(e) => setInstalledAgentFilter(e.target.value)}
                       >
-                        {messages.agents.scenarioLabels[sc]}
-                      </button>
-                    ))}
-                    <span className="smx-muted" aria-hidden="true">|</span>
-                    {COMPLEXITIES_ORDER.map((cx) => (
+                        <option value="all">{pm.rankingAllAgentsOption}</option>
+                        {readyBackendIds.map((id) => (
+                          <option key={id} value={id}>
+                            {formatAgentLabel(id)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {(["overall", ...SCENARIOS_ORDER] as const).map((sortKey) => (
                       <button
-                        key={cx}
+                        key={sortKey}
                         type="button"
-                        data-rank-complexity={cx}
-                        className={`smx-chip${previewComplexity === cx ? " is-selected" : ""}`}
-                        title={messages.queue.complexityLabels[cx]}
-                        onClick={() => setPreviewComplexity(cx)}
+                        data-rank-scenario={sortKey}
+                        className={`smx-chip${installedSort === sortKey ? " is-selected" : ""}`}
+                        onClick={() => setInstalledSort(sortKey)}
                       >
-                        {messages.queue.complexityShort[cx]}
+                        {sortKey === "overall"
+                          ? pm.rankingSortOverall
+                          : messages.agents.scenarioLabels[sortKey]}
                       </button>
                     ))}
                   </div>
@@ -1189,83 +1557,114 @@ export function ProfilesView({
                 )}
               </div>
 
-              {/* View 1: Installed Agent Models (Routable Now) */}
+              {/* View 1: Installed Agent Models (Routable Now across all ready Agents) */}
               {rankingScope === "installed" &&
-                (installedRankings.length > 0 ? (
-                  <div className="smx-ranking-table" id="smx-auto-ranking" role="table">
-                    <div className="smx-ranking-head" role="row">
-                      <span role="columnheader">{pm.rankingColModel}</span>
-                      <span role="columnheader">{pm.rankingColScore}</span>
-                      <span role="columnheader">{pm.rankingColSource}</span>
-                      <span role="columnheader">{pm.rankingColEmpirical}</span>
-                    </div>
-                    {installedRankings.slice(0, 8).map((item, idx) => (
-                      <div
-                        key={`${item.backend}-${item.model}-${item.reasoningEffort}`}
-                        className={`smx-ranking-row${idx === 0 ? " is-top" : ""}`}
-                        role="row"
-                      >
-                        <div className="smx-model-cell-stack" role="cell">
-                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                            <span className={`smx-badge smx-mono${idx === 0 ? " smx-badge-info" : ""}`}>
-                              #{idx + 1}
-                            </span>
-                            <code className="smx-mono">{item.model}</code>
-                            <span className="smx-badge">{item.reasoningEffort}</span>
-                          </div>
-                          <span className="smx-muted" style={{ fontSize: "10.5px" }}>
-                            {formatAgentLabel(item.backend)}
-                          </span>
-                        </div>
-
-                        <div className="smx-model-cell-stack smx-mono" role="cell">
-                          <div className="smx-mobile-inline">
-                            <span className="smx-mobile-label">{pm.rankingColScore}:</span>
-                            <strong>{item.score.toFixed(2)}</strong>
-                          </div>
-                          <span className="smx-muted" style={{ fontSize: "10.5px" }}>
-                            {item.reason}
-                          </span>
-                        </div>
-
-                        <div className="smx-model-cell-stack" role="cell">
-                          <div className="smx-mobile-inline">
-                            <span className="smx-mobile-label">{pm.rankingColSource}:</span>
-                            <span
-                              className={`smx-badge ${
-                                item.capability.source === "synced"
-                                  ? "smx-badge-success"
-                                  : item.capability.source === "override"
-                                    ? "smx-badge-info"
-                                    : item.capability.source === "inferred"
-                                      ? "smx-badge-warning"
-                                      : ""
-                              }`}
-                              style={{ width: "fit-content" }}
-                              title={pm.rankingCredibilityTitle[item.capability.source]}
-                            >
-                              {pm.rankingCredibility[item.capability.source]}
-                            </span>
-                          </div>
-                          {item.capability.benchmarkRefs.length > 0 && (
-                            <span className="smx-muted smx-mono smx-truncate" style={{ fontSize: "10.5px" }}>
-                              {item.capability.benchmarkRefs[0]}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="smx-muted smx-mono smx-mobile-inline" role="cell">
-                          <span className="smx-mobile-label">{pm.rankingColEmpirical}:</span>
-                          {item.sampleRuns > 0
-                            ? pm.rankingLocalRuns(
-                                item.sampleRuns,
-                                Math.round((item.successRate ?? 0) * 100)
-                              )
-                            : pm.rankingNoLocalRuns}
-                        </div>
+                (displayedInstalledRows.length > 0 ? (
+                  <>
+                    <div className="smx-ranking-table" id="smx-auto-ranking" role="table">
+                      <div className="smx-ranking-head" role="row">
+                        <span role="columnheader">{pm.rankingColModel}</span>
+                        <span role="columnheader">{pm.rankingColScore}</span>
+                        <span role="columnheader">{pm.rankingColSource}</span>
+                        <span role="columnheader">{pm.rankingColEmpirical}</span>
                       </div>
-                    ))}
-                  </div>
+                      {displayedInstalledRows.map((item, idx) => (
+                        <div
+                          key={item.canonicalKey}
+                          className={`smx-ranking-row${idx === 0 ? " is-top" : ""}`}
+                          role="row"
+                        >
+                          <div className="smx-model-cell-stack" role="cell">
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                              <span className={`smx-badge smx-mono${idx === 0 ? " smx-badge-info" : ""}`}>
+                                #{idx + 1}
+                              </span>
+                              <code className="smx-mono" style={{ fontWeight: 550 }}>
+                                {item.displayModel}
+                              </code>
+                            </div>
+                            <span className="smx-muted" style={{ fontSize: "10.5px" }}>
+                              {item.agentLabels.join(" · ")}
+                            </span>
+                            {item.effortEntries.length > 0 && (
+                              <div className="smx-effort-strip">
+                                {item.effortEntries.map((eff) => (
+                                  <span
+                                    key={eff.effort}
+                                    className={`smx-effort-pill${eff.isPeak ? " is-peak" : ""}`}
+                                  >
+                                    {eff.effort} {Math.round(eff.score)}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="smx-model-cell-stack smx-mono" role="cell">
+                            <div className="smx-mobile-inline">
+                              <span className="smx-mobile-label">{pm.rankingColScore}:</span>
+                              <strong>{item.activeScore.toFixed(1)}</strong>
+                            </div>
+                            <span className="smx-muted" style={{ fontSize: "10.5px" }}>
+                              {messages.agents.scoreShort.coding} {Math.round(item.capability.scores.coding)} ·{" "}
+                              {messages.agents.scoreShort.review} {Math.round(item.capability.scores.review)} ·{" "}
+                              {messages.agents.scoreShort.research} {Math.round(item.capability.scores.research)} ·{" "}
+                              {messages.agents.scoreShort.testing} {Math.round(item.capability.scores.testing)}
+                            </span>
+                          </div>
+
+                          <div className="smx-model-cell-stack" role="cell">
+                            <div className="smx-mobile-inline">
+                              <span className="smx-mobile-label">{pm.rankingColSource}:</span>
+                              <span
+                                className={`smx-badge ${
+                                  item.capability.source === "synced"
+                                    ? "smx-badge-success"
+                                    : item.capability.source === "override"
+                                      ? "smx-badge-info"
+                                      : item.capability.source === "inferred"
+                                        ? "smx-badge-warning"
+                                        : ""
+                                }`}
+                                style={{ width: "fit-content" }}
+                                title={pm.rankingCredibilityTitle[item.capability.source]}
+                              >
+                                {pm.rankingCredibility[item.capability.source]}
+                              </span>
+                            </div>
+                            {item.capability.benchmarkRefs.length > 0 && (
+                              <span className="smx-muted smx-mono smx-truncate" style={{ fontSize: "10.5px" }}>
+                                {item.capability.benchmarkRefs[0]}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="smx-muted smx-mono smx-mobile-inline" role="cell">
+                            <span className="smx-mobile-label">{pm.rankingColEmpirical}:</span>
+                            {item.sampleRuns > 0
+                              ? pm.rankingLocalRuns(
+                                  item.sampleRuns,
+                                  Math.round((item.successRate ?? 0) * 100)
+                                )
+                              : pm.rankingNoLocalRuns}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {installedRankings.length > 12 && (
+                      <div style={{ display: "flex", justifyContent: "center" }}>
+                        <button
+                          type="button"
+                          className="smx-btn smx-btn-ghost"
+                          onClick={() => setShowAllInstalledRows((v) => !v)}
+                        >
+                          {showAllInstalledRows
+                            ? messages.queue.hideDetail
+                            : `+ ${installedRankings.length - 12}`}
+                        </button>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div className="smx-muted">{pm.rankingNoProbedModels}</div>
                 ))}
@@ -1282,7 +1681,11 @@ export function ProfilesView({
                         <span role="columnheader">{pm.rankingColStatus}</span>
                       </div>
                       {displayedFullRows.map((row, idx) => {
-                        const matchedAgents = installedModelToAgents.get(row.model.toLowerCase());
+                        let matchedAgents: string[] | undefined;
+                        for (const key of buildUiModelMatchKeys(row.model)) {
+                          matchedAgents = installedModelToAgents.get(key);
+                          if (matchedAgents && matchedAgents.length > 0) break;
+                        }
                         const isInstalled = Boolean(matchedAgents && matchedAgents.length > 0);
                         const dur = formatDurationSec(row.wallTimeSec);
                         return (
@@ -1308,12 +1711,14 @@ export function ProfilesView({
                               )}
                             </div>
 
-                            <div className="smx-model-cell-stack smx-mono smx-mobile-inline" role="cell">
-                              <span className="smx-mobile-label">{pm.rankingColBoardScore}:</span>
-                              <strong>
-                                {row.headlineScore}
-                                {row.headlineUnit === "%" ? "%" : ` ${row.headlineUnit}`}
-                              </strong>
+                            <div className="smx-model-cell-stack smx-mono" role="cell">
+                              <div className="smx-mobile-inline">
+                                <span className="smx-mobile-label">{pm.rankingColBoardScore}:</span>
+                                <strong>
+                                  {row.headlineScore}
+                                  {row.headlineUnit === "%" ? "%" : ` ${row.headlineUnit}`}
+                                </strong>
+                              </div>
                             </div>
 
                             <div className="smx-model-cell-stack smx-mono" role="cell">
@@ -1334,8 +1739,15 @@ export function ProfilesView({
                             <div className="smx-mobile-inline" role="cell">
                               <span className="smx-mobile-label">{pm.rankingColStatus}:</span>
                               {isInstalled ? (
-                                <span className="smx-badge smx-badge-success">
-                                  {pm.rankingInstalledBadge(matchedAgents![0]!)}
+                                <span
+                                  className="smx-badge smx-badge-success"
+                                  title={matchedAgents!.join(" · ")}
+                                >
+                                  {pm.rankingInstalledBadge(
+                                    matchedAgents!.length > 2
+                                      ? `${matchedAgents![0]} +${matchedAgents!.length - 1}`
+                                      : matchedAgents!.join(" / ")
+                                  )}
                                 </span>
                               ) : (
                                 <span className="smx-badge">{pm.rankingNotInstalledBadge}</span>
@@ -1543,10 +1955,37 @@ export function ProfilesView({
                   </label>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="smx-muted">
-                    {pm.backendPrefix}: {formatAgentLabel(profile.backend)}
-                  </span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <span className="smx-muted">{pm.backendPrefix}</span>
+                    <select
+                      className="smx-select"
+                      style={{ width: "auto", padding: "3px 8px", fontSize: "11.5px" }}
+                      value={profile.backend}
+                      onChange={(e) => {
+                        const nextBackend = e.target.value;
+                        const nextChoices = getModelChoices(nextBackend, "", backends).filter(
+                          (m) => m.slug.length > 0
+                        );
+                        const firstModel = nextChoices[0];
+                        void updateProfile(profile.id, {
+                          backend: nextBackend,
+                          ...(firstModel
+                            ? {
+                                model: firstModel.slug,
+                                reasoningEffort: firstModel.efforts[0] ?? "medium"
+                              }
+                            : {})
+                        });
+                      }}
+                    >
+                      {Array.from(new Set([profile.backend, ...readyBackendIds])).map((bid) => (
+                        <option key={bid} value={bid}>
+                          {formatAgentLabel(bid)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <div style={{ display: "flex", gap: "6px" }}>
                     <button
                       type="button"
@@ -1607,6 +2046,38 @@ export function ProfilesView({
                   setEditingProfile({ ...editingProfile, whenToUse: e.target.value })
                 }
               />
+            </label>
+
+            <label className="smx-label">
+              {pm.backendPrefix}
+              <select
+                id="modal-profile-backend"
+                className="smx-select"
+                value={editingProfile.backend}
+                onChange={(e) => {
+                  const nextBackend = e.target.value;
+                  const nextChoices = getModelChoices(nextBackend, "", backends).filter(
+                    (m) => m.slug.length > 0
+                  );
+                  const first = nextChoices[0];
+                  setEditingProfile({
+                    ...editingProfile,
+                    backend: nextBackend,
+                    ...(first
+                      ? {
+                          model: first.slug,
+                          reasoningEffort: first.efforts[0] ?? "medium"
+                        }
+                      : {})
+                  });
+                }}
+              >
+                {Array.from(new Set([editingProfile.backend, ...readyBackendIds])).map((bid) => (
+                  <option key={bid} value={bid}>
+                    {formatAgentLabel(bid)}
+                  </option>
+                ))}
+              </select>
             </label>
 
             {(() => {

@@ -8,6 +8,7 @@ import { AdapterRegistry } from "../src/adapters/types.js";
 import {
   ensureDaemonRunning,
   getDaemonLockPath,
+  isDaemonVersionCompatible,
   probeDaemonHealth,
   readDaemonLock,
   writeDaemonLock
@@ -758,5 +759,13 @@ describe("DaemonServer security, API, SSE, and lifecycle", () => {
     };
     expect(resetJson.clearedEntries).toBe(2); // outcome + feedback entries
     expect(resetJson.telemetry.totalRuns).toBe(0);
+  });
+
+  it("never downgrades a newer running daemon when an older client checks compatibility", () => {
+    expect(isDaemonVersionCompatible("0.4.0", "0.4.0")).toBe(true);
+    expect(isDaemonVersionCompatible("0.4.0", "0.3.2")).toBe(true);
+    expect(isDaemonVersionCompatible("1.0.0", "0.9.9")).toBe(true);
+    expect(isDaemonVersionCompatible("0.3.2", "0.4.0")).toBe(false);
+    expect(isDaemonVersionCompatible("0.4.0", "0.4.1")).toBe(false);
   });
 });

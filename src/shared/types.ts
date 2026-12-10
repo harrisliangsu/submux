@@ -5,6 +5,7 @@ import {
   type AutoRoutingStrategySchema,
   type BackendModelInfoSchema,
   type BackendProbeResultSchema,
+  type BackendStatusSchema,
   type BenchmarkLeaderboardRowSchema,
   type BenchmarkPresetSchema,
   type CapabilityCatalogSnapshotSchema,
@@ -69,6 +70,7 @@ export type EffortCapabilityScores = z.infer<typeof EffortCapabilityScoresSchema
 export type BenchmarkLeaderboardRow = z.infer<typeof BenchmarkLeaderboardRowSchema>;
 export type DiscoveredDecisionTool = z.infer<typeof DiscoveredDecisionToolSchema>;
 export type CapabilitySource = z.infer<typeof CapabilitySourceSchema>;
+export type BackendStatus = z.infer<typeof BackendStatusSchema>;
 export type UiLocale = z.infer<typeof UiLocaleSchema>;
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;
 export type RunStatus = z.infer<typeof RunStatusSchema>;
