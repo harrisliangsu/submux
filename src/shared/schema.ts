@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.1.0";
+export const SUBMUX_VERSION = "0.1.1";
 
 export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);

@@ -9,11 +9,13 @@ import { AdapterRegistry, type BackendAdapter } from "../src/adapters/types.js";
 import { createDaemonServer, type DaemonServer } from "../src/daemon/server.js";
 import { DaemonClient } from "../src/mcp/daemon-client.js";
 import {
+  MAX_TOOL_RESULT_BYTES,
   SUBMUX_APP_RESOURCE_URI,
+  compactSnapshotForMcp,
   createSubmuxMcpServer
 } from "../src/mcp/server.js";
 import { createDefaultConfig } from "../src/shared/schema.js";
-import type { BackendProbeResult, RunExecutionResult } from "../src/shared/types.js";
+import type { BackendProbeResult, DaemonSnapshot, RunExecutionResult } from "../src/shared/types.js";
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -445,5 +447,63 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       await client.callTool({ name: "app_clear_finished", arguments: {} })
     );
     expect(cleared.removedRunIds).toContain(ran.run.runId);
+  });
+
+  it("compacts oversized snapshots structurally below 512 KiB while preserving active runs and valid DaemonSnapshot shape", () => {
+    const hugeText = "x".repeat(40_000);
+    const runs = Array.from({ length: 30 }, (_, idx) => ({
+      runId: `run_big_${idx}`,
+      sessionId: `sess_big_${idx}`,
+      turnIndex: 1,
+      status: idx === 0 ? ("running" as const) : ("completed" as const),
+      prompt: `prompt-${idx}-${"p".repeat(1_000)}`,
+      cwd: "/tmp/repo",
+      workspaceKey: "/tmp/repo",
+      profileId: "coding",
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "high",
+      permission: "workspace-write" as const,
+      enqueuedAt: new Date(Date.now() + idx * 1000).toISOString(),
+      resultText: hugeText,
+      diffSummary: hugeText,
+      eventCount: 10
+    }));
+
+    const oversized: DaemonSnapshot = {
+      config: createDefaultConfig(),
+      concurrency: {
+        running: 1,
+        queued: 0,
+        maxConcurrent: 2,
+        serializeSameWorkspaceWrites: true,
+        activeLocks: [{ runId: "run_big_0", workspaceKey: "/tmp/repo" }]
+      },
+      runs,
+      sessions: runs.map((r) => ({
+        sessionId: r.sessionId,
+        createdAt: r.enqueuedAt,
+        updatedAt: r.enqueuedAt,
+        cwd: r.cwd,
+        workspaceKey: r.workspaceKey,
+        backend: r.backend,
+        runIds: [r.runId],
+        latestRunId: r.runId
+      }))
+    };
+
+    expect(Buffer.byteLength(JSON.stringify(oversized), "utf8")).toBeGreaterThan(
+      MAX_TOOL_RESULT_BYTES
+    );
+
+    const compacted = compactSnapshotForMcp(oversized);
+    expect(Buffer.byteLength(JSON.stringify(compacted), "utf8")).toBeLessThanOrEqual(
+      MAX_TOOL_RESULT_BYTES
+    );
+    expect(Array.isArray(compacted.runs)).toBe(true);
+    expect(compacted.runs.some((r) => r.runId === "run_big_0" && r.status === "running")).toBe(
+      true
+    );
+    expect(compacted.config.schemaVersion).toBe(1);
   });
 });

@@ -61,6 +61,9 @@ export class McpAppTransport implements TransportAdapter {
   public readonly mode = "mcp-app" as const;
 
   private app?: App;
+  private connectingApp?: App;
+  private connectPromise?: Promise<void>;
+  private connectionGeneration = 0;
   private initialOpenListeners = new Set<(ctx: InitialOpenContext) => void>();
   private hostLocaleListeners = new Set<(locale: string) => void>();
   private pendingInitialOpen?: InitialOpenContext;
@@ -69,15 +72,19 @@ export class McpAppTransport implements TransportAdapter {
 
   public async connect(): Promise<void> {
     if (this.connected && this.app) return;
+    if (this.connectPromise) return this.connectPromise;
 
+    const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.1.0" },
+      { name: "submux", version: "0.1.1" },
       {},
       { autoResize: true }
     );
+    this.connectingApp = app;
 
     // Register handlers BEFORE connect() so initial tool result & theme are never missed.
     app.onhostcontextchanged = (ctx) => {
+      if (this.connectionGeneration !== generation) return;
       applyHostContextStyles(ctx);
       if (ctx?.locale) {
         this.emitHostLocale(ctx.locale);
@@ -85,6 +92,7 @@ export class McpAppTransport implements TransportAdapter {
     };
 
     app.ontoolresult = (result) => {
+      if (this.connectionGeneration !== generation) return;
       try {
         const parsed = parseToolResultJson<{
           view?: SubmuxViewId;
@@ -107,15 +115,35 @@ export class McpAppTransport implements TransportAdapter {
     };
 
     const transport = new PostMessageTransport(window.parent, window.parent);
-    await app.connect(transport);
-    this.app = app;
-    this.connected = true;
+    const pending: Promise<void> = (async () => {
+      try {
+        await app.connect(transport);
+        // If disconnect() or a newer connect() occurred mid-handshake, tear down immediately
+        // so stale listeners never leak (e.g. React StrictMode double-mount).
+        if (this.connectionGeneration !== generation) {
+          void app.close().catch(() => {});
+          return;
+        }
+        this.app = app;
+        this.connected = true;
 
-    const hostCtx = app.getHostContext();
-    applyHostContextStyles(hostCtx);
-    if (hostCtx?.locale) {
-      this.emitHostLocale(hostCtx.locale);
-    }
+        const hostCtx = app.getHostContext();
+        applyHostContextStyles(hostCtx);
+        if (hostCtx?.locale) {
+          this.emitHostLocale(hostCtx.locale);
+        }
+      } finally {
+        if (this.connectingApp === app) {
+          this.connectingApp = undefined;
+        }
+        if (this.connectionGeneration === generation) {
+          this.connectPromise = undefined;
+        }
+      }
+    })();
+
+    this.connectPromise = pending;
+    return pending;
   }
 
   private emitHostLocale(locale: string): void {
@@ -136,9 +164,19 @@ export class McpAppTransport implements TransportAdapter {
   }
 
   public disconnect(): void {
+    this.connectionGeneration++;
     this.connected = false;
-    this.app?.close();
+    const active = this.app;
+    const inflight = this.connectingApp;
     this.app = undefined;
+    this.connectingApp = undefined;
+    this.connectPromise = undefined;
+    if (active) {
+      void active.close().catch(() => {});
+    }
+    if (inflight && inflight !== active) {
+      void inflight.close().catch(() => {});
+    }
   }
 
   public onInitialOpen(listener: (ctx: InitialOpenContext) => void): () => void {

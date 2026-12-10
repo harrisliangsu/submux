@@ -22,6 +22,7 @@ import {
 import {
   SubmuxError,
   isActiveRunStatus,
+  type DaemonSnapshot,
   type RunRecord,
   type RunStreamEvent
 } from "../shared/types.js";
@@ -90,6 +91,91 @@ function summarizeRunForCompactPayload(run: RunRecord): RunRecord {
     copy.diffSummary = `${copy.diffSummary.slice(0, MAX_INLINE_TEXT_CHARS)}\n...[truncated]`;
   }
   return copy;
+}
+
+function stripRunHeavyFieldsForSnapshot(run: RunRecord): RunRecord {
+  const { resultText: _r, diffSummary: _d, ...rest } = run;
+  const prompt =
+    rest.prompt.length > 512 ? `${rest.prompt.slice(0, 512)}…` : rest.prompt;
+  const errorMessage =
+    rest.errorMessage && rest.errorMessage.length > 512
+      ? `${rest.errorMessage.slice(0, 512)}…`
+      : rest.errorMessage;
+  return {
+    ...rest,
+    prompt,
+    ...(errorMessage !== undefined ? { errorMessage } : {})
+  };
+}
+
+/**
+ * Keeps DaemonSnapshot structurally valid and safely under the 512 KiB MCP App
+ * ceiling even with hundreds of accumulated runs (Invariant 9). Full run text
+ * and diffs remain fetchable on demand via `app_get_run_detail`.
+ */
+export function compactSnapshotForMcp(
+  snapshot: DaemonSnapshot,
+  maxBytes = MAX_TOOL_RESULT_BYTES - 16_384
+): DaemonSnapshot {
+  const pass1: DaemonSnapshot = {
+    ...snapshot,
+    runs: snapshot.runs.map(summarizeRunForCompactPayload)
+  };
+  if (Buffer.byteLength(JSON.stringify(pass1), "utf8") <= maxBytes) {
+    return pass1;
+  }
+
+  const pass2: DaemonSnapshot = {
+    ...snapshot,
+    runs: snapshot.runs.map(stripRunHeavyFieldsForSnapshot)
+  };
+  if (Buffer.byteLength(JSON.stringify(pass2), "utf8") <= maxBytes) {
+    return pass2;
+  }
+
+  // Always retain all active (running/queued) runs; progressively trim oldest finished runs.
+  const activeRuns = pass2.runs.filter((r) => isActiveRunStatus(r.status));
+  const finishedRuns = pass2.runs
+    .filter((r) => !isActiveRunStatus(r.status))
+    .sort((a, b) => b.enqueuedAt.localeCompare(a.enqueuedAt));
+
+  const keptFinished: RunRecord[] = [];
+  const baseSkeleton: DaemonSnapshot = {
+    ...snapshot,
+    runs: activeRuns,
+    sessions: []
+  };
+
+  let runningBytes = Buffer.byteLength(JSON.stringify(baseSkeleton), "utf8");
+  const budgetForRuns = Math.max(0, maxBytes - runningBytes - 32_768);
+  let usedRunBytes = 0;
+
+  for (const run of finishedRuns) {
+    const runBytes = Buffer.byteLength(JSON.stringify(run), "utf8") + 1;
+    if (usedRunBytes + runBytes > budgetForRuns) {
+      break;
+    }
+    keptFinished.push(run);
+    usedRunBytes += runBytes;
+  }
+
+  const keptRuns = [...activeRuns, ...keptFinished];
+  const keptSessionIds = new Set(keptRuns.map((r) => r.sessionId));
+  const keptSessions = snapshot.sessions.filter((s) => keptSessionIds.has(s.sessionId));
+
+  const pass3: DaemonSnapshot = {
+    ...snapshot,
+    runs: keptRuns,
+    sessions: keptSessions
+  };
+  if (Buffer.byteLength(JSON.stringify(pass3), "utf8") <= maxBytes) {
+    return pass3;
+  }
+
+  return {
+    ...pass3,
+    sessions: []
+  };
 }
 
 function formatSuccess(payload: Record<string, unknown>): CallToolResult {
@@ -553,10 +639,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         return formatSuccess({
           view: args?.view ?? "queue",
           ...(args?.runId ? { runId: args.runId } : {}),
-          snapshot: {
-            ...snapshot,
-            runs: snapshot.runs.map(summarizeRunForCompactPayload)
-          }
+          snapshot: compactSnapshotForMcp(snapshot)
         });
       } catch (err) {
         return formatError(err);
@@ -588,10 +671,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     async () => {
       try {
         const snapshot = await daemonClient.getSnapshot();
-        return formatSuccess({
-          ...snapshot,
-          runs: snapshot.runs.map(summarizeRunForCompactPayload)
-        });
+        return formatSuccess({ ...compactSnapshotForMcp(snapshot) });
       } catch (err) {
         return formatError(err);
       }
