@@ -125,6 +125,14 @@ export interface UiMessages {
     reloadLogs: string;
     fetchingEvents: string;
     noEvents: string;
+    chatDelegatedByHost: string;
+    chatSubagentRole: string;
+    chatReadOnlyHint: string;
+    chatStepsSummary: (thoughts: number, tools: number, files: number) => string;
+    chatQueuedWaiting: string;
+    chatStreamingReply: string;
+    showRawEvents: (count: number) => string;
+    hideRawEvents: string;
     kpiRuns: (count: number) => string;
     kpiSuccessRate: (pct: number) => string;
     kpiMedianDuration: (label: string) => string;
@@ -202,6 +210,34 @@ export interface UiMessages {
     autoArgsPlaceholder: string;
     autoTimeoutLabel: string;
     autoSaveProvider: string;
+    autoCancelDraft: string;
+    autoSkillSelectLabel: string;
+    autoSkillRefresh: string;
+    autoSkillEmpty: string;
+    autoSkillReadyBadge: string;
+    autoSkillNeedsScriptBadge: string;
+    autoSkillCredReadyBadge: string;
+    autoSkillCredEnvHint: (envVar: string) => string;
+    autoSkillEndpointLabel: string;
+    autoSkillEndpointPlaceholder: string;
+    transparencyTitle: string;
+    transparencySyncNow: string;
+    transparencyTuneAgents: string;
+    transparencySourceBenchmarkSynced: (source: string, count: number, dateStr: string) => string;
+    transparencySourceBenchmarkUnsynced: string;
+    transparencySourceTelemetryActive: (runs: number) => string;
+    transparencySourceTelemetryWarmup: (runs: number, min: number) => string;
+    transparencyFormula: (capPct: number, fitPct: number, spdPct: number, costPct: number) => string;
+    transparencyScenarioLabel: string;
+    transparencyComplexityLabel: string;
+    transparencyColModel: string;
+    transparencyColScore: string;
+    transparencyColProvenance: string;
+    transparencyColEmpirical: string;
+    transparencyCredibility: Record<CapabilitySource, string>;
+    transparencyNoProbedModels: string;
+    transparencyNoLocalRuns: string;
+    transparencyLocalRuns: (runs: number, successPct: number) => string;
     replayButton: string;
     replayingButton: string;
     replayHeading: (cases: number) => string;
@@ -383,6 +419,20 @@ const ZH_CN: UiMessages = {
     reloadLogs: "刷新日志",
     fetchingEvents: "正在拉取事件流...",
     noEvents: "暂无事件记录。",
+    chatDelegatedByHost: "宿主委派",
+    chatSubagentRole: "Subagent 回复",
+    chatReadOnlyHint: "只读对话记录",
+    chatStepsSummary: (thoughts, tools, files) => {
+      const parts: string[] = [];
+      if (thoughts > 0) parts.push(`思考 ${thoughts}`);
+      if (tools > 0) parts.push(`工具调用 ${tools}`);
+      if (files > 0) parts.push(`改文件 ${files}`);
+      return `执行步骤（${parts.join(" · ")}）`;
+    },
+    chatQueuedWaiting: "任务排队中，等待槽位分配...",
+    chatStreamingReply: "子智能体正在执行中...",
+    showRawEvents: (count) => `原始事件与调试 ID (${count})`,
+    hideRawEvents: "收起原始事件",
     kpiRuns: (count) => `累计 ${count} 次`,
     kpiSuccessRate: (pct) => `成功率 ${pct}%`,
     kpiMedianDuration: (label) => `中位执行 ${label}`,
@@ -486,15 +536,17 @@ const ZH_CN: UiMessages = {
     autoProviderLabel: "任务打标决策源",
     autoProviderModes: {
       rules: "内置确定性规则（默认，零延迟）",
+      skill: "本机 Agent 决策技能 / 工具（推荐）",
       http: "外部决策服务（HTTP / System One）",
       command: "本地命令 Hook（stdio JSON）"
     },
     autoEndpointLabel: "决策服务 URL",
-    autoEndpointPlaceholder: "https://decision.example.com/api/choice",
+    autoEndpointPlaceholder: "https://decision.example.com/api/openapi/decision/systemone",
     autoHttpFormatLabel: "协议格式",
     autoHttpFormats: {
       generic: "通用 JSON ({ prompt } -> { scenario, complexity })",
-      "local-decision": "System One / local-decision (choice)"
+      "local-decision": "System One / local-decision (state + questions)",
+      "typesafe-ai": "TypeSafe Jev System One (state + questions)"
     },
     autoTokenEnvLabel: "Token 环境变量名（不存明文）",
     autoTokenEnvPlaceholder: "ROUTER_PROD_TOKEN",
@@ -504,6 +556,44 @@ const ZH_CN: UiMessages = {
     autoArgsPlaceholder: "/path/to/classifier.mjs",
     autoTimeoutLabel: "决策超时 (ms)",
     autoSaveProvider: "保存决策源",
+    autoCancelDraft: "取消",
+    autoSkillSelectLabel: "选择当前本机 Agent 已安装的决策技能 / 工具",
+    autoSkillRefresh: "刷新本机技能",
+    autoSkillEmpty:
+      "未在 ~/.gemini/config/skills、~/.codex/skills、~/.claude/skills 或 ~/.cursor/skills 发现决策类技能。",
+    autoSkillReadyBadge: "可执行",
+    autoSkillNeedsScriptBadge: "仅指引（无脚本）",
+    autoSkillCredReadyBadge: "本机凭证就绪",
+    autoSkillCredEnvHint: (envVar) => `需配置环境变量 ${envVar}`,
+    autoSkillEndpointLabel: "服务地址（可选，留空走技能默认）",
+    autoSkillEndpointPlaceholder: "https://decision.example.com",
+    transparencyTitle: "模型排行与数据源透明视图",
+    transparencySyncNow: "同步公开基准",
+    transparencyTuneAgents: "去 Agents 调优 →",
+    transparencySourceBenchmarkSynced: (source, count, dateStr) =>
+      `公开基准：${source}（已同步 ${count} 个模型 · ${dateStr}）`,
+    transparencySourceBenchmarkUnsynced: "公开基准：尚未同步外部榜单（当前仅使用内置经验先验）",
+    transparencySourceTelemetryActive: (runs) =>
+      `本机埋点：已累计 ${runs} 次实测（贝叶斯自校准已生效）`,
+    transparencySourceTelemetryWarmup: (runs, min) =>
+      `本机埋点：已累计 ${runs} 次（同组合达到 ${min} 次后自动参与校准）`,
+    transparencyFormula: (capPct, fitPct, spdPct, costPct) =>
+      `当前权重公式：能力先验 ${capPct}% + 深度契合 ${fitPct}% + 速度 ${spdPct}% + 成本 ${costPct}% + 本机埋点校准 (±0.22)`,
+    transparencyScenarioLabel: "场景",
+    transparencyComplexityLabel: "复杂度",
+    transparencyColModel: "排名 / 模型与推荐深度",
+    transparencyColScore: "综合分与拆解",
+    transparencyColProvenance: "数据来源与可信度",
+    transparencyColEmpirical: "本机实测",
+    transparencyCredibility: {
+      synced: "官方榜单实测 · 高可信",
+      override: "用户手动调优",
+      curated: "内置经验先验 · 非实时榜单",
+      inferred: "家族曲线推断 · 低置信"
+    },
+    transparencyNoProbedModels: "尚未探测到可用模型，请先到 Agents 页点击「重新探测」。",
+    transparencyNoLocalRuns: "暂无实测",
+    transparencyLocalRuns: (runs, successPct) => `${runs} 次 · ${successPct}%`,
     replayButton: "运行回放评测",
     replayingButton: "评测中...",
     replayHeading: (cases) => `量化回放对比（${cases} 条基准用例 · 静态默认 → 智能 auto）`,
@@ -696,6 +786,20 @@ const EN: UiMessages = {
     reloadLogs: "Reload Logs",
     fetchingEvents: "Fetching event stream...",
     noEvents: "No events recorded yet.",
+    chatDelegatedByHost: "Delegated Prompt",
+    chatSubagentRole: "Subagent Reply",
+    chatReadOnlyHint: "Read-only transcript",
+    chatStepsSummary: (thoughts, tools, files) => {
+      const parts: string[] = [];
+      if (thoughts > 0) parts.push(`${thoughts} thoughts`);
+      if (tools > 0) parts.push(`${tools} tool calls`);
+      if (files > 0) parts.push(`${files} file changes`);
+      return `Execution steps (${parts.join(" · ")})`;
+    },
+    chatQueuedWaiting: "Queued, waiting for an execution slot...",
+    chatStreamingReply: "Subagent is running...",
+    showRawEvents: (count) => `Raw Events & Debug IDs (${count})`,
+    hideRawEvents: "Hide Raw Events",
     kpiRuns: (count) => `${count} runs`,
     kpiSuccessRate: (pct) => `${pct}% ok`,
     kpiMedianDuration: (label) => `median ${label}`,
@@ -800,15 +904,17 @@ const EN: UiMessages = {
     autoProviderLabel: "Task Decision Provider",
     autoProviderModes: {
       rules: "Built-in Deterministic Rules (Default, 0ms)",
+      skill: "Local Agent Decision Skill / Tool (Recommended)",
       http: "External Decision Service (HTTP / System One)",
       command: "Local CLI Command Hook (stdio JSON)"
     },
     autoEndpointLabel: "Decision Endpoint URL",
-    autoEndpointPlaceholder: "https://decision.example.com/api/choice",
+    autoEndpointPlaceholder: "https://decision.example.com/api/openapi/decision/systemone",
     autoHttpFormatLabel: "Protocol Format",
     autoHttpFormats: {
       generic: "Generic JSON ({ prompt } -> { scenario, complexity })",
-      "local-decision": "System One / local-decision (choice)"
+      "local-decision": "System One / local-decision (state + questions)",
+      "typesafe-ai": "TypeSafe Jev System One (state + questions)"
     },
     autoTokenEnvLabel: "Token Env Var Name (no plaintext secret)",
     autoTokenEnvPlaceholder: "ROUTER_PROD_TOKEN",
@@ -818,6 +924,45 @@ const EN: UiMessages = {
     autoArgsPlaceholder: "/path/to/classifier.mjs",
     autoTimeoutLabel: "Timeout (ms)",
     autoSaveProvider: "Save Provider",
+    autoCancelDraft: "Cancel",
+    autoSkillSelectLabel: "Select a locally installed Agent decision skill / tool",
+    autoSkillRefresh: "Refresh Local Skills",
+    autoSkillEmpty:
+      "No decision skills found under ~/.gemini/config/skills, ~/.codex/skills, ~/.claude/skills, or ~/.cursor/skills.",
+    autoSkillReadyBadge: "Runnable",
+    autoSkillNeedsScriptBadge: "Guidance Only",
+    autoSkillCredReadyBadge: "Credentials Ready",
+    autoSkillCredEnvHint: (envVar) => `Set env ${envVar}`,
+    autoSkillEndpointLabel: "Service Base URL (optional, defaults to skill setting)",
+    autoSkillEndpointPlaceholder: "https://decision.example.com",
+    transparencyTitle: "Model Ranking & Data Provenance",
+    transparencySyncNow: "Sync Public Benchmarks",
+    transparencyTuneAgents: "Tune in Agents →",
+    transparencySourceBenchmarkSynced: (source, count, dateStr) =>
+      `Public Benchmark: ${source} (${count} models synced · ${dateStr})`,
+    transparencySourceBenchmarkUnsynced:
+      "Public Benchmark: Not synced yet (using built-in heuristic priors only)",
+    transparencySourceTelemetryActive: (runs) =>
+      `Local Telemetry: ${runs} run(s) recorded (Bayesian calibration active)`,
+    transparencySourceTelemetryWarmup: (runs, min) =>
+      `Local Telemetry: ${runs} run(s) recorded (calibrates once a pair reaches ${min} runs)`,
+    transparencyFormula: (capPct, fitPct, spdPct, costPct) =>
+      `Active weights: Capability ${capPct}% + Effort Fit ${fitPct}% + Speed ${spdPct}% + Cost ${costPct}% + Local Calibration (±0.22)`,
+    transparencyScenarioLabel: "Scenario",
+    transparencyComplexityLabel: "Complexity",
+    transparencyColModel: "Rank / Model & Best Effort",
+    transparencyColScore: "Score Breakdown",
+    transparencyColProvenance: "Source & Credibility",
+    transparencyColEmpirical: "Local Runs",
+    transparencyCredibility: {
+      synced: "Synced Leaderboard · High",
+      override: "Custom Override",
+      curated: "Built-in Prior · Heuristic",
+      inferred: "Family Curve · Low Confidence"
+    },
+    transparencyNoProbedModels: "No probed models yet. Run Refresh Probe in Agents first.",
+    transparencyNoLocalRuns: "No runs yet",
+    transparencyLocalRuns: (runs, successPct) => `${runs}x · ${successPct}%`,
     replayButton: "Run Replay Eval",
     replayingButton: "Evaluating...",
     replayHeading: (cases) => `Before → After Replay (${cases} golden cases · Static Default → Smart Auto)`,

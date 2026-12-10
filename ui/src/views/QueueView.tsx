@@ -4,9 +4,9 @@ import type {
   FeedbackTag,
   RunRecord,
   RunStatus,
-  RunStreamEvent,
   SubmitFeedbackRequest
 } from "../../../src/shared/types.js";
+import { SubagentChatView } from "../components/SubagentChatView.js";
 import type { UiMessages } from "../i18n.js";
 import type { RunDetailResponse } from "../transport/index.js";
 
@@ -397,7 +397,7 @@ export function QueueView({
                   </div>
                 </div>
 
-                <p className="smx-run-prompt">{run.prompt}</p>
+                {!expanded && <p className="smx-run-prompt">{run.prompt}</p>}
 
                 {run.errorMessage && !expanded && (
                   <div className="smx-muted" style={{ color: "var(--smx-danger)" }}>
@@ -517,6 +517,18 @@ export function QueueView({
                       </div>
                     )}
 
+                    <SubagentChatView
+                      run={run}
+                      events={detail?.events ?? []}
+                      resultText={detail?.run.resultText ?? run.resultText}
+                      diffSummary={detail?.run.diffSummary ?? run.diffSummary}
+                      errorMessage={detail?.run.errorMessage ?? run.errorMessage}
+                      errorCode={detail?.run.errorCode ?? run.errorCode}
+                      loadingEvents={loadingDetailId === run.runId}
+                      messages={messages}
+                      onReloadEvents={() => loadDetail(run.runId)}
+                    />
+
                     {!active && (
                       <div className="smx-feedback-bar" data-section="run-feedback">
                         <span className="smx-muted">{q.feedbackHeading}:</span>
@@ -550,84 +562,6 @@ export function QueueView({
                         )}
                       </div>
                     )}
-
-                    <div className="smx-muted smx-mono" style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-                      <span>{q.runIdLabel}: {run.runId}</span>
-                      <span>{q.sessionIdLabel}: {run.sessionId}</span>
-                      {run.backendThreadId && <span>{q.threadLabel}: {run.backendThreadId}</span>}
-                    </div>
-
-                    {(detail?.run.resultText ?? run.resultText) && (
-                      <div>
-                        <div className="smx-muted" style={{ marginBottom: "4px" }}>
-                          {q.resultHeading}
-                        </div>
-                        <pre className="smx-code-block">
-                          {detail?.run.resultText ?? run.resultText}
-                        </pre>
-                      </div>
-                    )}
-
-                    {(detail?.run.errorMessage ?? run.errorMessage) && (
-                      <div>
-                        <div className="smx-muted" style={{ marginBottom: "4px", color: "var(--smx-danger)" }}>
-                          {q.errorHeading(detail?.run.errorCode ?? run.errorCode)}
-                        </div>
-                        <pre className="smx-code-block">
-                          {detail?.run.errorMessage ?? run.errorMessage}
-                        </pre>
-                      </div>
-                    )}
-
-                    {(detail?.run.diffSummary ?? run.diffSummary) && (
-                      <div>
-                        <div className="smx-muted" style={{ marginBottom: "4px" }}>
-                          {q.diffHeading}
-                        </div>
-                        <pre className="smx-code-block">
-                          {detail?.run.diffSummary ?? run.diffSummary}
-                        </pre>
-                      </div>
-                    )}
-
-                    <div>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: "4px"
-                        }}
-                      >
-                        <span className="smx-muted">
-                          {q.eventsHeading(detail?.events.length ?? run.eventCount)}
-                        </span>
-                        <button
-                          type="button"
-                          className="smx-btn smx-btn-ghost"
-                          disabled={loadingDetailId === run.runId}
-                          onClick={() => void loadDetail(run.runId)}
-                        >
-                          {loadingDetailId === run.runId ? q.loading : q.reloadLogs}
-                        </button>
-                      </div>
-
-                      <div className="smx-events-list">
-                        {detail && detail.events.length > 0 ? (
-                          detail.events.map((ev: RunStreamEvent) => (
-                            <div key={ev.seq} className="smx-event-row">
-                              <span className="smx-muted">#{ev.seq}</span>
-                              <span style={{ color: "var(--smx-info)" }}>{ev.type}</span>
-                              <span>{ev.message ?? JSON.stringify(ev.data ?? {})}</span>
-                            </div>
-                          ))
-                        ) : (
-                          <div className="smx-muted">
-                            {loadingDetailId === run.runId ? q.fetchingEvents : q.noEvents}
-                          </div>
-                        )}
-                      </div>
-                    </div>
                   </div>
                 )}
               </article>

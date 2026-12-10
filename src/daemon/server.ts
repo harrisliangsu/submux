@@ -25,6 +25,7 @@ import {
 } from "../shared/types.js";
 import { routeAutoTask } from "./auto-router.js";
 import { CapabilityCatalog } from "./capability-catalog.js";
+import { discoverLocalDecisionTools } from "./decision-tools.js";
 import {
   IdleShutdownMonitor,
   generateDaemonToken,
@@ -412,7 +413,13 @@ export class DaemonServer {
           snapshot.backends = this.adapters.getAllCachedProbes();
         }
         snapshot.capabilities = this.getCapabilitiesSnapshot(snapshot.config);
+        snapshot.decisionTools = discoverLocalDecisionTools();
         sendJson(res, 200, snapshot);
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/decision-tools") {
+        sendJson(res, 200, { decisionTools: discoverLocalDecisionTools() });
         return;
       }
 

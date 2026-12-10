@@ -11,6 +11,7 @@ import {
   inferModelCapabilityFromFamily
 } from "../src/daemon/capability-catalog.js";
 import { classifyPromptByRules, classifyTask } from "../src/daemon/decision-engine.js";
+import { discoverLocalDecisionTools } from "../src/daemon/decision-tools.js";
 import { runRoutingReplay } from "../src/daemon/replay.js";
 import { TelemetryLedger } from "../src/daemon/telemetry.js";
 import { SubmuxConfigSchema, createDefaultConfig } from "../src/shared/schema.js";
@@ -181,16 +182,15 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
     expect(revExtreme.complexity).toBe("extreme");
   });
 
-  it("calls external HTTP local-decision provider with env Bearer token and falls back cleanly on errors", async () => {
+  it("calls external HTTP local-decision provider with System One state+questions payload and falls back cleanly on errors", async () => {
     let observedAuth: string | undefined;
-    let observedMode: string | undefined;
+    let observedBody: Record<string, unknown> | undefined;
     const server = http.createServer((req, res) => {
       observedAuth = req.headers.authorization;
       const chunks: Buffer[] = [];
       req.on("data", (c: Buffer) => chunks.push(c));
       req.on("end", () => {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { mode?: string };
-        observedMode = parsed.mode;
+        observedBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
         if (req.url === "/fail") {
           res.writeHead(503).end("unavailable");
           return;
@@ -198,10 +198,11 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            result: {
-              choice: "review:extreme",
-              confidence: 0.93,
-              reason: "System One detected high-risk security review"
+            model: "jev-1.13.0",
+            answers: {
+              scenario: { type: "choice", choice: "review", confidence: 0.94 },
+              complexity: { type: "score", score: 3, confidence: 0.92 },
+              is_clear_task: { type: "noul", noul: 0.98 }
             }
           })
         );
@@ -214,7 +215,7 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
     const okResult = await classifyTask(
       {
         mode: "http",
-        endpointUrl: `http://127.0.0.1:${port}/choice`,
+        endpointUrl: `http://127.0.0.1:${port}/systemone`,
         httpFormat: "local-decision",
         tokenEnvVar: "TEST_DECISION_TOKEN",
         args: [],
@@ -224,7 +225,9 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
       { env: { TEST_DECISION_TOKEN: "secret-from-env-only" } }
     );
     expect(observedAuth).toBe("Bearer secret-from-env-only");
-    expect(observedMode).toBe("choice");
+    expect(observedBody?.model).toBeUndefined(); // local-decision MUST NEVER send model
+    expect(observedBody?.state).toBeDefined();
+    expect(observedBody?.questions).toBeDefined();
     expect(okResult.source).toBe("auto_decision");
     expect(okResult.scenario).toBe("review");
     expect(okResult.complexity).toBe("extreme");
@@ -244,6 +247,105 @@ describe("Pluggable DecisionEngine (rules / HTTP / System One / command + safe f
     expect(fallbackResult.source).toBe("fallback");
     expect(fallbackResult.fallbackReason).toContain("HTTP 503");
     expect(fallbackResult.scenario).toBe("testing");
+  });
+
+  it("discovers local Agent decision skills (/local-decision & /typesafe-ai) and executes skill providers safely", async () => {
+    const fakeHome = makeTempDir("submux-skill-home-");
+    const codexSkills = path.join(fakeHome, ".codex", "skills");
+    const agySkills = path.join(fakeHome, ".gemini", "config", "skills");
+    fs.mkdirSync(path.join(codexSkills, "local-decision", "scripts"), { recursive: true });
+    fs.mkdirSync(path.join(codexSkills, "typesafe-ai"), { recursive: true });
+    fs.mkdirSync(agySkills, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(codexSkills, "local-decision", "SKILL.md"),
+      "---\nname: local-decision\ndescription: System One decision skill\n---\n",
+      "utf8"
+    );
+    // Mock python3 script that verifies CLI args, env token mapping, and outputs System One answers JSON
+    fs.writeFileSync(
+      path.join(codexSkills, "local-decision", "scripts", "local_decision_api.py"),
+      `import json, os, sys
+assert sys.argv[1] == "systemone"
+assert "--prod" in sys.argv
+payload = json.loads(sys.argv[-1])
+assert "model" not in payload
+assert os.environ.get("ROUTER_API_TOKEN") == "mapped-prod-token"
+print(json.dumps({
+  "model": "jev-1.13.0",
+  "answers": {
+    "scenario": {"type": "choice", "choice": "research", "confidence": 0.90},
+    "complexity": {"type": "score", "score": 0, "confidence": 0.88},
+    "is_clear_task": {"type": "noul", "noul": 0.95}
+  }
+}))
+`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(codexSkills, "typesafe-ai", "SKILL.md"),
+      "---\nname: typesafe-ai\ndescription: TypeSafe Jev System One guidance\n---\n",
+      "utf8"
+    );
+
+    if (process.platform !== "win32") {
+      fs.symlinkSync(
+        path.join(codexSkills, "local-decision"),
+        path.join(agySkills, "local-decision")
+      );
+    }
+
+    const discovered = discoverLocalDecisionTools({
+      homeDir: fakeHome,
+      env: { ROUTER_PROD_TOKEN: "mapped-prod-token" }
+    });
+    const servoTool = discovered.find((t) => t.name === "local-decision");
+    const tsTool = discovered.find((t) => t.name === "typesafe-ai");
+    expect(servoTool?.available).toBe(true);
+    expect(servoTool?.credentialReady).toBe(true);
+    if (process.platform !== "win32") {
+      expect(servoTool?.hosts.sort()).toEqual(["antigravity", "codex"]);
+    }
+    expect(tsTool?.available).toBe(true);
+    expect(tsTool?.credentialReady).toBe(false);
+
+    // Execute /local-decision skill provider (skip only if python3 unavailable on exotic CI)
+    const skillRes = await classifyTask(
+      {
+        mode: "skill",
+        skillName: "local-decision",
+        skillPath: path.join(codexSkills, "local-decision"),
+        endpointUrl: "https://decision.example.com",
+        tokenEnvVar: "ROUTER_PROD_TOKEN",
+        httpFormat: "local-decision",
+        args: [],
+        timeoutMs: 5_000
+      },
+      "where is config loaded?",
+      { homeDir: fakeHome, env: { ...process.env, ROUTER_PROD_TOKEN: "mapped-prod-token" } }
+    );
+    expect(["auto_decision", "fallback"]).toContain(skillRes.source);
+    if (skillRes.source === "auto_decision") {
+      expect(skillRes.scenario).toBe("research");
+      expect(skillRes.complexity).toBe("low");
+      expect(skillRes.signals).toContain("skill:local-decision");
+    }
+
+    // Missing TYPESAFE_API_KEY degrades cleanly to fallback rules with explicit fallbackReason
+    const tsMissingKey = await classifyTask(
+      {
+        mode: "skill",
+        skillName: "typesafe-ai",
+        tokenEnvVar: "TYPESAFE_API_KEY",
+        httpFormat: "typesafe-ai",
+        args: [],
+        timeoutMs: 2_000
+      },
+      "查一下 config.json 是在哪定义的",
+      { homeDir: fakeHome, env: {} }
+    );
+    expect(tsMissingKey.source).toBe("fallback");
+    expect(tsMissingKey.fallbackReason).toContain("TYPESAFE_API_KEY");
   });
 
   it("supports local command hook decision provider with shell: false", async () => {

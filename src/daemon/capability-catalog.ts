@@ -8,6 +8,10 @@ import {
   TaskScenarioSchema
 } from "../shared/schema.js";
 import {
+  applyReasoningEffortCurve,
+  getReasoningEffortRank
+} from "../shared/routing-score.js";
+import {
   SubmuxError,
   type BackendModelInfo,
   type CapabilityCatalogSnapshot,
@@ -17,6 +21,8 @@ import {
   type SyncBenchmarksRequest,
   type TaskScenario
 } from "../shared/types.js";
+
+export { applyReasoningEffortCurve, getReasoningEffortRank };
 
 export const SWE_BENCH_LEADERBOARD_URL =
   "https://raw.githubusercontent.com/swe-bench/swe-bench.github.io/master/data/leaderboards.json";
@@ -198,6 +204,7 @@ const PersistedSyncedCatalogSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   syncedAt: z.string(),
   syncSource: z.string(),
+  syncSourceUrl: z.string().optional(),
   entries: z.array(ModelCapabilityEntrySchema)
 });
 
@@ -290,60 +297,6 @@ export function inferModelCapabilityFromFamily(modelSlug: string): ModelCapabili
     recommendedEfforts: { coding: "medium", review: "high", research: "low", testing: "medium" },
     disabledForAuto: false,
     benchmarkRefs: ["Inferred (generic fallback)"]
-  };
-}
-
-export function getReasoningEffortRank(effort: string): number {
-  switch (effort.toLowerCase()) {
-    case "minimal":
-      return 0;
-    case "low":
-      return 1;
-    case "medium":
-      return 2;
-    case "high":
-      return 3;
-    case "xhigh":
-      return 4;
-    case "max":
-      return 5;
-    case "ultra":
-      return 6;
-    default:
-      return 2;
-  }
-}
-
-/**
- * Adjusts base model capability scores along the reasoning-effort curve:
- * lower efforts lift speed/cost efficiency and excel on fast research/triage;
- * higher efforts lift deep review and complex coding quality with diminishing speed returns.
- */
-export function applyReasoningEffortCurve(
-  base: ModelCapabilityScores,
-  effort: string
-): ModelCapabilityScores {
-  const rank = getReasoningEffortRank(effort);
-  const deltas: Record<
-    number,
-    { coding: number; review: number; research: number; testing: number; speed: number; cost: number }
-  > = {
-    0: { coding: -11, review: -15, research: -3, testing: -8, speed: 16, cost: 16 },
-    1: { coding: -6, review: -10, research: 2, testing: -3, speed: 12, cost: 12 },
-    2: { coding: -2, review: -4, research: 1, testing: 1, speed: 5, cost: 5 },
-    3: { coding: 2, review: 1, research: 0, testing: 2, speed: -4, cost: -4 },
-    4: { coding: 4, review: 4, research: -1, testing: 1, speed: -11, cost: -10 },
-    5: { coding: 5, review: 6, research: -2, testing: 0, speed: -17, cost: -16 },
-    6: { coding: 5.5, review: 7, research: -3, testing: -1, speed: -24, cost: -22 }
-  };
-  const d = deltas[rank] ?? deltas[2]!;
-  return {
-    coding: clampScore(base.coding + d.coding),
-    review: clampScore(base.review + d.review),
-    research: clampScore(base.research + d.research),
-    testing: clampScore(base.testing + d.testing),
-    speed: clampScore(base.speed + d.speed),
-    costEfficiency: clampScore(base.costEfficiency + d.cost)
   };
 }
 
@@ -552,10 +505,17 @@ export class CapabilityCatalog {
     }
   }
 
-  public getSyncedMeta(): { syncedAt?: string; syncSource?: string } {
+  public getSyncedMeta(): {
+    syncedAt?: string;
+    syncSource?: string;
+    syncSourceUrl?: string;
+    syncedModelCount: number;
+  } {
     return {
       ...(this.synced?.syncedAt ? { syncedAt: this.synced.syncedAt } : {}),
-      ...(this.synced?.syncSource ? { syncSource: this.synced.syncSource } : {})
+      ...(this.synced?.syncSource ? { syncSource: this.synced.syncSource } : {}),
+      ...(this.synced?.syncSourceUrl ? { syncSourceUrl: this.synced.syncSourceUrl } : {}),
+      syncedModelCount: this.synced?.entries.length ?? 0
     };
   }
 
@@ -709,10 +669,14 @@ export class CapabilityCatalog {
     }
 
     const entries = parseExternalBenchmarkPayload(payload, syncSource, syncedAt);
+    const syncSourceUrl = request.filePath
+      ? path.resolve(request.filePath)
+      : (request.url ?? SWE_BENCH_LEADERBOARD_URL);
     const persisted: PersistedSyncedCatalog = {
       schemaVersion: 1,
       syncedAt,
       syncSource,
+      syncSourceUrl,
       entries
     };
     atomicWriteFileSync(this.filePath, `${JSON.stringify(persisted, null, 2)}\n`, 0o600);

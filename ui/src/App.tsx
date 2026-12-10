@@ -521,10 +521,16 @@ export function App() {
             <ProfilesView
               config={snapshot.config}
               backends={backends}
+              capabilities={snapshot.capabilities}
+              telemetry={snapshot.telemetry}
+              decisionTools={snapshot.decisionTools ?? []}
               messages={t}
               saving={saving}
               onSaveConfig={handleSaveConfig}
               onReplayRouting={handleReplayRouting}
+              onSyncBenchmarks={handleSyncBenchmarks}
+              onRefreshSnapshot={refreshSnapshot}
+              onOpenAgentsTab={() => setActiveView("agents")}
             />
           )}
           {activeView === "agents" && (
