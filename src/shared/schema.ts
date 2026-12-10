@@ -1,0 +1,363 @@
+import { z } from "zod";
+
+export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
+export const SUBMUX_VERSION = "0.1.0";
+
+export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
+export const TriggerModeSchema = z.enum(TRIGGER_MODES);
+
+export const PERMISSION_LEVELS = [
+  "read-only",
+  "workspace-write",
+  "workspace-exec",
+  "full-access"
+] as const;
+export const PermissionLevelSchema = z.enum(PERMISSION_LEVELS);
+
+export const DEFAULT_LAUNCH_PERMISSION = "workspace-write" as const;
+
+export const RUN_STATUSES = [
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+  "timed_out",
+  "stale"
+] as const;
+export const RunStatusSchema = z.enum(RUN_STATUSES);
+
+export const ACTIVE_RUN_STATUSES = new Set<z.infer<typeof RunStatusSchema>>([
+  "queued",
+  "running"
+]);
+
+export const TERMINAL_RUN_STATUSES = new Set<z.infer<typeof RunStatusSchema>>([
+  "completed",
+  "failed",
+  "cancelled",
+  "timed_out",
+  "stale"
+]);
+
+export const RUN_STREAM_EVENT_TYPES = [
+  "phase",
+  "thinking",
+  "tool_start",
+  "tool_end",
+  "delta",
+  "usage",
+  "diff_summary",
+  "done",
+  "error"
+] as const;
+export const RunStreamEventTypeSchema = z.enum(RUN_STREAM_EVENT_TYPES);
+
+export const SUBMUX_ERROR_CODES = [
+  "SUBMUX_DISABLED",
+  "PROFILE_NOT_FOUND",
+  "PROFILE_DISABLED",
+  "BACKEND_UNAVAILABLE",
+  "INVALID_MODEL",
+  "INVALID_REASONING_EFFORT",
+  "CALLER_OVERRIDE_DISABLED",
+  "PERMISSION_DENIED",
+  "RUN_NOT_FOUND",
+  "SESSION_NOT_FOUND",
+  "INVALID_REQUEST",
+  "UNAUTHORIZED",
+  "RUN_TIMED_OUT",
+  "RUN_IDLE_TIMED_OUT",
+  "CANCELLED",
+  "STALE_AFTER_CRASH",
+  "INTERNAL_ERROR"
+] as const;
+export const SubmuxErrorCodeSchema = z.enum(SUBMUX_ERROR_CODES);
+
+const NonEmptyTrimmedString = z.string().trim().min(1);
+
+const FORBIDDEN_SECRET_KEY_PATTERN =
+  /^(api[-_]?key|access[-_]?token|auth[-_]?token|bearer[-_]?token|token|secret|password|private[-_]?key|authorization)$/i;
+
+export const ProfileIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/i, "Profile id must start with alphanumeric and contain only a-z, 0-9, _, -");
+
+export const ProfileSchema = z.strictObject({
+  id: ProfileIdSchema,
+  name: z.string().trim().min(1).max(120),
+  builtin: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+  whenToUse: z.string().trim().max(500).default(""),
+  backend: NonEmptyTrimmedString.max(64),
+  model: NonEmptyTrimmedString.max(128),
+  reasoningEffort: NonEmptyTrimmedString.max(32),
+  permission: PermissionLevelSchema
+});
+
+export const ConcurrencyConfigSchema = z.strictObject({
+  maxConcurrent: z.number().int().min(1).max(32).default(2),
+  serializeSameWorkspaceWrites: z.boolean().default(true),
+  backendLimits: z
+    .record(
+      NonEmptyTrimmedString.max(64).refine(
+        (key) => !FORBIDDEN_SECRET_KEY_PATTERN.test(key),
+        "Secret-like keys are forbidden in config"
+      ),
+      z.number().int().min(1).max(32)
+    )
+    .default({ codex: 2 })
+});
+
+export const DefaultsConfigSchema = z.strictObject({
+  backend: NonEmptyTrimmedString.max(64).default("codex"),
+  model: NonEmptyTrimmedString.max(128).default("gpt-6.2-sol"),
+  reasoningEffort: NonEmptyTrimmedString.max(32).default("high"),
+  permissionCeiling: PermissionLevelSchema.default("workspace-write"),
+  allowCallerOverride: z.boolean().default(false)
+});
+
+export const DaemonRuntimeConfigSchema = z.strictObject({
+  idleExitMs: z.number().int().min(100).max(86_400_000).default(600_000),
+  defaultTimeoutMs: z.number().int().min(100).max(86_400_000).default(600_000),
+  defaultIdleTimeoutMs: z.number().int().min(100).max(86_400_000).default(180_000),
+  cancelGraceMs: z.number().int().min(50).max(30_000).default(3_000)
+});
+
+export const DEFAULT_DAEMON_RUNTIME_CONFIG = DaemonRuntimeConfigSchema.parse({});
+
+export const SubmuxConfigSchema = z
+  .strictObject({
+    schemaVersion: z.literal(SUBMUX_CONFIG_SCHEMA_VERSION).default(SUBMUX_CONFIG_SCHEMA_VERSION),
+    enabled: z.boolean().default(true),
+    triggerMode: TriggerModeSchema.default("profile"),
+    concurrency: ConcurrencyConfigSchema.default({
+      maxConcurrent: 2,
+      serializeSameWorkspaceWrites: true,
+      backendLimits: { codex: 2 }
+    }),
+    defaults: DefaultsConfigSchema.default({
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "high",
+      permissionCeiling: "workspace-write",
+      allowCallerOverride: false
+    }),
+    daemon: DaemonRuntimeConfigSchema.default(DEFAULT_DAEMON_RUNTIME_CONFIG),
+    profiles: z.array(ProfileSchema).min(1)
+  })
+  .superRefine((cfg, ctx) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < cfg.profiles.length; i++) {
+      const profile = cfg.profiles[i];
+      if (!profile) continue;
+      const lower = profile.id.toLowerCase();
+      if (seen.has(lower)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["profiles", i, "id"],
+          message: `Duplicate profile id: ${profile.id}`
+        });
+      }
+      seen.add(lower);
+    }
+  });
+
+export function createBuiltinProfiles(): z.infer<typeof ProfileSchema>[] {
+  return [
+    {
+      id: "coding",
+      name: "代码实现与重构",
+      builtin: true,
+      enabled: true,
+      whenToUse: "跨文件代码实现、模块重构、功能补齐",
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "high",
+      permission: "workspace-write"
+    },
+    {
+      id: "review",
+      name: "代码审查与第二意见",
+      builtin: true,
+      enabled: true,
+      whenToUse: "Diff 深度审查、架构与边界缺陷复核（严格只读）",
+      backend: "codex",
+      model: "gpt-6.2-astra",
+      reasoningEffort: "max",
+      permission: "read-only"
+    },
+    {
+      id: "research",
+      name: "代码库探索与调研",
+      builtin: true,
+      enabled: true,
+      whenToUse: "大范围代码检索、调用链梳理、日志分析（严格只读）",
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "low",
+      permission: "read-only"
+    },
+    {
+      id: "testing",
+      name: "测试与排错",
+      builtin: true,
+      enabled: true,
+      whenToUse: "执行单测、复现故障、验证修复",
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "medium",
+      permission: "workspace-exec"
+    }
+  ];
+}
+
+export function createDefaultConfig(): z.infer<typeof SubmuxConfigSchema> {
+  return SubmuxConfigSchema.parse({
+    schemaVersion: SUBMUX_CONFIG_SCHEMA_VERSION,
+    enabled: true,
+    triggerMode: "profile",
+    concurrency: {
+      maxConcurrent: 2,
+      serializeSameWorkspaceWrites: true,
+      backendLimits: {
+        codex: 2
+      }
+    },
+    defaults: {
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "high",
+      permissionCeiling: "workspace-write",
+      allowCallerOverride: false
+    },
+    daemon: DEFAULT_DAEMON_RUNTIME_CONFIG,
+    profiles: createBuiltinProfiles()
+  });
+}
+
+export const RunUsageSchema = z.object({
+  inputTokens: z.number().int().nonnegative().optional(),
+  outputTokens: z.number().int().nonnegative().optional(),
+  cachedInputTokens: z.number().int().nonnegative().optional(),
+  totalTokens: z.number().int().nonnegative().optional()
+});
+
+export const RunStreamEventSchema = z.object({
+  seq: z.number().int().nonnegative(),
+  timestamp: z.string(),
+  runId: NonEmptyTrimmedString,
+  sessionId: NonEmptyTrimmedString,
+  type: RunStreamEventTypeSchema,
+  message: z.string().optional(),
+  data: z.record(z.string(), z.unknown()).optional()
+});
+
+export const RunRecordSchema = z.object({
+  runId: NonEmptyTrimmedString,
+  sessionId: NonEmptyTrimmedString,
+  turnIndex: z.number().int().min(1),
+  batchId: NonEmptyTrimmedString.optional(),
+  status: RunStatusSchema,
+  prompt: z.string(),
+  cwd: NonEmptyTrimmedString,
+  workspaceKey: NonEmptyTrimmedString,
+  profileId: ProfileIdSchema.optional(),
+  backend: NonEmptyTrimmedString,
+  model: NonEmptyTrimmedString,
+  reasoningEffort: NonEmptyTrimmedString,
+  permission: PermissionLevelSchema,
+  timeoutMs: z.number().int().min(1).optional(),
+  idleTimeoutMs: z.number().int().min(1).optional(),
+  enqueuedAt: z.string(),
+  startedAt: z.string().optional(),
+  finishedAt: z.string().optional(),
+  queuePosition: z.number().int().min(1).optional(),
+  backendThreadId: z.string().optional(),
+  resultText: z.string().optional(),
+  errorCode: SubmuxErrorCodeSchema.optional(),
+  errorMessage: z.string().optional(),
+  diffSummary: z.string().optional(),
+  usage: RunUsageSchema.optional(),
+  eventCount: z.number().int().nonnegative().default(0)
+});
+
+export const SessionRecordSchema = z.object({
+  sessionId: NonEmptyTrimmedString,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  cwd: NonEmptyTrimmedString,
+  workspaceKey: NonEmptyTrimmedString,
+  backend: NonEmptyTrimmedString,
+  backendThreadId: z.string().optional(),
+  profileId: ProfileIdSchema.optional(),
+  runIds: z.array(NonEmptyTrimmedString),
+  latestRunId: NonEmptyTrimmedString
+});
+
+export const PersistedStoreStateSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  runs: z.record(z.string(), RunRecordSchema).default({}),
+  sessions: z.record(z.string(), SessionRecordSchema).default({})
+});
+
+export const DaemonLockSchema = z.strictObject({
+  pid: z.number().int().positive(),
+  port: z.number().int().min(1).max(65535),
+  token: z.string().regex(/^[a-f0-9]{64}$/i, "Daemon token must be 32 random bytes in hex"),
+  version: NonEmptyTrimmedString,
+  startedAt: z.string()
+});
+
+export const WaitMsSchema = z
+  .number()
+  .int()
+  .refine((value) => value === 0 || (value >= 50 && value <= 150_000), {
+    message: "waitMs must be 0 or between 50 and 150000 ms"
+  });
+
+export const EnqueueRunRequestSchema = z.strictObject({
+  prompt: NonEmptyTrimmedString,
+  cwd: NonEmptyTrimmedString,
+  profile: ProfileIdSchema.optional(),
+  model: NonEmptyTrimmedString.optional(),
+  reasoningEffort: NonEmptyTrimmedString.optional(),
+  permission: PermissionLevelSchema.optional(),
+  sessionId: NonEmptyTrimmedString.optional(),
+  batchId: NonEmptyTrimmedString.optional(),
+  async: z.boolean().optional(),
+  waitMs: WaitMsSchema.optional(),
+  timeoutMs: z.number().int().min(100).max(86_400_000).optional(),
+  idleTimeoutMs: z.number().int().min(100).max(86_400_000).optional()
+});
+
+export const WaitRunsRequestSchema = z
+  .strictObject({
+    runIds: z.array(NonEmptyTrimmedString).min(1).optional(),
+    batchId: NonEmptyTrimmedString.optional(),
+    until: z.enum(["all", "any"]).default("all"),
+    waitMs: WaitMsSchema.default(0)
+  })
+  .refine((val) => (val.runIds && val.runIds.length > 0) || Boolean(val.batchId), {
+    message: "Either runIds or batchId must be provided"
+  });
+
+export const BackendModelInfoSchema = z.object({
+  slug: NonEmptyTrimmedString,
+  displayName: z.string().optional(),
+  supportedReasoningEfforts: z.array(NonEmptyTrimmedString).default([])
+});
+
+export const BackendProbeResultSchema = z.object({
+  backend: NonEmptyTrimmedString,
+  available: z.boolean(),
+  binaryPath: z.string().optional(),
+  version: z.string().optional(),
+  supportedPermissions: z.array(PermissionLevelSchema),
+  models: z.array(BackendModelInfoSchema).default([]),
+  error: z.string().optional(),
+  probedAt: z.string()
+});
