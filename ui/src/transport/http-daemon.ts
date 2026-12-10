@@ -1,9 +1,13 @@
 import type {
   BackendProbeResult,
+  CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  ReplayRoutingRequest,
+  RoutingReplayReport,
   RunRecord,
   SubmitFeedbackRequest,
   SubmuxConfig,
+  SyncBenchmarksRequest,
   TelemetrySummary
 } from "../../../src/shared/types.js";
 import type { RunDetailResponse, TransportAdapter } from "./index.js";
@@ -209,5 +213,25 @@ export class HttpDaemonTransport implements TransportAdapter {
       "POST",
       "/api/telemetry/reset"
     );
+  }
+
+  public async syncBenchmarks(req: SyncBenchmarksRequest = {}): Promise<{
+    syncedCount: number;
+    syncedAt: string;
+    syncSource: string;
+    capabilities: CapabilityCatalogSnapshot;
+  }> {
+    return this.request<{
+      syncedCount: number;
+      syncedAt: string;
+      syncSource: string;
+      capabilities: CapabilityCatalogSnapshot;
+    }>("POST", "/api/capabilities/sync", req);
+  }
+
+  public async replayRouting(
+    req: ReplayRoutingRequest = {}
+  ): Promise<{ report: RoutingReplayReport }> {
+    return this.request<{ report: RoutingReplayReport }>("POST", "/api/routing/replay", req);
   }
 }

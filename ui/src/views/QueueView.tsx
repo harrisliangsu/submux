@@ -443,6 +443,11 @@ export function QueueView({
                           </span>
                         </div>
                         <div className="smx-muted">{decision.reason}</div>
+                        {decision.fallbackReason && (
+                          <div className="smx-muted" style={{ color: "var(--smx-warning)" }}>
+                            {q.decisionFallbackLabel}: {decision.fallbackReason}
+                          </div>
+                        )}
                         {decision.candidates.length > 1 && (
                           <div className="smx-candidate-list">
                             <span className="smx-muted">{q.decisionCandidatesLabel}:</span>
@@ -452,6 +457,7 @@ export function QueueView({
                                 className={`smx-badge smx-mono${
                                   cand.selected ? " smx-badge-info" : ""
                                 }`}
+                                title={cand.reason}
                               >
                                 {cand.selected ? "✓ " : ""}
                                 {cand.model} · {cand.reasoningEffort}

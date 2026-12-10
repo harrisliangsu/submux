@@ -13,6 +13,7 @@ import { z } from "zod";
 import { resolveWorkspaceKey } from "../daemon/workspace-lock.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import {
+  AutoRoutingStrategySchema,
   FeedbackRatingSchema,
   FeedbackTagSchema,
   PermissionLevelSchema,
@@ -344,6 +345,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         return formatSuccess({
           enabled: snapshot.config.enabled,
           triggerMode: snapshot.config.triggerMode,
+          routing: {
+            strategy: snapshot.config.routing.strategy,
+            enableEmpiricalCalibration: snapshot.config.routing.enableEmpiricalCalibration,
+            decisionProviderMode: snapshot.config.routing.decisionProvider.mode
+          },
           permissionCeiling: snapshot.config.defaults.permissionCeiling,
           allowCallerOverride: snapshot.config.defaults.allowCallerOverride,
           concurrency: snapshot.concurrency,
@@ -372,7 +378,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         prompt: z.string().trim().min(1).describe("Task instruction for the subagent."),
         cwd: z.string().trim().min(1).describe("Working directory for execution."),
         profile: ProfileIdSchema.optional().describe(
-          "Profile ID (e.g. coding, review, research, testing). Required when triggerMode is 'profile'."
+          "Profile ID (e.g. coding, review, research, testing). Required when triggerMode is 'profile'; omit or pass 'auto' in 'auto' mode for smart routing."
         ),
         model: z
           .string()
@@ -653,7 +659,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
   );
 
   // =========================================================================
-  // 10 App-Only Tools (visibility: ["app"], hidden from LLMs, Invariant 9)
+  // 13 App-Only Tools (visibility: ["app"], hidden from LLMs, Invariant 9)
   // =========================================================================
   const appOnlyMeta = {
     ui: {
@@ -926,6 +932,87 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           clearedEntries: result.clearedEntries,
           telemetry: result.telemetry
         });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 11. app_get_capabilities
+  registerAppTool(
+    server,
+    "app_get_capabilities",
+    {
+      title: "App: Get Model Capabilities",
+      description:
+        "Fetch resolved model capability priors (user overrides > synced benchmarks > curated priors > family fallback).",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async () => {
+      try {
+        const result = await daemonClient.getCapabilities();
+        return formatSuccess({ capabilities: result.capabilities });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 12. app_sync_benchmarks
+  registerAppTool(
+    server,
+    "app_sync_benchmarks",
+    {
+      title: "App: Sync Benchmarks",
+      description:
+        "On-demand sync of public benchmark priors (e.g. SWE-bench leaderboard) into ~/.submux/capabilities.json.",
+      inputSchema: {
+        preset: z.enum(["swe-bench"]).optional(),
+        url: z.string().trim().optional(),
+        filePath: z.string().trim().optional()
+      },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const result = await daemonClient.syncBenchmarks({
+          ...(args?.preset ? { preset: args.preset } : {}),
+          ...(args?.url ? { url: args.url } : {}),
+          ...(args?.filePath ? { filePath: args.filePath } : {})
+        });
+        return formatSuccess({ ...result });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 13. app_replay_routing
+  registerAppTool(
+    server,
+    "app_replay_routing",
+    {
+      title: "App: Replay Auto Routing",
+      description:
+        "Evaluate static default routing vs smart auto routing across golden benchmark cases and historical telemetry feedback.",
+      inputSchema: {
+        strategy: AutoRoutingStrategySchema.optional(),
+        useEmpiricalCalibration: z.boolean().optional()
+      },
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const result = await daemonClient.replayRouting({
+          ...(args?.strategy ? { strategy: args.strategy } : {}),
+          ...(args?.useEmpiricalCalibration !== undefined
+            ? { useEmpiricalCalibration: args.useEmpiricalCalibration }
+            : {})
+        });
+        return formatSuccess({ report: result.report });
       } catch (err) {
         return formatError(err);
       }

@@ -2,19 +2,30 @@ import type { z } from "zod";
 import {
   ACTIVE_RUN_STATUSES,
   TERMINAL_RUN_STATUSES,
+  type AutoRoutingStrategySchema,
   type BackendModelInfoSchema,
   type BackendProbeResultSchema,
+  type CapabilityCatalogSnapshotSchema,
+  type CapabilitySourceSchema,
   type ConcurrencyConfigSchema,
   type DaemonLockSchema,
   type DaemonRuntimeConfigSchema,
+  type DecisionHttpFormatSchema,
+  type DecisionProviderConfigSchema,
+  type DecisionProviderModeSchema,
   type DefaultsConfigSchema,
   type EnqueueRunRequestSchema,
   type FeedbackRatingSchema,
   type FeedbackTagSchema,
+  type ModelCapabilityEntrySchema,
+  type ModelCapabilityOverrideSchema,
+  type ModelCapabilityScoresSchema,
   type ModelPerformanceStatsSchema,
   type PermissionLevelSchema,
   type PersistedStoreStateSchema,
   type ProfileSchema,
+  type ReplayRoutingRequestSchema,
+  type RoutingConfigSchema,
   type RoutingDecisionCandidateSchema,
   type RoutingDecisionSchema,
   type RoutingDecisionSourceSchema,
@@ -30,7 +41,9 @@ import {
   type SubmitFeedbackRequestSchema,
   type SubmuxConfigSchema,
   type SubmuxErrorCodeSchema,
+  type SyncBenchmarksRequestSchema,
   type TaskComplexitySchema,
+  type TaskScenarioSchema,
   type TelemetryRecordSchema,
   type TelemetrySummarySchema,
   type TriggerModeSchema,
@@ -40,6 +53,11 @@ import {
 } from "./schema.js";
 
 export type TriggerMode = z.infer<typeof TriggerModeSchema>;
+export type TaskScenario = z.infer<typeof TaskScenarioSchema>;
+export type AutoRoutingStrategy = z.infer<typeof AutoRoutingStrategySchema>;
+export type DecisionProviderMode = z.infer<typeof DecisionProviderModeSchema>;
+export type DecisionHttpFormat = z.infer<typeof DecisionHttpFormatSchema>;
+export type CapabilitySource = z.infer<typeof CapabilitySourceSchema>;
 export type UiLocale = z.infer<typeof UiLocaleSchema>;
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;
 export type RunStatus = z.infer<typeof RunStatusSchema>;
@@ -51,6 +69,14 @@ export type ConcurrencyConfig = z.infer<typeof ConcurrencyConfigSchema>;
 export type DefaultsConfig = z.infer<typeof DefaultsConfigSchema>;
 export type DaemonRuntimeConfig = z.infer<typeof DaemonRuntimeConfigSchema>;
 export type UiConfig = z.infer<typeof UiConfigSchema>;
+export type ModelCapabilityScores = z.infer<typeof ModelCapabilityScoresSchema>;
+export type ModelCapabilityOverride = z.infer<typeof ModelCapabilityOverrideSchema>;
+export type DecisionProviderConfig = z.infer<typeof DecisionProviderConfigSchema>;
+export type RoutingConfig = z.infer<typeof RoutingConfigSchema>;
+export type ModelCapabilityEntry = z.infer<typeof ModelCapabilityEntrySchema>;
+export type CapabilityCatalogSnapshot = z.infer<typeof CapabilityCatalogSnapshotSchema>;
+export type SyncBenchmarksRequest = z.infer<typeof SyncBenchmarksRequestSchema>;
+export type ReplayRoutingRequest = z.infer<typeof ReplayRoutingRequestSchema>;
 export type SubmuxConfig = z.infer<typeof SubmuxConfigSchema>;
 
 export type RunUsage = z.infer<typeof RunUsageSchema>;
@@ -172,6 +198,61 @@ export interface SchedulerNotification {
   event?: RunStreamEvent;
 }
 
+export interface ReplayMetricBucket {
+  scenarioMatchRate: number;
+  overthinkingWasteRate: number;
+  underProvisionRate: number;
+  estimatedRelativeLatency: number;
+  invalidModelRate: number;
+}
+
+export interface ReplayCaseDiff {
+  id: string;
+  title: string;
+  expectedScenario: TaskScenario;
+  expectedComplexity: TaskComplexity;
+  before: { model: string; reasoningEffort: string; permission: PermissionLevel; matched: boolean };
+  after: {
+    model: string;
+    reasoningEffort: string;
+    permission: PermissionLevel;
+    classifiedScenario: TaskScenario;
+    classifiedComplexity: TaskComplexity;
+    matched: boolean;
+  };
+}
+
+export interface HistoricalReplayCase {
+  runId: string;
+  originalModel: string;
+  originalEffort: string;
+  feedbackRating: FeedbackRating;
+  feedbackTags: FeedbackTag[];
+  replayedModel: string;
+  replayedEffort: string;
+  changed: boolean;
+}
+
+export interface RoutingReplayReport {
+  generatedAt: string;
+  strategy: AutoRoutingStrategy;
+  empiricalCalibrationUsed: boolean;
+  golden: {
+    totalCases: number;
+    before: ReplayMetricBucket;
+    after: ReplayMetricBucket;
+    cases: ReplayCaseDiff[];
+  };
+  historical: {
+    totalFeedbackRuns: number;
+    negativeRuns: number;
+    positiveRuns: number;
+    negativeRerouted: number;
+    positivePreserved: number;
+    cases: HistoricalReplayCase[];
+  };
+}
+
 export interface DaemonSnapshot {
   config: SubmuxConfig;
   concurrency: {
@@ -185,4 +266,5 @@ export interface DaemonSnapshot {
   sessions: SessionRecord[];
   backends?: Record<string, BackendProbeResult>;
   telemetry?: TelemetrySummary;
+  capabilities?: CapabilityCatalogSnapshot;
 }

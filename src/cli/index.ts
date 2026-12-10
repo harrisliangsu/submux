@@ -2,16 +2,20 @@
 import fs from "node:fs";
 import { CodexCliAdapter } from "../adapters/codex-cli.js";
 import { AdapterRegistry } from "../adapters/types.js";
+import { CapabilityCatalog } from "../daemon/capability-catalog.js";
 import {
   ensureDaemonRunning,
   probeDaemonHealth,
   readDaemonLock,
   resolveSubmuxHome
 } from "../daemon/lifecycle.js";
+import { runRoutingReplay } from "../daemon/replay.js";
 import { createDaemonServer } from "../daemon/server.js";
+import { RunStore } from "../daemon/store.js";
+import { TelemetryLedger } from "../daemon/telemetry.js";
 import { resolveDefaultUiHtmlPath, runStdioMcpServer } from "../mcp/server.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
-import { SUBMUX_VERSION } from "../shared/schema.js";
+import { AutoRoutingStrategySchema, SUBMUX_VERSION } from "../shared/schema.js";
 import {
   INIT_TARGETS,
   inspectHostInstallations,
@@ -170,6 +174,55 @@ async function runStatusCommand(args: string[]): Promise<void> {
   console.log(JSON.stringify({ running: true, dataDir, health }, null, 2));
 }
 
+async function runSyncBenchmarksCommand(args: string[]): Promise<void> {
+  const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
+  const url = parseFlagValue(args, "--url");
+  const filePath = parseFlagValue(args, "--file");
+  const presetRaw = parseFlagValue(args, "--preset");
+  const catalog = new CapabilityCatalog(dataDir);
+  const result = await catalog.syncBenchmarks({
+    ...(presetRaw === "swe-bench" ? { preset: "swe-bench" } : {}),
+    ...(url ? { url } : {}),
+    ...(filePath ? { filePath } : {})
+  });
+  console.log(
+    JSON.stringify(
+      {
+        dataDir,
+        filePath: catalog.filePath,
+        ...result
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function runReplayCommand(args: string[]): Promise<void> {
+  const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
+  const strategyRaw = parseFlagValue(args, "--strategy");
+  const strategy = strategyRaw ? AutoRoutingStrategySchema.parse(strategyRaw) : undefined;
+  const noEmpirical = args.includes("--no-empirical");
+
+  const store = new RunStore({ dataDir, recoverOnLoad: false });
+  const config = store.loadOrCreateConfig();
+  const catalog = new CapabilityCatalog(dataDir);
+  const telemetry = new TelemetryLedger(dataDir);
+  const codex = new CodexCliAdapter();
+  const probe = await codex.probe({ force: false }).catch(() => undefined);
+
+  const report = await runRoutingReplay({
+    config,
+    catalog,
+    ...(probe?.available ? { probe } : {}),
+    telemetrySummary: telemetry.getSummary(),
+    telemetryRecords: telemetry.listRecent(200),
+    ...(strategy ? { strategy } : {}),
+    ...(noEmpirical ? { useEmpiricalCalibration: false } : {})
+  });
+  console.log(JSON.stringify(report, null, 2));
+}
+
 async function main(): Promise<void> {
   const [, , command = "help", ...rest] = process.argv;
   const versionHeader = `submux v${SUBMUX_VERSION}`;
@@ -197,6 +250,12 @@ async function main(): Promise<void> {
     case "doctor":
       await runDoctorCommand(rest);
       return;
+    case "sync-benchmarks":
+      await runSyncBenchmarksCommand(rest);
+      return;
+    case "replay":
+      await runReplayCommand(rest);
+      return;
     default:
       console.log(
         [
@@ -208,7 +267,9 @@ async function main(): Promise<void> {
           "  submux ui [--data-dir <dir>] [--no-open]",
           "  submux init --target <antigravity|codex|claude|cursor|all> [--local] [--dry-run]",
           "  submux status [--data-dir <dir>]",
-          "  submux doctor [--data-dir <dir>]"
+          "  submux doctor [--data-dir <dir>]",
+          "  submux sync-benchmarks [--preset swe-bench] [--url <url>] [--file <path>] [--data-dir <dir>]",
+          "  submux replay [--strategy balanced|quality|fast] [--no-empirical] [--data-dir <dir>]"
         ].join("\n")
       );
   }

@@ -1,10 +1,14 @@
 import type {
   BackendProbeResult,
+  CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  ReplayRoutingRequest,
+  RoutingReplayReport,
   RunRecord,
   RunStreamEvent,
   SubmitFeedbackRequest,
   SubmuxConfig,
+  SyncBenchmarksRequest,
   TelemetrySummary
 } from "../../../src/shared/types.js";
 
@@ -43,6 +47,13 @@ export interface TransportAdapter {
     req: SubmitFeedbackRequest
   ): Promise<{ run: RunRecord; telemetry: TelemetrySummary }>;
   resetTelemetry(): Promise<{ clearedEntries: number; telemetry: TelemetrySummary }>;
+  syncBenchmarks(req?: SyncBenchmarksRequest): Promise<{
+    syncedCount: number;
+    syncedAt: string;
+    syncSource: string;
+    capabilities: CapabilityCatalogSnapshot;
+  }>;
+  replayRouting(req?: ReplayRoutingRequest): Promise<{ report: RoutingReplayReport }>;
   openWebUi?(): Promise<{ url: string; opened: boolean }>;
 }
 

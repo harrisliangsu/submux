@@ -6,19 +6,25 @@ import { ZodError } from "zod";
 import type { AdapterRegistry } from "../adapters/types.js";
 import {
   EnqueueRunRequestSchema,
+  ReplayRoutingRequestSchema,
   SUBMUX_VERSION,
   SubmitFeedbackRequestSchema,
   SubmuxConfigSchema,
+  SyncBenchmarksRequestSchema,
   WaitRunsRequestSchema
 } from "../shared/schema.js";
 import {
   SubmuxError,
+  type BackendModelInfo,
   type BackendProbeResult,
+  type CapabilityCatalogSnapshot,
   type DaemonLock,
   type RunExecutor,
   type SchedulerNotification,
   type SubmuxConfig
 } from "../shared/types.js";
+import { routeAutoTask } from "./auto-router.js";
+import { CapabilityCatalog } from "./capability-catalog.js";
 import {
   IdleShutdownMonitor,
   generateDaemonToken,
@@ -27,7 +33,8 @@ import {
   writeDaemonLock,
   type DaemonHealthResponse
 } from "./lifecycle.js";
-import { resolveRunPolicy } from "./policy.js";
+import { clampPermission } from "./policy.js";
+import { runRoutingReplay } from "./replay.js";
 import { RunScheduler } from "./scheduler.js";
 import { RunStore } from "./store.js";
 import { TelemetryLedger } from "./telemetry.js";
@@ -133,6 +140,7 @@ export class DaemonServer {
   public readonly version: string;
   public readonly store: RunStore;
   public readonly telemetry: TelemetryLedger;
+  public readonly capabilities: CapabilityCatalog;
   public readonly scheduler: RunScheduler;
   public readonly idleMonitor: IdleShutdownMonitor;
 
@@ -175,6 +183,7 @@ export class DaemonServer {
     // On startup, RunStore automatically marks leftover queued/running records as stale (Invariant 5).
     this.store = new RunStore({ dataDir: this.dataDir, recoverOnLoad: true });
     this.telemetry = new TelemetryLedger(this.dataDir);
+    this.capabilities = new CapabilityCatalog(this.dataDir);
     for (const staleRunId of this.store.getRecoveredStaleRunIds()) {
       const staleRun = this.store.getRun(staleRunId);
       if (staleRun) {
@@ -310,6 +319,21 @@ export class DaemonServer {
     return this.stopPromise;
   }
 
+  private getCapabilitiesSnapshot(config: SubmuxConfig): CapabilityCatalogSnapshot {
+    const probedModels: BackendModelInfo[] = [];
+    const seen = new Set<string>();
+    const cachedProbes = this.adapters ? this.adapters.getAllCachedProbes() : {};
+    for (const probe of Object.values(cachedProbes)) {
+      for (const m of probe.models) {
+        if (!seen.has(m.slug)) {
+          seen.add(m.slug);
+          probedModels.push(m);
+        }
+      }
+    }
+    return this.capabilities.getSnapshot(probedModels, config.routing.modelOverrides);
+  }
+
   private broadcastNotification(notification: SchedulerNotification): void {
     for (const client of this.sseClients) {
       writeSseEvent(client, notification.type, notification);
@@ -387,7 +411,57 @@ export class DaemonServer {
         if (this.adapters) {
           snapshot.backends = this.adapters.getAllCachedProbes();
         }
+        snapshot.capabilities = this.getCapabilitiesSnapshot(snapshot.config);
         sendJson(res, 200, snapshot);
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/capabilities") {
+        const cfg = this.scheduler.getConfig();
+        sendJson(res, 200, { capabilities: this.getCapabilitiesSnapshot(cfg) });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/capabilities/sync") {
+        const raw = await readJsonBody(req);
+        const parsed = SyncBenchmarksRequestSchema.parse(raw);
+        const result = await this.capabilities.syncBenchmarks(parsed);
+        const cfg = this.scheduler.getConfig();
+        this.broadcastNotification({
+          type: "config_updated",
+          timestamp: new Date().toISOString()
+        });
+        sendJson(res, 200, {
+          ...result,
+          capabilities: this.getCapabilitiesSnapshot(cfg)
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/routing/replay") {
+        const raw = await readJsonBody(req);
+        const parsed = ReplayRoutingRequestSchema.parse(raw);
+        const cfg = this.scheduler.getConfig();
+        let probe: BackendProbeResult | undefined;
+        if (this.getBackendProbe) {
+          probe = this.getBackendProbe(cfg.defaults.backend);
+        } else if (this.adapters) {
+          probe =
+            this.adapters.getCachedProbe(cfg.defaults.backend) ??
+            (await this.adapters.probe(cfg.defaults.backend));
+        }
+        const report = await runRoutingReplay({
+          config: cfg,
+          catalog: this.capabilities,
+          ...(probe ? { probe } : {}),
+          telemetrySummary: this.telemetry.getSummary(),
+          telemetryRecords: this.telemetry.listRecent(200),
+          ...(parsed.strategy ? { strategy: parsed.strategy } : {}),
+          ...(parsed.useEmpiricalCalibration !== undefined
+            ? { useEmpiricalCalibration: parsed.useEmpiricalCalibration }
+            : {})
+        });
+        sendJson(res, 200, { report });
         return;
       }
 
@@ -497,10 +571,43 @@ export class DaemonServer {
           probeLookup = (id) => probedByBackend.get(id) ?? this.adapters?.getCachedProbe(id);
         }
 
-        const resolvedPolicy = resolveRunPolicy(currentConfig, parsed, {
+        const resolvedPolicy = await routeAutoTask({
+          config: currentConfig,
+          request: parsed,
+          catalog: this.capabilities,
           ...(probeLookup ? { getBackendProbe: probeLookup } : {}),
+          telemetrySummary: this.telemetry.getSummary(),
+          telemetryRecords: this.telemetry.listRecent(200),
           ...(inheritedProfileId ? { inheritedProfileId } : {})
         });
+
+        // Re-check live config after any async decision call so concurrent tightening cannot be bypassed.
+        const latestConfig = this.scheduler.getConfig();
+        if (!latestConfig.enabled) {
+          throw new SubmuxError(
+            "SUBMUX_DISABLED",
+            "submux is currently disabled in configuration.",
+            403
+          );
+        }
+        const finalProbe = probeLookup?.(resolvedPolicy.backend);
+        const finalPermission = clampPermission({
+          requested: resolvedPolicy.permission,
+          profilePermission: resolvedPolicy.permission,
+          permissionCeiling: latestConfig.defaults.permissionCeiling,
+          supportedPermissions: finalProbe?.supportedPermissions ?? [
+            "read-only",
+            "workspace-write",
+            "workspace-exec",
+            "full-access"
+          ]
+        });
+        if (finalPermission !== resolvedPolicy.permission) {
+          resolvedPolicy.decision.permissionClampedFrom =
+            resolvedPolicy.decision.permissionClampedFrom ?? resolvedPolicy.permission;
+          resolvedPolicy.decision.permissionClampedTo = finalPermission;
+          resolvedPolicy.permission = finalPermission;
+        }
 
         const enqueued = this.scheduler.enqueue({
           prompt: parsed.prompt,

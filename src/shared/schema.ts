@@ -1,10 +1,25 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.2.0";
+export const SUBMUX_VERSION = "0.3.0";
 
 export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);
+
+export const TASK_SCENARIOS = ["coding", "review", "research", "testing"] as const;
+export const TaskScenarioSchema = z.enum(TASK_SCENARIOS);
+
+export const AUTO_ROUTING_STRATEGIES = ["balanced", "quality", "fast"] as const;
+export const AutoRoutingStrategySchema = z.enum(AUTO_ROUTING_STRATEGIES);
+
+export const DECISION_PROVIDER_MODES = ["rules", "http", "command"] as const;
+export const DecisionProviderModeSchema = z.enum(DECISION_PROVIDER_MODES);
+
+export const DECISION_HTTP_FORMATS = ["generic", "servo-decision"] as const;
+export const DecisionHttpFormatSchema = z.enum(DECISION_HTTP_FORMATS);
+
+export const CAPABILITY_SOURCES = ["curated", "synced", "inferred", "override"] as const;
+export const CapabilitySourceSchema = z.enum(CAPABILITY_SOURCES);
 
 export const UI_LOCALES = ["zh-CN", "en", "auto"] as const;
 export const UiLocaleSchema = z.enum(UI_LOCALES);
@@ -138,6 +153,116 @@ export const UiConfigSchema = z.strictObject({
 
 export const DEFAULT_UI_CONFIG = UiConfigSchema.parse({});
 
+const Score0To100Schema = z.number().min(0).max(100);
+
+export const ModelCapabilityScoresSchema = z.strictObject({
+  coding: Score0To100Schema,
+  review: Score0To100Schema,
+  research: Score0To100Schema,
+  testing: Score0To100Schema,
+  speed: Score0To100Schema,
+  costEfficiency: Score0To100Schema
+});
+
+export const ModelCapabilityOverrideSchema = z.strictObject({
+  coding: Score0To100Schema.optional(),
+  review: Score0To100Schema.optional(),
+  research: Score0To100Schema.optional(),
+  testing: Score0To100Schema.optional(),
+  speed: Score0To100Schema.optional(),
+  costEfficiency: Score0To100Schema.optional(),
+  recommendedScenarios: z.array(TaskScenarioSchema).max(4).optional(),
+  disabledForAuto: z.boolean().optional(),
+  note: z.string().trim().max(160).optional()
+});
+
+export const DecisionProviderConfigSchema = z.strictObject({
+  mode: DecisionProviderModeSchema.default("rules"),
+  endpointUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(
+      (val) => /^https?:\/\//i.test(val),
+      "endpointUrl must start with http:// or https://"
+    )
+    .optional(),
+  httpFormat: DecisionHttpFormatSchema.default("generic"),
+  tokenEnvVar: z
+    .string()
+    .trim()
+    .regex(
+      /^[A-Z_][A-Z0-9_]{0,63}$/,
+      "tokenEnvVar must be an environment variable name (e.g. HMBA_PROD_TOKEN), never a secret value"
+    )
+    .optional(),
+  command: NonEmptyTrimmedString.max(260).optional(),
+  args: z.array(z.string().max(200)).max(20).default([]),
+  timeoutMs: z.number().int().min(100).max(15_000).default(2_500)
+});
+
+export const DEFAULT_DECISION_PROVIDER_CONFIG = DecisionProviderConfigSchema.parse({});
+
+export const RoutingConfigSchema = z.strictObject({
+  strategy: AutoRoutingStrategySchema.default("balanced"),
+  enableEmpiricalCalibration: z.boolean().default(true),
+  empiricalMinSamples: z.number().int().min(1).max(50).default(2),
+  decisionProvider: DecisionProviderConfigSchema.default(DEFAULT_DECISION_PROVIDER_CONFIG),
+  modelOverrides: z
+    .record(
+      NonEmptyTrimmedString.max(128).refine(
+        (key) => !FORBIDDEN_SECRET_KEY_PATTERN.test(key),
+        "Secret-like keys are forbidden in config"
+      ),
+      ModelCapabilityOverrideSchema
+    )
+    .default({})
+});
+
+export const DEFAULT_ROUTING_CONFIG = RoutingConfigSchema.parse({});
+
+export const ModelCapabilityEntrySchema = z.object({
+  model: NonEmptyTrimmedString,
+  family: NonEmptyTrimmedString,
+  source: CapabilitySourceSchema,
+  sourceLabel: z.string(),
+  scores: ModelCapabilityScoresSchema,
+  recommendedScenarios: z.array(TaskScenarioSchema).default([]),
+  recommendedEfforts: z
+    .object({
+      coding: NonEmptyTrimmedString.optional(),
+      review: NonEmptyTrimmedString.optional(),
+      research: NonEmptyTrimmedString.optional(),
+      testing: NonEmptyTrimmedString.optional()
+    })
+    .default({}),
+  disabledForAuto: z.boolean().default(false),
+  benchmarkRefs: z.array(z.string()).default([]),
+  updatedAt: z.string().optional()
+});
+
+export const CapabilityCatalogSnapshotSchema = z.object({
+  syncedAt: z.string().optional(),
+  syncSource: z.string().optional(),
+  entries: z.array(ModelCapabilityEntrySchema)
+});
+
+export const SyncBenchmarksRequestSchema = z.strictObject({
+  preset: z.enum(["swe-bench"]).optional(),
+  url: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((val) => /^https?:\/\//i.test(val), "url must start with http:// or https://")
+    .optional(),
+  filePath: NonEmptyTrimmedString.max(500).optional()
+});
+
+export const ReplayRoutingRequestSchema = z.strictObject({
+  strategy: AutoRoutingStrategySchema.optional(),
+  useEmpiricalCalibration: z.boolean().optional()
+});
+
 export const SubmuxConfigSchema = z
   .strictObject({
     schemaVersion: z.literal(SUBMUX_CONFIG_SCHEMA_VERSION).default(SUBMUX_CONFIG_SCHEMA_VERSION),
@@ -157,6 +282,7 @@ export const SubmuxConfigSchema = z
     }),
     daemon: DaemonRuntimeConfigSchema.default(DEFAULT_DAEMON_RUNTIME_CONFIG),
     ui: UiConfigSchema.default(DEFAULT_UI_CONFIG),
+    routing: RoutingConfigSchema.default(DEFAULT_ROUTING_CONFIG),
     profiles: z.array(ProfileSchema).min(1)
   })
   .superRefine((cfg, ctx) => {
@@ -246,6 +372,7 @@ export function createDefaultConfig(): z.infer<typeof SubmuxConfigSchema> {
     },
     daemon: DEFAULT_DAEMON_RUNTIME_CONFIG,
     ui: DEFAULT_UI_CONFIG,
+    routing: DEFAULT_ROUTING_CONFIG,
     profiles: createBuiltinProfiles()
   });
 }
