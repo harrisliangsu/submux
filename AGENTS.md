@@ -9,7 +9,8 @@ The authoritative technical design lives in [docs/ARCHITECTURE.md](docs/ARCHITEC
 
 - Work milestone by milestone (**M1 → M2 → M3 → M4**) in small, logically cohesive commits (each commit leaves the repo building and all tests green).
 - Prefer vertical slices with real unit/integration tests over speculative abstractions.
-- Run targeted + full checks (`npm test`, `npm run typecheck`, `npm run build`) before committing. Never bypass checks with `--no-verify`.
+- Run targeted + full checks (`npm test`, `npm run typecheck`, `npm run build`, `npm pack --dry-run`) before committing. Never bypass checks with `--no-verify`.
+- **Build, package, and publish after every verified change**: After implementation and verification pass, always rebuild `dist/` + `dist/ui/app.html`, verify the package tarball (`npm pack --dry-run`), refresh any locally linked host plugin/daemon (`submux init --target <host> --local`, restart `submuxd` if schema/daemon changed, refresh MCP server), commit and push to `origin/main`, and update the release artifact/tag when cutting a release.
 - Keep changes tightly scoped to **v0.1**:
   - **In scope**: Node.js (≥ 22) + TypeScript (ESM), single local Daemon (`submuxd`), `CodexCliAdapter` behind an extensible `BackendAdapter` interface, Thin MCP Server (5 model tools + app-only tools + MCP App `ui://submux/app.html`), Dual-Mode UI (MCP App + Localhost Web UI), idempotent `submux init`.
   - **Out of scope for v0.1** (do not bloat): Claude Code CLI adapter (v0.2), Direct-API adapter (v0.2), Git Worktree auto-branching (v0.3), Electron/Tauri desktop shell, CDP DOM injection, IM bots, multi-level nested subagent DAGs.
@@ -44,8 +45,8 @@ The authoritative technical design lives in [docs/ARCHITECTURE.md](docs/ARCHITEC
 ### Official MCP App & Dual-Mode UI (`src/mcp/server.ts`, `ui/`)
 9. **Strict SEP-1865 / Antigravity MCP App compliance**:
    - Serve `ui://submux/app.html` with MIME `text/html;profile=mcp-app` as a single self-contained HTML bundle (`vite-plugin-singlefile`, well under 10 MiB, compatible with `default-src 'none'` CSP without requiring external `resourceDomains` or `connectDomains`).
-   - Expose `submux_open_ui` with `entrypoints: [{ type: "aux_pane", title: "Submux" }, { type: "global", title: "Submux" }]`, accepting empty `{}` arguments.
-   - Keep all UI-only mutation/detail tools in `visibility: ["app"]` so they are hidden from LLMs; persist edits eagerly via `app.callServerTool()` (never rely on `localStorage` or `ui/resource-teardown`).
+   - Expose `submux_open_ui` with `_meta["com.google.antigravity/ui"].entrypoints: [{ type: "aux_pane", title: "Submux" }, { type: "global", title: "Submux" }]`, accepting empty `{}` arguments.
+   - Keep all UI-only mutation/detail/web-launch tools (`app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`, `app_open_web_ui`) in `visibility: ["app"]` so they are hidden from LLMs; persist edits eagerly via `app.callServerTool()` (never rely on `localStorage` or `ui/resource-teardown`).
    - Keep `CallToolResult` payloads well below 1 MiB; fetch large streaming logs and diffs on demand via `app_get_run_detail`.
    - Inherit host theme via `@modelcontextprotocol/ext-apps/react` (`useHostStyles` / `--color-*` + `--font-sans`) with clean fallbacks for browser Localhost Web UI mode.
 
