@@ -1,4 +1,10 @@
 import { useMemo, useState } from "react";
+import {
+  buildSmartCandidatePool,
+  lookupModelOverride,
+  resolveCapabilityFromSnapshot,
+  type EvaluatedModelCandidate
+} from "../../../src/shared/candidate-pool.js";
 import { KNOWN_BACKENDS } from "../../../src/shared/schema.js";
 import type {
   BackendProbeResult,
@@ -80,6 +86,104 @@ export function AgentsView({
     return map;
   }, [capabilities]);
 
+  const candidatePool = useMemo(
+    () =>
+      buildSmartCandidatePool({
+        backends,
+        routing: config.routing,
+        defaultEffort: config.defaults.reasoningEffort,
+        resolveCapability: (slug) =>
+          resolveCapabilityFromSnapshot(slug, capabilities, config.routing.modelOverrides),
+        lookupOverride: (slug) => lookupModelOverride(slug, config.routing.modelOverrides)
+      }),
+    [backends, capabilities, config.defaults.reasoningEffort, config.routing]
+  );
+
+  const candidatesByBackend = useMemo(() => {
+    const byBackend = new Map<string, EvaluatedModelCandidate[]>();
+    const byKey = new Map<string, EvaluatedModelCandidate>();
+    for (const cand of candidatePool.candidates) {
+      const list = byBackend.get(cand.backend) ?? [];
+      list.push(cand);
+      byBackend.set(cand.backend, list);
+      byKey.set(`${cand.backend}\0${cand.slug.toLowerCase()}`, cand);
+    }
+    return { byBackend, byKey };
+  }, [candidatePool.candidates]);
+
+  const toggleAgentAuto = async (backendId: string, enable: boolean): Promise<void> => {
+    const lower = backendId.toLowerCase();
+    const existing = config.routing.disabledBackends;
+    const nextDisabled = enable
+      ? existing.filter((b) => b.toLowerCase() !== lower)
+      : existing.some((b) => b.toLowerCase() === lower)
+        ? existing
+        : [...existing, backendId];
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        disabledBackends: nextDisabled
+      }
+    });
+  };
+
+  const toggleModelAuto = async (modelSlug: string, enable: boolean): Promise<void> => {
+    const existing = config.routing.modelOverrides[modelSlug];
+    const nextOverride: ModelCapabilityOverride = {
+      ...(existing ?? {}),
+      enabledForAuto: enable,
+      disabledForAuto: !enable
+    };
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        modelOverrides: {
+          ...config.routing.modelOverrides,
+          [modelSlug]: nextOverride
+        }
+      }
+    });
+  };
+
+  const toggleModelEffort = async (
+    cand: EvaluatedModelCandidate,
+    clickedEffort: string
+  ): Promise<void> => {
+    const lowerClicked = clickedEffort.toLowerCase();
+    const currentlyEnabled = cand.activeEfforts.some((e) => e.toLowerCase() === lowerClicked);
+    if (currentlyEnabled && cand.activeEfforts.length <= 1) {
+      return;
+    }
+    const activeSet = new Set(cand.activeEfforts.map((e) => e.toLowerCase()));
+    if (currentlyEnabled) {
+      activeSet.delete(lowerClicked);
+    } else {
+      activeSet.add(lowerClicked);
+    }
+    const orderedNext = cand.effortEvaluations
+      .map((ev) => ev.effort)
+      .filter((eff) => activeSet.has(eff.toLowerCase()));
+    if (orderedNext.length === 0) return;
+
+    const existing = config.routing.modelOverrides[cand.slug];
+    const nextOverride: ModelCapabilityOverride = {
+      ...(existing ?? {}),
+      enabledEfforts: orderedNext
+    };
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        modelOverrides: {
+          ...config.routing.modelOverrides,
+          [cand.slug]: nextOverride
+        }
+      }
+    });
+  };
+
   const openTuneModal = (modelSlug: string, cap?: ModelCapabilityEntry): void => {
     const existingOverride = config.routing.modelOverrides[modelSlug];
     setTuneDraft({
@@ -108,7 +212,12 @@ export function AgentsView({
       testing: clamp(tuneDraft.testing),
       speed: clamp(tuneDraft.speed),
       recommendedScenarios: tuneDraft.recommendedScenarios,
-      disabledForAuto: tuneDraft.disabledForAuto
+      disabledForAuto: tuneDraft.disabledForAuto,
+      ...(tuneDraft.disabledForAuto
+        ? { enabledForAuto: false }
+        : existing?.enabledForAuto !== undefined
+          ? { enabledForAuto: true }
+          : {})
     };
     const ok = await onSaveConfig({
       ...config,
@@ -246,6 +355,11 @@ export function AgentsView({
             const backendPerf = statsByBackend.backendTotals.get(agent.id);
             const providers = probe?.configuredProviders ?? [];
             const loginHint = probe?.authHint || agent.loginHint;
+            const isAgentAutoEnabled = !config.routing.disabledBackends.some(
+              (b) => b.toLowerCase() === agent.id.toLowerCase()
+            );
+            const agentCands = candidatesByBackend.byBackend.get(agent.id) ?? [];
+            const activeAgentModels = agentCands.filter((c) => c.eligible).length;
 
             const statusBadgeClass =
               status === "ready"
@@ -285,6 +399,17 @@ export function AgentsView({
                       </span>
                       {probe?.version && (
                         <span className="smx-muted smx-mono">{probe.version}</span>
+                      )}
+                      {status === "ready" && (
+                        <span
+                          className={`smx-badge smx-mono${
+                            isAgentAutoEnabled && activeAgentModels > 0 ? " smx-badge-info" : ""
+                          }`}
+                        >
+                          {isAgentAutoEnabled
+                            ? a.agentPoolCountBadge(activeAgentModels, modelCount)
+                            : a.agentAutoOffBadge}
+                        </span>
                       )}
                       {status === "ready" &&
                         providers.slice(0, 4).map((prov) => (
@@ -344,15 +469,28 @@ export function AgentsView({
                   </div>
 
                   {probe?.available && (
-                    <button
-                      type="button"
-                      id={`btn-toggle-models-${agent.id}`}
-                      className="smx-btn"
-                      aria-expanded={expanded}
-                      onClick={() => toggleBackendModels(agent.id)}
-                    >
-                      {expanded ? a.hideModels : a.showModels(modelCount)}
-                    </button>
+                    <div className="smx-agent-actions">
+                      <label className="smx-switch" title={a.agentAutoToggleTitle}>
+                        <input
+                          type="checkbox"
+                          id={`toggle-agent-auto-${agent.id}`}
+                          checked={isAgentAutoEnabled}
+                          disabled={saving}
+                          onChange={(e) => void toggleAgentAuto(agent.id, e.target.checked)}
+                        />
+                        <span className="smx-switch-track" />
+                        <span style={{ fontSize: "11.5px" }}>{a.agentAutoToggleLabel}</span>
+                      </label>
+                      <button
+                        type="button"
+                        id={`btn-toggle-models-${agent.id}`}
+                        className="smx-btn"
+                        aria-expanded={expanded}
+                        onClick={() => toggleBackendModels(agent.id)}
+                      >
+                        {expanded ? a.hideModels : a.showModels(modelCount)}
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -378,7 +516,12 @@ export function AgentsView({
                           <span role="columnheader">{a.perfColHeader}</span>
                         </div>
                         {visibleModels.map((m) => {
-                          const cap = capabilityByModel.get(m.slug.toLowerCase());
+                          const cand = candidatesByBackend.byKey.get(
+                            `${agent.id}\0${m.slug.toLowerCase()}`
+                          );
+                          const cap =
+                            cand?.capability ??
+                            capabilityByModel.get(m.slug.toLowerCase());
                           const perfRows = statsByBackend.byModel.get(`${agent.id}\0${m.slug}`) ?? [];
                           const totalRuns = perfRows.reduce((sum, r) => sum + r.totalRuns, 0);
                           const completedRuns = perfRows.reduce(
@@ -387,28 +530,93 @@ export function AgentsView({
                           );
                           const successPct =
                             totalRuns > 0 ? Math.round((completedRuns / totalRuns) * 100) : 0;
+                          const isModelEligible = Boolean(cand?.eligible);
+                          const statusBadgeClass =
+                            cand?.status === "selected_top_n"
+                              ? "smx-badge-success"
+                              : cand?.status === "pinned_on" ||
+                                  cand?.status === "fallback_only_available"
+                                ? "smx-badge-info"
+                                : cand?.status === "excluded_manual_off" ||
+                                    cand?.status === "excluded_permission"
+                                  ? "smx-badge-warning"
+                                  : "";
 
                           return (
                             <div
                               key={m.slug}
-                              className="smx-model-table-row"
+                              className={`smx-model-table-row${
+                                !isModelEligible ? " is-excluded" : ""
+                              }`}
                               role="row"
                               data-model-slug={m.slug}
+                              data-model-eligible={isModelEligible ? "true" : "false"}
                             >
                               <div className="smx-model-cell-stack" role="cell">
                                 <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                  <label
+                                    className="smx-switch"
+                                    title={a.modelAutoSwitchTitle(
+                                      isAgentAutoEnabled,
+                                      isModelEligible
+                                    )}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      data-action="toggle-model-auto"
+                                      checked={isModelEligible}
+                                      disabled={saving || !isAgentAutoEnabled}
+                                      onChange={(e) =>
+                                        void toggleModelAuto(m.slug, e.target.checked)
+                                      }
+                                    />
+                                    <span className="smx-switch-track" />
+                                  </label>
                                   <code className="smx-mono">{m.slug}</code>
-                                  {cap?.disabledForAuto && (
-                                    <span className="smx-badge smx-badge-warning">
-                                      {a.autoExcludedBadge}
+                                  {cand && (
+                                    <span className={`smx-badge ${statusBadgeClass}`}>
+                                      {a.modelPoolStatuses[cand.status]}
                                     </span>
                                   )}
                                 </div>
-                                <span className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
-                                  {m.supportedReasoningEfforts.length > 0
-                                    ? m.supportedReasoningEfforts.join(" · ")
-                                    : "—"}
-                                </span>
+                                {cand && cand.effortEvaluations.length > 0 ? (
+                                  <div className="smx-effort-strip">
+                                    {cand.effortEvaluations.map((ev) => {
+                                      const reasonLabel = ev.pruneReason
+                                        ? a.effortPruneReasons[ev.pruneReason]
+                                        : undefined;
+                                      const isLastEnabled =
+                                        ev.enabled && cand.activeEfforts.length <= 1;
+                                      return (
+                                        <button
+                                          key={ev.effort}
+                                          type="button"
+                                          className={`smx-effort-btn ${
+                                            ev.enabled ? "is-enabled" : "is-pruned"
+                                          }`}
+                                          data-action="toggle-model-effort"
+                                          data-effort={ev.effort}
+                                          disabled={saving || !isAgentAutoEnabled || isLastEnabled}
+                                          title={a.effortToggleHint(ev.enabled, reasonLabel)}
+                                          onClick={() => void toggleModelEffort(cand, ev.effort)}
+                                        >
+                                          <span>{ev.effort}</span>
+                                          {ev.costUsd !== undefined && (
+                                            <span style={{ opacity: 0.78 }}>
+                                              ${ev.costUsd.toFixed(1)}
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <span className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
+                                    {m.supportedReasoningEfforts.length > 0
+                                      ? m.supportedReasoningEfforts.join(" · ")
+                                      : "—"}
+                                  </span>
+                                )}
                               </div>
 
                               <div className="smx-model-cell-stack" role="cell">

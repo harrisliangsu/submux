@@ -479,7 +479,7 @@ export class PiCliAdapter implements BackendAdapter {
         500
       );
     }
-    if (streamError && !lastText && !deltaText.trim()) {
+    if (streamError) {
       throw new SubmuxError("INTERNAL_ERROR", streamError, 500);
     }
 
@@ -695,7 +695,7 @@ export class OmpCliAdapter implements BackendAdapter {
         500
       );
     }
-    if (streamError && !lastText && !deltaText.trim()) {
+    if (streamError) {
       throw new SubmuxError("INTERNAL_ERROR", streamError, 500);
     }
 

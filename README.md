@@ -4,7 +4,7 @@
 
 跨 Coding Agent 的本地子智能体路由与并发控制面（Antigravity 官方 MCP App 原生内嵌 + Localhost Web UI 双模）
 
-> Status: **v0.4.0 (Multi-Agent CLI Control Plane, 3-Tier Auth Readiness & Leaderboard Polish)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
+> Status: **v0.6.0 (3-Layer Candidate Pool Governance & 5-Tier Quantitative Cost-Performance Engine)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
 
 ---
 
@@ -23,7 +23,9 @@ Modern AI coding workflows combine multiple agents and subscriptions (e.g. plann
   - **Pluggable Task Classification**: Built-in zero-latency bilingual deterministic classifier, generic local Agent skill discovery (zero hardcoded skills—host Agents invoke any installed skill per its own `SKILL.md` and pass judgments into `submux_run`), open-standard external HTTP service (`generic` JSON or `systemone` `state + questions` with env-var token references—zero plaintext secrets), or local CLI command hook (`shell: false`) with automatic transparent fallback.
   - **Multi-Source Live Benchmarks & Dual View**: Switch and sync on demand between **Artificial Analysis Coding Agents** (real per-`(agent, model, effort)` scores across `low`..`max`, timing, and cost), **LMArena Coding Arena**, **SWE-bench Verified**, **LiveCodeBench**, or any custom JSON/CSV URL (`submux sync-benchmarks --preset <id>`). Toggle between **Installed Models** (across all ready Agents, with real per-effort strips when published by the source) and **Full Leaderboard** (complete cross-agent public rankings with multi-Agent installed badges).
   - **Host / Subagent Division of Labor & Route Simulator**: Choose between **Host Plans · Sub Executes** (`host-plan-sub-exec`), **Host Dispatches · Sub Full** (`sub-full`), and **Collaborative** (`collaborative`) to align host workflow and subagent reasoning depth, and dry-run any prompt live via the built-in **Route Simulator** or `submux preview "<prompt>"`.
-  - **Closed-Loop Empirical Calibration & Replay**: Continuously calibrates routing scores with Bayesian shrinkage from `~/.submux/telemetry.ndjson` outcomes & user feedback, and proves Before → After routing improvements via `submux replay` or one click in the Console.
+  - **3-Layer Candidate Pool Governance (Agent × Provider Top-N × Effort Pareto Pruning)**: Selectively toggle which Agents (`disabledBackends`), models (`enabledForAuto` / `disabledForAuto`), and reasoning efforts (`enabledEfforts`) participate in Smart Routing. By default, `submux` groups models by vendor, selects the **Top-2 models per provider** (automatically filtering superseded older generations and unranked alpha models), and prunes Pareto-dominated or diminishing-ROI reasoning efforts using synced benchmark cost/latency/score curves.
+  - **5-Tier Quantitative Cost-Performance Engine**: Tune between **Cost Saver** (`economy`), **Fast** (`fast`), **Balanced** (`balanced`), **Quality** (`quality`), and **Flagship** (`flagship`) with transparent weight formulas, benchmark dollar reference budgets, per-complexity capability floors, tier-coupled effort shifts, first-party native CLI affinity, and immediate timeout/cache-efficiency self-calibration.
+  - **Closed-Loop Empirical Calibration & Replay**: Continuously calibrates routing scores with Bayesian shrinkage from `~/.submux/telemetry.ndjson` outcomes & user feedback, and proves Before → After match rate, latency, and relative cost changes via `submux replay` or one click in the Console.
 - **End-to-end observability & local telemetry ledger (`~/.submux/telemetry.ndjson`)**: Every run records structured routing decision provenance (source, caller overrides, permission clamping, candidate comparison), timing & activity breakdowns (queue wait, first-event latency, duration, tool calls, file changes, cache hit rate), and 1-click quality feedback—persisted anonymously without raw prompts or secrets, surviving `Clear Finished`, and surfaced per `(model, reasoningEffort)` in the **Agents** tab.
 - **One self-contained UI, two native surfaces (中文 / English)**:
   - **In Antigravity** (and SEP-1865 MCP App hosts): Opens natively in the **left sidebar** (`global`) and **right auxiliary pane** (`aux_pane`) via official MCP Apps (`ui://submux/app.html`, `text/html;profile=mcp-app`, zero external assets, strict `default-src 'none'` CSP safe), with 4 focused tabs (**Queue**, **Profiles**, **Agents**, **Settings**) and a one-click **Web UI ↗** button.
@@ -191,7 +193,7 @@ npx submux ui
 | `submux status [--data-dir <dir>]` | Prints current `submuxd` health and active concurrency status |
 | `submux doctor [--data-dir <dir>]` | Runs full environment, backend probe, UI bundle, and host installation diagnostics |
 | `submux sync-benchmarks [--preset swe-bench] [--url <url>] [--file <path>]` | Syncs public benchmark capability priors into `~/.submux/capabilities.json` |
-| `submux replay [--strategy balanced\|quality\|fast] [--no-empirical]` | Runs Before → After quantitative routing replay across golden cases and historical feedback |
+| `submux replay [--strategy economy\|fast\|balanced\|quality\|flagship] [--no-empirical]` | Runs Before → After quantitative routing replay (match rate, overthinking, latency & cost multipliers) across golden cases and historical feedback |
 
 ---
 

@@ -6,6 +6,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { previewAutoRoute, routeAutoTask } from "../src/daemon/auto-router.js";
 import {
+  buildSmartCandidatePool,
+  evaluateModelEfforts
+} from "../src/shared/candidate-pool.js";
+import { estimateBenchmarkCostUsd, getReasoningEffortRank } from "../src/shared/routing-score.js";
+import {
   CapabilityCatalog,
   applyReasoningEffortCurve,
   inferModelCapabilityFromFamily,
@@ -804,5 +809,329 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
     });
     expect(resMatched.profileId).toBe("review");
     expect(resMatched.decision.source).toBe("profile");
+  });
+
+  it("governs 3-layer candidate pool (Agent switch × Provider Top-N × Pareto effort pruning) and 5-tier quantitative cost-performance routing", async () => {
+    const dir = makeTempDir();
+    const catalog = new CapabilityCatalog(dir);
+
+    // Sync realistic Artificial Analysis multi-effort cost/score rows (including Pareto-dominated max & diminishing-ROI max)
+    const aaFile = path.join(dir, "aa-v060.json");
+    fs.writeFileSync(
+      aaFile,
+      JSON.stringify({
+        benchmarkRows: [
+          {
+            agentName: "Claude Code",
+            display: { agent: "Claude Code", model: "Claude Fable 5.2 (High)" },
+            model: { release: { shortName: "Claude Fable 5.2" }, effort: { slug: "high" } },
+            indexScore: 0.582,
+            mean: { agentWallTimeSec: 1879, costUsd: 7.51 },
+            evals: [
+              { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.45 } },
+              { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.66 } },
+              { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.63 } }
+            ]
+          },
+          {
+            agentName: "Claude Code",
+            display: { agent: "Claude Code", model: "Claude Fable 5.2 (Max)" },
+            model: { release: { shortName: "Claude Fable 5.2" }, effort: { slug: "max" } },
+            indexScore: 0.557,
+            mean: { agentWallTimeSec: 7768, costUsd: 44.22 },
+            evals: [
+              { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.42 } },
+              { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.63 } },
+              { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.62 } }
+            ]
+          },
+          {
+            agentName: "Codex",
+            display: { agent: "Codex", model: "GPT-6.2 Sol (High)" },
+            model: { release: { shortName: "GPT-6.2 Sol" }, effort: { slug: "high" } },
+            indexScore: 0.485,
+            mean: { agentWallTimeSec: 640, costUsd: 0.78 },
+            evals: [
+              { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.38 } },
+              { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.51 } },
+              { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.54 } }
+            ]
+          },
+          {
+            agentName: "Codex",
+            display: { agent: "Codex", model: "GPT-6.2 Astra (High)" },
+            model: { release: { shortName: "GPT-6.2 Astra" }, effort: { slug: "high" } },
+            indexScore: 0.502,
+            mean: { agentWallTimeSec: 740, costUsd: 2.1 },
+            evals: [
+              { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.40 } },
+              { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.54 } },
+              { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.56 } }
+            ]
+          },
+          {
+            agentName: "Codex",
+            display: { agent: "Codex", model: "GPT-6.2 Astra (Xhigh)" },
+            model: { release: { shortName: "GPT-6.2 Astra" }, effort: { slug: "xhigh" } },
+            indexScore: 0.531,
+            mean: { agentWallTimeSec: 992, costUsd: 3.2 },
+            evals: [
+              { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.415 } },
+              { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.55 } },
+              { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.628 } }
+            ]
+          },
+          {
+            agentName: "Codex",
+            display: { agent: "Codex", model: "GPT-6.2 Astra (Max)" },
+            model: { release: { shortName: "GPT-6.2 Astra" }, effort: { slug: "max" } },
+            indexScore: 0.535,
+            mean: { agentWallTimeSec: 1507, costUsd: 5.12 },
+            evals: [
+              { datasetIndexName: "frontiercode-v2.0", mean: { reward: 0.417 } },
+              { datasetIndexName: "swe-atlas-qna", mean: { reward: 0.551 } },
+              { datasetIndexName: "terminal-bench-v4", mean: { reward: 0.637 } }
+            ]
+          }
+        ]
+      }),
+      "utf8"
+    );
+    await catalog.syncBenchmarks({ filePath: aaFile });
+
+    // 1. Pareto & diminishing-ROI effort pruning + manual override
+    const fableCap = catalog.resolveModel("claude-fable-5.2");
+    expect(fableCap.effortScores?.high?.costUsd).toBe(7.51);
+    expect(fableCap.effortScores?.max?.costUsd).toBe(44.22);
+
+    const fableEfforts = evaluateModelEfforts({
+      rawSlug: "claude-fable-5.2",
+      supportedEfforts: ["minimal", "low", "medium", "high", "max"],
+      defaultEffort: "high",
+      capability: fableCap,
+      pruneInferiorEfforts: true,
+      strategy: "balanced"
+    });
+    expect(fableEfforts.find((e) => e.effort === "minimal")?.pruneReason).toBe("extreme_minimal");
+    expect(fableEfforts.find((e) => e.effort === "max")?.enabled).toBe(false);
+    expect(fableEfforts.find((e) => e.effort === "max")?.pruneReason).toBe("pareto_dominated");
+    expect(fableEfforts.find((e) => e.effort === "high")?.enabled).toBe(true);
+
+    const astraCap = catalog.resolveModel("gpt-6.2-astra");
+    const astraBalancedEfforts = evaluateModelEfforts({
+      rawSlug: "gpt-6.2-astra",
+      supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+      defaultEffort: "high",
+      capability: astraCap,
+      pruneInferiorEfforts: true,
+      strategy: "balanced"
+    });
+    expect(astraBalancedEfforts.find((e) => e.effort === "max")?.enabled).toBe(false);
+    expect(astraBalancedEfforts.find((e) => e.effort === "max")?.pruneReason).toBe(
+      "diminishing_roi"
+    );
+
+    // Flagship tier unlocks diminishing-ROI top effort (while still keeping manual override precedence)
+    const astraFlagshipEfforts = evaluateModelEfforts({
+      rawSlug: "gpt-6.2-astra",
+      supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+      defaultEffort: "high",
+      capability: astraCap,
+      pruneInferiorEfforts: true,
+      strategy: "flagship"
+    });
+    expect(astraFlagshipEfforts.find((e) => e.effort === "max")?.enabled).toBe(true);
+
+    const manualFableEfforts = evaluateModelEfforts({
+      rawSlug: "claude-fable-5.2",
+      supportedEfforts: ["low", "medium", "high", "max"],
+      defaultEffort: "high",
+      capability: fableCap,
+      override: { enabledEfforts: ["high", "max"] },
+      pruneInferiorEfforts: true,
+      strategy: "balanced"
+    });
+    expect(manualFableEfforts.filter((e) => e.enabled).map((e) => e.effort)).toEqual([
+      "high",
+      "max"
+    ]);
+
+    // 2. Multi-backend 3-layer Candidate Pool (Top-2 per vendor, older-gen filtering, Agent switch)
+    const now = new Date().toISOString();
+    const multiBackends: Record<string, BackendProbeResult> = {
+      codex: {
+        backend: "codex",
+        available: true,
+        status: "ready",
+        supportedPermissions: ["read-only", "workspace-write", "workspace-exec"],
+        models: [
+          { slug: "gpt-6.2-astra", supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
+          { slug: "gpt-6.2-sol", supportedReasoningEfforts: ["minimal", "low", "medium", "high", "xhigh"] },
+          { slug: "gpt-6.1-terra", supportedReasoningEfforts: ["low", "medium", "high"] },
+          { slug: "gpt-5.6-sol", supportedReasoningEfforts: ["low", "medium", "high"] }
+        ],
+        probedAt: now
+      },
+      omp: {
+        backend: "omp",
+        available: true,
+        status: "ready",
+        supportedPermissions: ["read-only", "workspace-write", "workspace-exec"],
+        models: [
+          { slug: "openai/gpt-6.2-astra", supportedReasoningEfforts: ["low", "medium", "high", "xhigh"] },
+          { slug: "google/gemini-3.5-flash-lite", supportedReasoningEfforts: ["low", "medium", "high", "xhigh"] },
+          { slug: "anthropic/claude-fable-5.2", supportedReasoningEfforts: ["low", "medium", "high", "max"] }
+        ],
+        probedAt: now
+      },
+      opencode: {
+        backend: "opencode",
+        available: true,
+        status: "ready",
+        supportedPermissions: ["workspace-write", "workspace-exec"],
+        models: [
+          { slug: "opencode/mystery-alpha-free", supportedReasoningEfforts: ["medium", "high"] }
+        ],
+        probedAt: now
+      }
+    };
+
+    const cfg = createDefaultConfig();
+    cfg.triggerMode = "auto";
+    cfg.routing.mode = "smart";
+    cfg.routing.topModelsPerProvider = 2;
+    cfg.routing.pruneInferiorEfforts = true;
+
+    const pool = buildSmartCandidatePool({
+      backends: multiBackends,
+      routing: cfg.routing,
+      defaultEffort: "high",
+      resolveCapability: (s) => catalog.resolveModel(s, cfg.routing.modelOverrides),
+      lookupOverride: (s) => cfg.routing.modelOverrides[s]
+    });
+
+    expect(
+      pool.candidates.find((c) => c.slug === "gpt-5.6-sol")?.status
+    ).toBe("excluded_superseded_gen");
+    expect(
+      pool.candidates.find((c) => c.slug === "gpt-6.1-terra")?.status
+    ).toBe("excluded_not_top_n");
+    expect(
+      pool.candidates.find((c) => c.slug === "opencode/mystery-alpha-free")?.status
+    ).toBe("excluded_unverified");
+
+    // Pinning gpt-6.1-terra manually overrides Top-N exclusion
+    const pinnedCfg = structuredClone(cfg);
+    pinnedCfg.routing.modelOverrides["gpt-6.1-terra"] = { enabledForAuto: true };
+    const pinnedPool = buildSmartCandidatePool({
+      backends: multiBackends,
+      routing: pinnedCfg.routing,
+      defaultEffort: "high",
+      resolveCapability: (s) => catalog.resolveModel(s, pinnedCfg.routing.modelOverrides),
+      lookupOverride: (s) => pinnedCfg.routing.modelOverrides[s]
+    });
+    expect(pinnedPool.candidates.find((c) => c.slug === "gpt-6.1-terra")?.eligible).toBe(true);
+    expect(pinnedPool.candidates.find((c) => c.slug === "gpt-6.1-terra")?.status).toBe("pinned_on");
+
+    // OpenCode-only fallback never leaves 0 eligible models
+    const onlyUnverifiedPool = buildSmartCandidatePool({
+      backends: { opencode: multiBackends.opencode! },
+      routing: cfg.routing,
+      defaultEffort: "medium",
+      resolveCapability: (s) => catalog.resolveModel(s)
+    });
+    expect(onlyUnverifiedPool.eligibleCandidates).toHaveLength(1);
+    expect(["selected_top_n", "fallback_only_available"]).toContain(
+      onlyUnverifiedPool.eligibleCandidates[0]?.status
+    );
+
+    // First-party CLI affinity: codex/gpt-6.2-astra beats omp/openai/gpt-6.2-astra under quality tier
+    const codexOnlyOrFirstParty = await routeAutoTask({
+      config: {
+        ...cfg,
+        routing: {
+          ...cfg.routing,
+          strategy: "quality",
+          modelOverrides: {
+            "anthropic/claude-fable-5.2": { disabledForAuto: true }
+          }
+        }
+      },
+      request: {
+        prompt: "Perform a deep cross-file code review and security audit of scheduler.ts and server.ts",
+        cwd: dir
+      },
+      catalog,
+      getAllBackendProbes: () => multiBackends
+    });
+    expect(codexOnlyOrFirstParty.backend).toBe("codex");
+    expect(codexOnlyOrFirstParty.model).toBe("gpt-6.2-astra");
+
+    // Complexity capability floor blocks lightweight flash-lite on high-complexity research
+    const highResearch = await routeAutoTask({
+      config: cfg,
+      request: {
+        prompt: "跨模块深度调研认证链路、并发写锁和守护进程恢复的架构设计与边界约束",
+        cwd: dir,
+        taskScenario: "research",
+        taskComplexity: "high"
+      },
+      catalog,
+      getAllBackendProbes: () => multiBackends
+    });
+    expect(highResearch.model).not.toContain("flash-lite");
+
+    // 3. Codex-only Agent isolation + 5-tier monotonic cost/effort progression
+    const codexOnlyCfg = structuredClone(cfg);
+    codexOnlyCfg.routing.disabledBackends = ["omp", "opencode"];
+    codexOnlyCfg.routing.hostRole = "sub-full";
+
+    const tierPrompt = "跨文件实现候选池过滤、量化档位评分并补充异常处理";
+    const economyRoute = await routeAutoTask({
+      config: { ...codexOnlyCfg, routing: { ...codexOnlyCfg.routing, strategy: "economy" } },
+      request: { prompt: tierPrompt, cwd: dir },
+      catalog,
+      getAllBackendProbes: () => multiBackends
+    });
+    const balancedRoute = await routeAutoTask({
+      config: { ...codexOnlyCfg, routing: { ...codexOnlyCfg.routing, strategy: "balanced" } },
+      request: { prompt: tierPrompt, cwd: dir },
+      catalog,
+      getAllBackendProbes: () => multiBackends
+    });
+    const flagshipRoute = await routeAutoTask({
+      config: { ...codexOnlyCfg, routing: { ...codexOnlyCfg.routing, strategy: "flagship" } },
+      request: { prompt: tierPrompt, cwd: dir },
+      catalog,
+      getAllBackendProbes: () => multiBackends
+    });
+
+    expect(economyRoute.backend).toBe("codex");
+    expect(balancedRoute.backend).toBe("codex");
+    expect(flagshipRoute.backend).toBe("codex");
+
+    const econCost = estimateBenchmarkCostUsd(
+      catalog.resolveModel(economyRoute.model),
+      economyRoute.reasoningEffort
+    );
+    const flagCost = estimateBenchmarkCostUsd(
+      catalog.resolveModel(flagshipRoute.model),
+      flagshipRoute.reasoningEffort
+    );
+    expect(flagCost).toBeGreaterThanOrEqual(econCost);
+    expect(getReasoningEffortRank(flagshipRoute.reasoningEffort)).toBeGreaterThanOrEqual(
+      getReasoningEffortRank(economyRoute.reasoningEffort)
+    );
+
+    // 4. Replay report includes estimatedRelativeCost
+    const replay = await runRoutingReplay({
+      config: codexOnlyCfg,
+      catalog,
+      allProbes: multiBackends,
+      strategy: "economy"
+    });
+    expect(replay.golden.before.estimatedRelativeCost).toBe(1);
+    expect(replay.golden.after.estimatedRelativeCost).toBeDefined();
+    expect(replay.golden.after.estimatedRelativeCost!).toBeLessThanOrEqual(1);
   });
 });

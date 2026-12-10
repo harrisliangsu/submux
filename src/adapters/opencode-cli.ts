@@ -390,7 +390,7 @@ export class OpenCodeCliAdapter implements BackendAdapter {
         500
       );
     }
-    if (streamError && chunks.length === 0) {
+    if (streamError) {
       throw new SubmuxError("INTERNAL_ERROR", streamError, 500);
     }
 

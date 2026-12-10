@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.5.0";
+export const SUBMUX_VERSION = "0.6.0";
 
 export const BACKEND_STATUSES = [
   "ready",
@@ -45,7 +45,13 @@ export const TaskScenarioSchema = z.enum(TASK_SCENARIOS);
 export const TASK_COMPLEXITIES = ["low", "medium", "high", "extreme"] as const;
 export const TaskComplexitySchema = z.enum(TASK_COMPLEXITIES);
 
-export const AUTO_ROUTING_STRATEGIES = ["balanced", "quality", "fast"] as const;
+export const AUTO_ROUTING_STRATEGIES = [
+  "economy",
+  "fast",
+  "balanced",
+  "quality",
+  "flagship"
+] as const;
 export const AutoRoutingStrategySchema = z.enum(AUTO_ROUTING_STRATEGIES);
 
 export const HOST_ROLES = ["host-plan-sub-exec", "sub-full", "collaborative"] as const;
@@ -261,7 +267,9 @@ export const ModelCapabilityOverrideSchema = z.strictObject({
   speed: Score0To100Schema.optional(),
   costEfficiency: Score0To100Schema.optional(),
   recommendedScenarios: z.array(TaskScenarioSchema).max(4).optional(),
+  enabledForAuto: z.boolean().optional(),
   disabledForAuto: z.boolean().optional(),
+  enabledEfforts: z.array(NonEmptyTrimmedString.max(32)).max(12).optional(),
   note: z.string().trim().max(160).optional()
 });
 
@@ -308,6 +316,9 @@ export const RoutingConfigSchema = z.strictObject({
   unmatchedPolicy: UnmatchedPolicySchema.default("smart"),
   strategy: AutoRoutingStrategySchema.default("balanced"),
   hostRole: HostRoleSchema.default("sub-full"),
+  topModelsPerProvider: z.number().int().min(0).max(20).default(2),
+  pruneInferiorEfforts: z.boolean().default(true),
+  disabledBackends: z.array(NonEmptyTrimmedString.max(64)).max(32).default([]),
   enableEmpiricalCalibration: z.boolean().default(true),
   empiricalMinSamples: z.number().int().min(1).max(50).default(2),
   benchmarkPreset: BenchmarkPresetSchema.default("artificial-analysis"),
@@ -340,7 +351,9 @@ export const EffortCapabilityScoresSchema = z.object({
   research: Score0To100Schema.optional(),
   testing: Score0To100Schema.optional(),
   speed: Score0To100Schema.optional(),
-  costEfficiency: Score0To100Schema.optional()
+  costEfficiency: Score0To100Schema.optional(),
+  wallTimeSec: z.number().nonnegative().optional(),
+  costUsd: z.number().nonnegative().optional()
 });
 
 export const BenchmarkLeaderboardRowSchema = z.object({
@@ -360,9 +373,12 @@ export const BenchmarkLeaderboardRowSchema = z.object({
 export const ModelCapabilityEntrySchema = z.object({
   model: NonEmptyTrimmedString,
   family: NonEmptyTrimmedString,
+  vendor: z.string().optional(),
   source: CapabilitySourceSchema,
   sourceLabel: z.string(),
   scores: ModelCapabilityScoresSchema,
+  wallTimeSec: z.number().nonnegative().optional(),
+  costUsd: z.number().nonnegative().optional(),
   effortScores: z.record(NonEmptyTrimmedString, EffortCapabilityScoresSchema).optional(),
   recommendedScenarios: z.array(TaskScenarioSchema).default([]),
   recommendedEfforts: z

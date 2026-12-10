@@ -307,7 +307,7 @@ async function executeClaudeStyleRun(params: {
       500
     );
   }
-  if (streamError && finalResultText === undefined && deltaParts.length === 0) {
+  if (streamError) {
     throw new SubmuxError("INTERNAL_ERROR", streamError, 500);
   }
 
@@ -411,22 +411,30 @@ export class ClaudeCliAdapter implements BackendAdapter {
       env: this.env
     });
     const authText = `${authRun.stdout}\n${authRun.stderr}`.trim();
+    let explicitLoggedOut = false;
     if (authRun.code === 0 && authText) {
       try {
         const parsed = JSON.parse(authText) as { loggedIn?: boolean; authMethod?: string };
         if (parsed.loggedIn === true) {
           providers.add(parsed.authMethod || "anthropic");
+        } else if (parsed.loggedIn === false) {
+          explicitLoggedOut = true;
         }
       } catch {
-        if (!/(not\s+logged\s+in|loggedIn.*false|unauthenticated)/i.test(authText)) {
+        if (/(not\s+logged\s+in|loggedIn.*false|unauthenticated)/i.test(authText)) {
+          explicitLoggedOut = true;
+        } else {
           providers.add("anthropic");
         }
       }
     }
 
     const claudeDir = path.join(this.homeDir, ".claude");
-    if (providers.size === 0 && hasNonEmptyFile(path.join(claudeDir, ".credentials.json"))) {
-      providers.add("anthropic");
+    if (!explicitLoggedOut && providers.size === 0) {
+      const credsObj = readJsonFileSafe(path.join(claudeDir, ".credentials.json"));
+      if (credsObj && Object.keys(credsObj).length > 0) {
+        providers.add("anthropic");
+      }
     }
 
     if (providers.size === 0) {

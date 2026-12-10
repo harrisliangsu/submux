@@ -331,9 +331,8 @@ export class DaemonServer {
 
   private async ensureAllBackendsProbed(): Promise<Record<string, BackendProbeResult>> {
     if (!this.adapters) return {};
-    if (this.adapters.hasCachedAll()) {
-      return this.adapters.getAllCachedProbes();
-    }
+    // Always delegate to probeAll({ force: false }) so each adapter's in-memory TTL cache
+    // (60s default) serves instant hits while properly expiring stale auth/model states.
     return this.adapters.probeAll({ force: false });
   }
 

@@ -1,10 +1,14 @@
-import type { CapabilityCatalog } from "./capability-catalog.js";
+import {
+  buildModelLookupCandidates,
+  type CapabilityCatalog
+} from "./capability-catalog.js";
 import {
   classifyPromptByRules,
   classifyTask,
   type TaskClassificationResult
 } from "./decision-engine.js";
 import { clampPermission, resolveRunPolicy, type ResolvedRunPolicy } from "./policy.js";
+import { buildSmartCandidatePool } from "../shared/candidate-pool.js";
 import {
   buildEmpiricalIndex,
   getReasoningEffortRank,
@@ -208,8 +212,16 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
     PERMISSION_RANK[config.defaults.permissionCeiling]
   );
 
-  // Collect eligible backends: when multi-backend probes are provided, consider ALL ready backends
-  // whose supportedPermissions can satisfy the task's permission ceiling (e.g. read-only isolation).
+  const lookupOverride = (slug: string) => {
+    if (routingCfg.modelOverrides[slug]) return routingCfg.modelOverrides[slug];
+    const keys = buildModelLookupCandidates(slug);
+    return Object.entries(routingCfg.modelOverrides).find(([k]) =>
+      keys.includes(k.toLowerCase())
+    )?.[1];
+  };
+
+  // Collect eligible backends & candidates through the 3-layer Candidate Pool Governance engine
+  // (Agent switch × Provider Top-N × Effort Pareto Pruning).
   const allProbesRecord = input.getAllBackendProbes?.();
   const candidateModelSpecs: Array<{
     backend: string;
@@ -234,27 +246,46 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       );
     }
 
-    const permissionEligible = readyProbes.filter((p) =>
+    const disabledSet = new Set(routingCfg.disabledBackends.map((b) => b.toLowerCase()));
+    const enabledReadyProbes = readyProbes.filter(
+      (p) => !disabledSet.has(p.backend.toLowerCase())
+    );
+    if (enabledReadyProbes.length === 0) {
+      throw new SubmuxError(
+        "BACKEND_UNAVAILABLE",
+        "All ready Agent CLI backends are currently disabled for Smart Routing. Enable at least one Agent in the Agents tab.",
+        503
+      );
+    }
+
+    const permissionEligible = enabledReadyProbes.filter((p) =>
       p.supportedPermissions.some((perm) => PERMISSION_RANK[perm] <= maxAllowedPermRank)
     );
     if (permissionEligible.length === 0) {
       throw new SubmuxError(
         "PERMISSION_DENIED",
-        `No ready Agent CLI backend supports permission at or below '${PERMISSION_LEVELS[maxAllowedPermRank] ?? "read-only"}'.`,
+        `No enabled Agent CLI backend supports permission at or below '${PERMISSION_LEVELS[maxAllowedPermRank] ?? "read-only"}'.`,
         403
       );
     }
 
-    for (const p of permissionEligible) {
-      for (const m of p.models) {
-        const cap = catalog.resolveModel(m.slug, routingCfg.modelOverrides);
-        if (cap.disabledForAuto) continue;
-        const efforts =
-          m.supportedReasoningEfforts.length > 0
-            ? m.supportedReasoningEfforts
-            : [config.defaults.reasoningEffort];
-        candidateModelSpecs.push({ backend: p.backend, slug: m.slug, efforts, probe: p });
-      }
+    const pool = buildSmartCandidatePool({
+      backends: allProbesRecord,
+      routing: routingCfg,
+      defaultEffort: config.defaults.reasoningEffort,
+      resolveCapability: (slug) => catalog.resolveModel(slug, routingCfg.modelOverrides),
+      lookupOverride,
+      maxAllowedPermRank
+    });
+
+    for (const cand of pool.eligibleCandidates) {
+      const probe = allProbesRecord[cand.backend];
+      candidateModelSpecs.push({
+        backend: cand.backend,
+        slug: cand.slug,
+        efforts: cand.activeEfforts,
+        ...(probe ? { probe } : {})
+      });
     }
   } else if (getBackendProbe) {
     const defaultBackend = config.defaults.backend;
@@ -277,14 +308,24 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
         { backend: defaultBackend }
       );
     }
-    for (const m of probe.models) {
-      const cap = catalog.resolveModel(m.slug, routingCfg.modelOverrides);
-      if (cap.disabledForAuto) continue;
-      const efforts =
-        m.supportedReasoningEfforts.length > 0
-          ? m.supportedReasoningEfforts
-          : [config.defaults.reasoningEffort];
-      candidateModelSpecs.push({ backend: defaultBackend, slug: m.slug, efforts, probe });
+    const singleBackendRecord: Record<string, BackendProbeResult> = {
+      [defaultBackend]: { ...probe, backend: defaultBackend }
+    };
+    const pool = buildSmartCandidatePool({
+      backends: singleBackendRecord,
+      routing: { ...routingCfg, disabledBackends: [] },
+      defaultEffort: config.defaults.reasoningEffort,
+      resolveCapability: (slug) => catalog.resolveModel(slug, routingCfg.modelOverrides),
+      lookupOverride,
+      maxAllowedPermRank
+    });
+    for (const cand of pool.eligibleCandidates) {
+      candidateModelSpecs.push({
+        backend: defaultBackend,
+        slug: cand.slug,
+        efforts: cand.activeEfforts,
+        probe
+      });
     }
   } else {
     // Fallback strictly when unit tests omit both getAllBackendProbes and getBackendProbe.

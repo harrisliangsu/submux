@@ -2,6 +2,7 @@ import { routeAutoTask } from "./auto-router.js";
 import { getReasoningEffortRank, type CapabilityCatalog } from "./capability-catalog.js";
 import { classifyPromptByRules } from "./decision-engine.js";
 import { clampPermission } from "./policy.js";
+import { estimateBenchmarkCostUsd } from "../shared/routing-score.js";
 import { PERMISSION_LEVELS } from "../shared/schema.js";
 import type {
   AutoRoutingStrategy,
@@ -275,6 +276,8 @@ export async function runRoutingReplay(
 
   const beforeLatencies: number[] = [];
   const afterLatencies: number[] = [];
+  const beforeCosts: number[] = [];
+  const afterCosts: number[] = [];
   let beforeMatched = 0;
   let afterMatched = 0;
   let beforeOverthink = 0;
@@ -308,6 +311,12 @@ export async function runRoutingReplay(
       evalConfig.routing.modelOverrides
     );
     beforeLatencies.push(baseLat);
+    beforeCosts.push(
+      estimateBenchmarkCostUsd(
+        input.catalog.resolveModel(baseModel, evalConfig.routing.modelOverrides),
+        baseEffort
+      )
+    );
 
     // After: Smart auto router
     const routed = await routeAutoTask({
@@ -332,6 +341,12 @@ export async function runRoutingReplay(
       evalConfig.routing.modelOverrides
     );
     afterLatencies.push(afterLat);
+    afterCosts.push(
+      estimateBenchmarkCostUsd(
+        input.catalog.resolveModel(routed.model, evalConfig.routing.modelOverrides),
+        routed.reasoningEffort
+      )
+    );
 
     if (c.expectedComplexity === "low") {
       lowCount++;
@@ -371,12 +386,17 @@ export async function runRoutingReplay(
     beforeLatencies.reduce((a, b) => a + b, 0) / Math.max(1, beforeLatencies.length);
   const meanAfterLat =
     afterLatencies.reduce((a, b) => a + b, 0) / Math.max(1, afterLatencies.length);
+  const meanBeforeCost =
+    beforeCosts.reduce((a, b) => a + b, 0) / Math.max(1, beforeCosts.length);
+  const meanAfterCost =
+    afterCosts.reduce((a, b) => a + b, 0) / Math.max(1, afterCosts.length);
 
   const beforeMetrics: ReplayMetricBucket = {
     scenarioMatchRate: Number((beforeMatched / total).toFixed(4)),
     overthinkingWasteRate: lowCount > 0 ? Number((beforeOverthink / lowCount).toFixed(4)) : 0,
     underProvisionRate: highExtCount > 0 ? Number((beforeUnder / highExtCount).toFixed(4)) : 0,
     estimatedRelativeLatency: 1,
+    estimatedRelativeCost: 1,
     invalidModelRate: Number((beforeInvalid / total).toFixed(4))
   };
 
@@ -386,6 +406,8 @@ export async function runRoutingReplay(
     underProvisionRate: highExtCount > 0 ? Number((afterUnder / highExtCount).toFixed(4)) : 0,
     estimatedRelativeLatency:
       meanBeforeLat > 0 ? Number((meanAfterLat / meanBeforeLat).toFixed(4)) : 1,
+    estimatedRelativeCost:
+      meanBeforeCost > 0 ? Number((meanAfterCost / meanBeforeCost).toFixed(4)) : 1,
     invalidModelRate: Number((afterInvalid / total).toFixed(4))
   };
 
