@@ -1,4 +1,8 @@
 import type {
+  CandidateEligibilityStatus,
+  EffortPruneReason
+} from "../../src/shared/candidate-pool.js";
+import type {
   AutoRoutingStrategy,
   CapabilitySource,
   DecisionHttpFormat,
@@ -203,6 +207,20 @@ export interface UiMessages {
     autoTitle: string;
     autoStrategyLabel: string;
     autoStrategies: Record<AutoRoutingStrategy, { label: string; title: string }>;
+    tierQuantWeights: (capPct: number, fitPct: number, spdPct: number, costPct: number) => string;
+    tierQuantBudget: (budgetUsd?: number) => string;
+    tierQuantFloor: (floors: { low: number; medium: number; high: number; extreme: number }) => string;
+    poolTitle: string;
+    poolTopNOptions: Array<{ value: number; label: string }>;
+    poolPruneEffortsLabel: string;
+    poolPruneEffortsTitle: string;
+    poolSummaryBadge: (
+      activeAgents: number,
+      totalAgents: number,
+      activeModels: number,
+      activeCombos: number,
+      totalCombos: number
+    ) => string;
     autoHostRoleLabel: string;
     autoHostRoles: Record<HostRole, { label: string; desc: string }>;
     autoEmpiricalTitle: string;
@@ -253,6 +271,8 @@ export interface UiMessages {
     rankingCustomUrlPlaceholder: string;
     rankingScopeInstalled: (count: number) => string;
     rankingScopeFull: (count: number) => string;
+    rankingPoolFilterOnly: (count: number) => string;
+    rankingPoolFilterAll: (count: number) => string;
     rankingAllAgentsOption: string;
     rankingSortOverall: string;
     rankingSyncedChip: (source: string, count: number, dateStr: string) => string;
@@ -286,6 +306,7 @@ export interface UiMessages {
     replayOverthinkRate: (beforePct: number, afterPct: number) => string;
     replayUnderProvisionRate: (beforePct: number, afterPct: number) => string;
     replayRelLatency: (beforeX: string, afterX: string) => string;
+    replayRelCost: (beforeX: string, afterX: string) => string;
     replayInvalidRate: (pct: number) => string;
     replayHistorical: (negRerouted: number, negTotal: number, posKept: number, posTotal: number) => string;
   };
@@ -311,6 +332,14 @@ export interface UiMessages {
     capabilitySources: Record<CapabilitySource, string>;
     scenarioLabels: Record<TaskScenario, string>;
     scoreShort: { coding: string; review: string; research: string; testing: string; speed: string };
+    agentAutoToggleLabel: string;
+    agentAutoToggleTitle: string;
+    agentPoolCountBadge: (active: number, total: number) => string;
+    agentAutoOffBadge: string;
+    modelAutoSwitchTitle: (agentEnabled: boolean, modelEnabled: boolean) => string;
+    modelPoolStatuses: Record<CandidateEligibilityStatus, string>;
+    effortPruneReasons: Record<EffortPruneReason, string>;
+    effortToggleHint: (enabled: boolean, reasonLabel?: string) => string;
     autoExcludedBadge: string;
     tuneButton: string;
     tuneModalTitle: (model: string) => string;
@@ -597,12 +626,47 @@ const ZH_CN: UiMessages = {
     cancel: "取消",
     saveProfile: "保存规则",
     autoTitle: "智能路由",
-    autoStrategyLabel: "路由偏好",
+    autoStrategyLabel: "性价比档位",
     autoStrategies: {
-      balanced: { label: "均衡", title: "能力 46% · 深度契合 28% · 速度 18% · 成本 8%" },
-      quality: { label: "质量优先", title: "能力 62% · 深度契合 26% · 速度 8% · 成本 4%" },
-      fast: { label: "速度优先", title: "能力 28% · 深度契合 22% · 速度 36% · 成本 14%" }
+      economy: {
+        label: "省钱优先",
+        title: "能力 28% · 深度契合 20% · 速度 18% · 成本 34% · 参考预算 ≤ $2"
+      },
+      fast: {
+        label: "速度优先",
+        title: "能力 30% · 深度契合 20% · 速度 36% · 成本 14% · 参考预算 ≤ $5"
+      },
+      balanced: {
+        label: "均衡性价比",
+        title: "能力 44% · 深度契合 24% · 速度 16% · 成本 16% · 参考预算 ≤ $8"
+      },
+      quality: {
+        label: "效果优先",
+        title: "能力 58% · 深度契合 24% · 速度 10% · 成本 8% · 参考预算 ≤ $16"
+      },
+      flagship: {
+        label: "旗舰拉满",
+        title: "能力 72% · 深度契合 22% · 速度 4% · 成本 2% · 预算不限"
+      }
     },
+    tierQuantWeights: (capPct, fitPct, spdPct, costPct) =>
+      `权重：能力 ${capPct}% · 深度 ${fitPct}% · 速度 ${spdPct}% · 成本 ${costPct}%`,
+    tierQuantBudget: (budgetUsd) =>
+      budgetUsd !== undefined ? `基准参考预算 ≤ $${budgetUsd}` : "基准参考预算：不限",
+    tierQuantFloor: (f) =>
+      `复杂度门槛：低 ${f.low} / 中 ${f.medium} / 高 ${f.high} / 极高 ${f.extreme}`,
+    poolTitle: "候选池精选",
+    poolTopNOptions: [
+      { value: 1, label: "同供应商 Top 1" },
+      { value: 2, label: "同供应商 Top 2（推荐）" },
+      { value: 3, label: "同供应商 Top 3" },
+      { value: 5, label: "同供应商 Top 5" },
+      { value: 0, label: "全部模型（不限）" }
+    ],
+    poolPruneEffortsLabel: "Pareto 深度裁剪",
+    poolPruneEffortsTitle: "依据评测耗时、花费与得分，自动剔除高成本低收益或被支配的思考深度",
+    poolSummaryBadge: (activeAgents, totalAgents, activeModels, activeCombos, totalCombos) =>
+      `${activeAgents}/${totalAgents} Agent · ${activeModels} 模型 · ${activeCombos}/${totalCombos} 组合`,
     autoHostRoleLabel: "主 / 子协作分工",
     autoHostRoles: {
       "host-plan-sub-exec": {
@@ -674,6 +738,8 @@ const ZH_CN: UiMessages = {
     rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
     rankingScopeInstalled: (count) => `仅已接入 (${count})`,
     rankingScopeFull: (count) => `完整榜单 (${count})`,
+    rankingPoolFilterOnly: (count) => `候选池 (${count})`,
+    rankingPoolFilterAll: (count) => `全部探测 (${count})`,
     rankingAllAgentsOption: "全部已接入 Agent",
     rankingSortOverall: "综合",
     rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} 条 · ${dateStr}`,
@@ -717,6 +783,7 @@ const ZH_CN: UiMessages = {
     replayOverthinkRate: (b, a) => `过度思考 ${b}% → ${a}%`,
     replayUnderProvisionRate: (b, a) => `欠配 ${b}% → ${a}%`,
     replayRelLatency: (b, a) => `耗时 ${b}x → ${a}x`,
+    replayRelCost: (b, a) => `成本 ${b}x → ${a}x`,
     replayInvalidRate: (p) => `无效模型 ${p}%`,
     replayHistorical: (nr, nt, pk, pt) =>
       `历史反馈：负反馈重路由 ${nr}/${nt} · 正反馈保持 ${pk}/${pt}`
@@ -753,6 +820,40 @@ const ZH_CN: UiMessages = {
       testing: "测试"
     },
     scoreShort: { coding: "编", review: "审", research: "研", testing: "测", speed: "速" },
+    agentAutoToggleLabel: "智能路由",
+    agentAutoToggleTitle: "开启或关闭该 Agent 参与智能路由候选池",
+    agentPoolCountBadge: (active, total) => `候选 ${active}/${total}`,
+    agentAutoOffBadge: "智能路由已关",
+    modelAutoSwitchTitle: (agentEnabled, modelEnabled) =>
+      !agentEnabled
+        ? "请先开启所属 Agent 的智能路由开关"
+        : modelEnabled
+          ? "点击从智能路由候选池中移除该模型"
+          : "点击强制将该模型加入智能路由候选池",
+    modelPoolStatuses: {
+      selected_top_n: "Top-N 入选",
+      pinned_on: "手动开启",
+      fallback_only_available: "兜底入选",
+      excluded_agent_off: "Agent 已关",
+      excluded_permission: "权限受限",
+      excluded_manual_off: "手动关闭",
+      excluded_unverified: "未上榜过滤",
+      excluded_superseded_gen: "旧代已过滤",
+      excluded_not_top_n: "非 Top-N"
+    },
+    effortPruneReasons: {
+      manual_disabled: "手动关闭",
+      extreme_minimal: "极浅思考易丢工具调用",
+      extreme_ultra: "超高耗时边际收益低",
+      lightweight_cap: "轻量模型限制高深度空转",
+      non_deep_max: "常规模型裁剪无评测支撑的 max",
+      pareto_dominated: "评测 Pareto 劣势（更贵更慢但分更低）",
+      diminishing_roi: "评测边际性价比过低（花费/耗时跃升 ≥1.55x 但提分 <0.85）"
+    },
+    effortToggleHint: (enabled, reasonLabel) =>
+      enabled
+        ? "当前参与智能路由（点击可关闭该思考深度）"
+        : `已裁剪${reasonLabel ? `：${reasonLabel}` : ""}（点击可手动启用）`,
     autoExcludedBadge: "禁用智能路由",
     tuneButton: "自定义评分",
     tuneModalTitle: (model) => `自定义评分：${model}`,
@@ -1086,12 +1187,48 @@ const EN: UiMessages = {
     cancel: "Cancel",
     saveProfile: "Save Rule",
     autoTitle: "Smart Routing",
-    autoStrategyLabel: "Preference",
+    autoStrategyLabel: "Cost-Performance Tier",
     autoStrategies: {
-      balanced: { label: "Balanced", title: "Capability 46% · Effort Fit 28% · Speed 18% · Cost 8%" },
-      quality: { label: "Quality First", title: "Capability 62% · Effort Fit 26% · Speed 8% · Cost 4%" },
-      fast: { label: "Speed First", title: "Capability 28% · Effort Fit 22% · Speed 36% · Cost 14%" }
+      economy: {
+        label: "Cost Saver",
+        title: "Cap 28% · Fit 20% · Speed 18% · Cost 34% · Ref Budget ≤ $2"
+      },
+      fast: {
+        label: "Fast",
+        title: "Cap 30% · Fit 20% · Speed 36% · Cost 14% · Ref Budget ≤ $5"
+      },
+      balanced: {
+        label: "Balanced",
+        title: "Cap 44% · Fit 24% · Speed 16% · Cost 16% · Ref Budget ≤ $8"
+      },
+      quality: {
+        label: "Quality",
+        title: "Cap 58% · Fit 24% · Speed 10% · Cost 8% · Ref Budget ≤ $16"
+      },
+      flagship: {
+        label: "Flagship",
+        title: "Cap 72% · Fit 22% · Speed 4% · Cost 2% · No Budget Cap"
+      }
     },
+    tierQuantWeights: (capPct, fitPct, spdPct, costPct) =>
+      `Weights: Cap ${capPct}% · Fit ${fitPct}% · Speed ${spdPct}% · Cost ${costPct}%`,
+    tierQuantBudget: (budgetUsd) =>
+      budgetUsd !== undefined ? `Ref Budget ≤ $${budgetUsd}` : "Ref Budget: Unlimited",
+    tierQuantFloor: (f) =>
+      `Min Floor: Low ${f.low} / Med ${f.medium} / High ${f.high} / Max ${f.extreme}`,
+    poolTitle: "Candidate Pool",
+    poolTopNOptions: [
+      { value: 1, label: "Top 1 / Provider" },
+      { value: 2, label: "Top 2 / Provider (Default)" },
+      { value: 3, label: "Top 3 / Provider" },
+      { value: 5, label: "Top 5 / Provider" },
+      { value: 0, label: "All Models (No Limit)" }
+    ],
+    poolPruneEffortsLabel: "Pareto Effort Pruning",
+    poolPruneEffortsTitle:
+      "Automatically prune Pareto-dominated or diminishing-ROI reasoning efforts based on benchmark data",
+    poolSummaryBadge: (activeAgents, totalAgents, activeModels, activeCombos, totalCombos) =>
+      `${activeAgents}/${totalAgents} Agents · ${activeModels} Models · ${activeCombos}/${totalCombos} Combos`,
     autoHostRoleLabel: "Host / Subagent Role",
     autoHostRoles: {
       "host-plan-sub-exec": {
@@ -1163,6 +1300,8 @@ const EN: UiMessages = {
     rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
     rankingScopeInstalled: (count) => `Installed (${count})`,
     rankingScopeFull: (count) => `Full Board (${count})`,
+    rankingPoolFilterOnly: (count) => `Active Pool (${count})`,
+    rankingPoolFilterAll: (count) => `All Probed (${count})`,
     rankingAllAgentsOption: "All Ready Agents",
     rankingSortOverall: "Overall",
     rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} · ${dateStr}`,
@@ -1206,6 +1345,7 @@ const EN: UiMessages = {
     replayOverthinkRate: (b, a) => `Overthink ${b}% → ${a}%`,
     replayUnderProvisionRate: (b, a) => `Under ${b}% → ${a}%`,
     replayRelLatency: (b, a) => `Latency ${b}x → ${a}x`,
+    replayRelCost: (b, a) => `Cost ${b}x → ${a}x`,
     replayInvalidRate: (p) => `Invalid ${p}%`,
     replayHistorical: (nr, nt, pk, pt) =>
       `Feedback: negative rerouted ${nr}/${nt} · positive kept ${pk}/${pt}`
@@ -1242,6 +1382,40 @@ const EN: UiMessages = {
       testing: "Testing"
     },
     scoreShort: { coding: "Code", review: "Rev", research: "Res", testing: "Test", speed: "Spd" },
+    agentAutoToggleLabel: "Smart Routing",
+    agentAutoToggleTitle: "Include or exclude this Agent from Smart Routing",
+    agentPoolCountBadge: (active, total) => `Pool ${active}/${total}`,
+    agentAutoOffBadge: "Smart Off",
+    modelAutoSwitchTitle: (agentEnabled, modelEnabled) =>
+      !agentEnabled
+        ? "Enable Smart Routing on this Agent first"
+        : modelEnabled
+          ? "Click to exclude this model from Smart Routing"
+          : "Click to pin this model into Smart Routing",
+    modelPoolStatuses: {
+      selected_top_n: "Top-N Active",
+      pinned_on: "Pinned On",
+      fallback_only_available: "Fallback Active",
+      excluded_agent_off: "Agent Off",
+      excluded_permission: "Perm Restricted",
+      excluded_manual_off: "Manual Off",
+      excluded_unverified: "Unranked Filtered",
+      excluded_superseded_gen: "Older Gen Filtered",
+      excluded_not_top_n: "Outside Top-N"
+    },
+    effortPruneReasons: {
+      manual_disabled: "Manually disabled",
+      extreme_minimal: "Minimal effort risks skipping tool calls",
+      extreme_ultra: "Extreme latency with low marginal return",
+      lightweight_cap: "Capped on lightweight model to avoid waste",
+      non_deep_max: "Unverified max effort pruned on standard model",
+      pareto_dominated: "Pareto-dominated on benchmark (higher cost, lower score)",
+      diminishing_roi: "Low marginal ROI (≥1.55x cost/time jump for <0.85pt gain)"
+    },
+    effortToggleHint: (enabled, reasonLabel) =>
+      enabled
+        ? "Active in Smart Routing (click to disable this effort)"
+        : `Pruned${reasonLabel ? `: ${reasonLabel}` : ""} (click to enable)`,
     autoExcludedBadge: "Excluded from Smart",
     tuneButton: "Customize",
     tuneModalTitle: (model) => `Model Score Override: ${model}`,

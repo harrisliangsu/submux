@@ -10,17 +10,147 @@ import type {
   TelemetrySummary
 } from "./types.js";
 
+export interface CostPerformanceTierProfile {
+  weights: { capability: number; effortFit: number; speed: number; cost: number };
+  budgetUsd?: number;
+  effortShift: number;
+  capabilityFloors: Record<TaskComplexity, number>;
+}
+
+export const TIER_PROFILES: Record<AutoRoutingStrategy, CostPerformanceTierProfile> = {
+  economy: {
+    weights: { capability: 0.28, effortFit: 0.20, speed: 0.18, cost: 0.34 },
+    budgetUsd: 2.0,
+    effortShift: -0.75,
+    capabilityFloors: { low: 70, medium: 78, high: 85, extreme: 89 }
+  },
+  fast: {
+    weights: { capability: 0.30, effortFit: 0.20, speed: 0.36, cost: 0.14 },
+    budgetUsd: 5.0,
+    effortShift: -0.60,
+    capabilityFloors: { low: 70, medium: 79, high: 85, extreme: 89 }
+  },
+  balanced: {
+    weights: { capability: 0.44, effortFit: 0.24, speed: 0.16, cost: 0.16 },
+    budgetUsd: 8.0,
+    effortShift: 0,
+    capabilityFloors: { low: 72, medium: 80, high: 86, extreme: 90 }
+  },
+  quality: {
+    weights: { capability: 0.58, effortFit: 0.24, speed: 0.10, cost: 0.08 },
+    budgetUsd: 16.0,
+    effortShift: 0.35,
+    capabilityFloors: { low: 75, medium: 82, high: 88, extreme: 91 }
+  },
+  flagship: {
+    weights: { capability: 0.72, effortFit: 0.22, speed: 0.04, cost: 0.02 },
+    effortShift: 0.75,
+    capabilityFloors: { low: 78, medium: 84, high: 90, extreme: 92 }
+  }
+};
+
 export const STRATEGY_WEIGHTS: Record<
   AutoRoutingStrategy,
   { capability: number; effortFit: number; speed: number; cost: number }
 > = {
-  balanced: { capability: 0.46, effortFit: 0.28, speed: 0.18, cost: 0.08 },
-  quality: { capability: 0.62, effortFit: 0.26, speed: 0.08, cost: 0.04 },
-  fast: { capability: 0.28, effortFit: 0.22, speed: 0.36, cost: 0.14 }
+  economy: TIER_PROFILES.economy.weights,
+  fast: TIER_PROFILES.fast.weights,
+  balanced: TIER_PROFILES.balanced.weights,
+  quality: TIER_PROFILES.quality.weights,
+  flagship: TIER_PROFILES.flagship.weights
 };
 
 function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value * 10) / 10));
+}
+
+function isFirstPartyCliForModel(backend: string, modelSlug: string): boolean {
+  const slashIdx = modelSlug.lastIndexOf("/");
+  const prefix = slashIdx >= 0 ? modelSlug.slice(0, slashIdx).toLowerCase() : "";
+  const bare = (slashIdx >= 0 ? modelSlug.slice(slashIdx + 1) : modelSlug).toLowerCase();
+  switch (backend) {
+    case "codex":
+      return /^(gpt-|o1\b|o3\b|o4\b|codex-)/.test(bare) || prefix.includes("openai");
+    case "claude":
+      return bare.startsWith("claude-") || prefix.includes("anthropic");
+    case "gemini":
+      return bare.startsWith("gemini-") || prefix.includes("google");
+    case "kimi":
+      return bare.startsWith("kimi-") || /^k\d/.test(bare) || prefix.includes("kimi");
+    case "qwen":
+      return bare.startsWith("qwen") || prefix.includes("qwen");
+    default:
+      return false;
+  }
+}
+
+function isLightweightModelEntry(capability: ModelCapabilityEntry): boolean {
+  if (
+    capability.family === "fast-lightweight" ||
+    capability.family === "mini" ||
+    capability.family === "luna"
+  ) {
+    return true;
+  }
+  const slashIdx = capability.model.lastIndexOf("/");
+  const bare = (slashIdx >= 0 ? capability.model.slice(slashIdx + 1) : capability.model).toLowerCase();
+  return /(flash-lite|nano|\blite\b|haiku|\bmini\b|\bluna\b|\bair\b)/.test(bare);
+}
+
+const EFFORT_COST_MULTIPLIERS: Record<number, number> = {
+  0: 0.22,
+  1: 0.35,
+  2: 0.62,
+  3: 1.0,
+  4: 1.65,
+  5: 2.55,
+  6: 3.6
+};
+
+const EFFORT_TIME_MULTIPLIERS: Record<number, number> = {
+  0: 0.35,
+  1: 0.52,
+  2: 0.74,
+  3: 1.0,
+  4: 1.45,
+  5: 2.1,
+  6: 2.9
+};
+
+export function estimateBenchmarkCostUsd(
+  capability: ModelCapabilityEntry,
+  effort: string
+): number {
+  const lower = effort.toLowerCase();
+  const measured = capability.effortScores?.[lower]?.costUsd;
+  if (measured !== undefined && measured > 0) {
+    return Number(measured.toFixed(2));
+  }
+  const rank = getReasoningEffortRank(lower);
+  const mult = EFFORT_COST_MULTIPLIERS[rank] ?? 1.0;
+  if (capability.costUsd !== undefined && capability.costUsd > 0) {
+    return Number((capability.costUsd * (mult / 1.3)).toFixed(2));
+  }
+  const baseAtHigh = 0.28 * Math.pow(2, (94 - capability.scores.costEfficiency) / 11.5);
+  return Number(Math.max(0.05, baseAtHigh * mult).toFixed(2));
+}
+
+export function estimateBenchmarkWallSec(
+  capability: ModelCapabilityEntry,
+  effort: string
+): number {
+  const lower = effort.toLowerCase();
+  const measured = capability.effortScores?.[lower]?.wallTimeSec;
+  if (measured !== undefined && measured > 0) {
+    return Math.round(measured);
+  }
+  const rank = getReasoningEffortRank(lower);
+  const mult = EFFORT_TIME_MULTIPLIERS[rank] ?? 1.0;
+  if (capability.wallTimeSec !== undefined && capability.wallTimeSec > 0) {
+    return Math.max(15, Math.round(capability.wallTimeSec * (mult / 1.2)));
+  }
+  const baseAtHigh = 240 * Math.pow(2, (92 - capability.scores.speed) / 13);
+  return Math.max(15, Math.round(baseAtHigh * mult));
 }
 
 export function getReasoningEffortRank(effort: string): number {
@@ -44,24 +174,25 @@ export function getReasoningEffortRank(effort: string): number {
   }
 }
 
+const EFFORT_CURVE_DELTAS: Record<
+  number,
+  { coding: number; review: number; research: number; testing: number; speed: number; cost: number }
+> = {
+  0: { coding: -11, review: -15, research: -3, testing: -8, speed: 16, cost: 16 },
+  1: { coding: -6, review: -10, research: 2, testing: -3, speed: 12, cost: 12 },
+  2: { coding: -2, review: -4, research: 1, testing: 1, speed: 5, cost: 5 },
+  3: { coding: 2, review: 1, research: 0, testing: 2, speed: -4, cost: -4 },
+  4: { coding: 4, review: 4, research: -1, testing: 1, speed: -11, cost: -10 },
+  5: { coding: 5, review: 6, research: -2, testing: 0, speed: -17, cost: -16 },
+  6: { coding: 5.5, review: 7, research: -3, testing: -1, speed: -24, cost: -22 }
+};
+
 export function applyReasoningEffortCurve(
   base: ModelCapabilityScores,
   effort: string
 ): ModelCapabilityScores {
   const rank = getReasoningEffortRank(effort);
-  const deltas: Record<
-    number,
-    { coding: number; review: number; research: number; testing: number; speed: number; cost: number }
-  > = {
-    0: { coding: -11, review: -15, research: -3, testing: -8, speed: 16, cost: 16 },
-    1: { coding: -6, review: -10, research: 2, testing: -3, speed: 12, cost: 12 },
-    2: { coding: -2, review: -4, research: 1, testing: 1, speed: 5, cost: 5 },
-    3: { coding: 2, review: 1, research: 0, testing: 2, speed: -4, cost: -4 },
-    4: { coding: 4, review: 4, research: -1, testing: 1, speed: -11, cost: -10 },
-    5: { coding: 5, review: 6, research: -2, testing: 0, speed: -17, cost: -16 },
-    6: { coding: 5.5, review: 7, research: -3, testing: -1, speed: -24, cost: -22 }
-  };
-  const d = deltas[rank] ?? deltas[2]!;
+  const d = EFFORT_CURVE_DELTAS[rank] ?? EFFORT_CURVE_DELTAS[2]!;
   return {
     coding: clampScore(base.coding + d.coding),
     review: clampScore(base.review + d.review),
@@ -72,10 +203,66 @@ export function applyReasoningEffortCurve(
   };
 }
 
+function resolveEffortAdjustedScores(
+  capability: ModelCapabilityEntry,
+  effort: string
+): ModelCapabilityScores {
+  const lower = effort.toLowerCase();
+  const effMap = capability.effortScores;
+  if (!effMap || Object.keys(effMap).length === 0) {
+    return applyReasoningEffortCurve(capability.scores, effort);
+  }
+  const exact = effMap[lower];
+  if (exact) {
+    const curvedFallback = applyReasoningEffortCurve(capability.scores, effort);
+    return {
+      coding: exact.coding ?? curvedFallback.coding,
+      review: exact.review ?? curvedFallback.review,
+      research: exact.research ?? curvedFallback.research,
+      testing: exact.testing ?? curvedFallback.testing,
+      speed: exact.speed ?? curvedFallback.speed,
+      costEfficiency: exact.costEfficiency ?? curvedFallback.costEfficiency
+    };
+  }
+
+  // Anchor unmeasured efforts to the nearest measured effort using relative curve deltas
+  // so peak `capability.scores` (often measured at high/xhigh/max) never double-counts effort boosts.
+  const targetRank = getReasoningEffortRank(lower);
+  let nearestKey = Object.keys(effMap)[0]!;
+  let nearestDist = Infinity;
+  for (const k of Object.keys(effMap)) {
+    const dist = Math.abs(getReasoningEffortRank(k) - targetRank);
+    if (dist < nearestDist) {
+      nearestDist = dist;
+      nearestKey = k;
+    }
+  }
+  const anchor = effMap[nearestKey]!;
+  const anchorRank = getReasoningEffortRank(nearestKey);
+  const dTarget = EFFORT_CURVE_DELTAS[targetRank] ?? EFFORT_CURVE_DELTAS[2]!;
+  const dAnchor = EFFORT_CURVE_DELTAS[anchorRank] ?? EFFORT_CURVE_DELTAS[2]!;
+
+  return {
+    coding: clampScore((anchor.coding ?? capability.scores.coding) + (dTarget.coding - dAnchor.coding)),
+    review: clampScore((anchor.review ?? capability.scores.review) + (dTarget.review - dAnchor.review)),
+    research: clampScore(
+      (anchor.research ?? capability.scores.research) + (dTarget.research - dAnchor.research)
+    ),
+    testing: clampScore(
+      (anchor.testing ?? capability.scores.testing) + (dTarget.testing - dAnchor.testing)
+    ),
+    speed: clampScore((anchor.speed ?? capability.scores.speed) + (dTarget.speed - dAnchor.speed)),
+    costEfficiency: clampScore(
+      (anchor.costEfficiency ?? capability.scores.costEfficiency) + (dTarget.cost - dAnchor.cost)
+    )
+  };
+}
+
 export function targetEffortRankFor(
   scenario: TaskScenario,
   complexity: TaskComplexity,
-  hostRole: HostRole = "sub-full"
+  hostRole: HostRole = "sub-full",
+  strategy: AutoRoutingStrategy = "balanced"
 ): number {
   let base: number;
   if (complexity === "low") {
@@ -94,29 +281,28 @@ export function targetEffortRankFor(
     else base = 4.3;
   }
 
-  // Adjust subagent target reasoning effort based on host/subagent division of labor:
-  // - host-plan-sub-exec: host already planned/reasoned -> subagent executes with lighter thinking
-  // - collaborative: shared load -> slight reduction on heavy execution turns
-  // - sub-full: subagent owns both thinking & execution -> full effort target
+  let roleAdjusted = base;
   if (hostRole === "host-plan-sub-exec") {
-    const reduction = scenario === "review" ? 0.5 : 1.0;
-    return Math.max(1.0, Number((base - reduction).toFixed(2)));
-  }
-  if (hostRole === "collaborative") {
+    const reduction = scenario === "review" ? 0.85 : 1.0;
+    roleAdjusted = Math.max(1.0, base - reduction);
+  } else if (hostRole === "collaborative") {
     const reduction = complexity === "high" || complexity === "extreme" ? 0.35 : 0.15;
-    return Math.max(1.0, Number((base - reduction).toFixed(2)));
+    roleAdjusted = Math.max(1.0, base - reduction);
   }
-  return base;
+
+  const tierShift = TIER_PROFILES[strategy]?.effortShift ?? 0;
+  return Math.max(1.0, Math.min(5.2, Number((roleAdjusted + tierShift).toFixed(2))));
 }
 
 export function computeEffortFit(
   effort: string,
   scenario: TaskScenario,
   complexity: TaskComplexity,
-  hostRole: HostRole = "sub-full"
+  hostRole: HostRole = "sub-full",
+  strategy: AutoRoutingStrategy = "balanced"
 ): number {
   const rank = getReasoningEffortRank(effort);
-  const target = targetEffortRankFor(scenario, complexity, hostRole);
+  const target = targetEffortRankFor(scenario, complexity, hostRole, strategy);
   const dist = Math.abs(rank - target);
   const asymmetry = complexity === "low" && rank > target ? 1.35 : 1.0;
   return Math.max(0.15, Number((1 - Math.min(0.85, dist * 0.24 * asymmetry)).toFixed(4)));
@@ -183,24 +369,52 @@ export function computeEmpiricalDelta(
   minSamples: number,
   strategy: AutoRoutingStrategy
 ): { delta: number; note?: string } {
-  if (!lookup?.stats || lookup.stats.totalRuns < minSamples) {
+  if (!lookup?.stats || lookup.stats.totalRuns < 1) {
     return { delta: 0 };
   }
   const s = lookup.stats;
-  const shrinkage = s.totalRuns / (s.totalRuns + 4);
-  const successTerm = (s.successRate - 0.85) * 0.25;
-  const totalFb = s.positiveFeedback + s.negativeFeedback;
-  const feedbackTerm =
-    totalFb > 0 ? ((s.positiveFeedback - s.negativeFeedback) / (totalFb + 1.5)) * 0.16 : 0;
 
-  const speedPenaltyWeight = strategy === "fast" ? 0.08 : strategy === "balanced" ? 0.055 : 0.025;
-  const qualityPenaltyWeight = strategy === "quality" ? 0.09 : 0.065;
-  const tagPenalty =
-    (lookup.tooSlowCount + lookup.overthinkingCount) * speedPenaltyWeight +
-    (lookup.lowQualityCount + lookup.wrongModelCount) * qualityPenaltyWeight;
+  // Immediate timeout & cache efficiency calibration (active from 1st observed run).
+  let timeoutPenalty = 0;
+  if (s.timedOutRuns > 0) {
+    const timeoutRate = s.timedOutRuns / Math.max(1, s.totalRuns);
+    timeoutPenalty = Math.min(0.20, 0.14 * timeoutRate + 0.04);
+  }
 
-  const raw = shrinkage * (successTerm + feedbackTerm) - Math.min(0.18, tagPenalty);
-  const clamped = Math.max(-0.22, Math.min(0.16, Number(raw.toFixed(4))));
+  let cacheBonus = 0;
+  if (s.avgCacheHitRate !== undefined && s.completedRuns >= 1) {
+    if (s.avgCacheHitRate >= 0.7) {
+      cacheBonus = strategy === "economy" || strategy === "fast" ? 0.022 : 0.015;
+    } else if (s.avgCacheHitRate <= 0.05) {
+      cacheBonus = -0.02;
+    }
+  }
+
+  let sampleTerm = 0;
+  if (s.totalRuns >= minSamples) {
+    const shrinkage = s.totalRuns / (s.totalRuns + 4);
+    const successTerm = (s.successRate - 0.85) * 0.25;
+    const totalFb = s.positiveFeedback + s.negativeFeedback;
+    const feedbackTerm =
+      totalFb > 0 ? ((s.positiveFeedback - s.negativeFeedback) / (totalFb + 1.5)) * 0.16 : 0;
+
+    const speedPenaltyWeight =
+      strategy === "fast" || strategy === "economy"
+        ? 0.08
+        : strategy === "balanced"
+          ? 0.055
+          : 0.025;
+    const qualityPenaltyWeight =
+      strategy === "quality" || strategy === "flagship" ? 0.09 : 0.065;
+    const tagPenalty =
+      (lookup.tooSlowCount + lookup.overthinkingCount) * speedPenaltyWeight +
+      (lookup.lowQualityCount + lookup.wrongModelCount) * qualityPenaltyWeight;
+
+    sampleTerm = shrinkage * (successTerm + feedbackTerm) - Math.min(0.18, tagPenalty);
+  }
+
+  const raw = sampleTerm + cacheBonus - timeoutPenalty;
+  const clamped = Math.max(-0.26, Math.min(0.16, Number(raw.toFixed(4))));
 
   if (Math.abs(clamped) < 0.005) {
     return { delta: 0 };
@@ -217,9 +431,14 @@ export interface CandidateScoreBreakdown {
   reasoningEffort: string;
   score: number;
   priorScore: number;
+  capabilityFloor: number;
+  meetsCapabilityFloor: boolean;
   effortFit: number;
   speedScore: number;
   costScore: number;
+  estCostUsd: number;
+  estWallTimeSec: number;
+  withinTierBudget: boolean;
   empiricalDelta: number;
   sampleRuns: number;
   successRate?: number;
@@ -252,22 +471,61 @@ export function scoreCandidateCombination(params: {
     empiricalLookup
   } = params;
 
-  const weights = STRATEGY_WEIGHTS[strategy];
-  const curvedScores = applyReasoningEffortCurve(capability.scores, effort);
-  const measuredEffort = capability.effortScores?.[effort.toLowerCase()];
-  const effScores: ModelCapabilityScores = measuredEffort
-    ? {
-        coding: measuredEffort.coding ?? curvedScores.coding,
-        review: measuredEffort.review ?? curvedScores.review,
-        research: measuredEffort.research ?? curvedScores.research,
-        testing: measuredEffort.testing ?? curvedScores.testing,
-        speed: measuredEffort.speed ?? curvedScores.speed,
-        costEfficiency: measuredEffort.costEfficiency ?? curvedScores.costEfficiency
-      }
-    : curvedScores;
+  const tier = TIER_PROFILES[strategy] ?? TIER_PROFILES.balanced;
+  const baseWeights = tier.weights;
+  // Complexity-coupled weight modulation: shift weight from speed/cost toward capability on high/extreme tasks,
+  // and toward speed/cost on trivial low-complexity lookups while preserving sum(weights) === 1.0.
+  const capShiftRaw =
+    complexity === "extreme"
+      ? 0.12
+      : complexity === "high"
+        ? 0.06
+        : complexity === "low"
+          ? -0.06
+          : 0;
+  const maxDrain = baseWeights.speed + baseWeights.cost - 0.02;
+  const capShift =
+    capShiftRaw > 0
+      ? Math.min(capShiftRaw, Math.max(0, maxDrain))
+      : Math.max(capShiftRaw, -(baseWeights.capability - 0.18));
+  const drainRatio =
+    baseWeights.speed + baseWeights.cost > 0
+      ? baseWeights.speed / (baseWeights.speed + baseWeights.cost)
+      : 0.5;
+  const weights = {
+    capability: baseWeights.capability + capShift,
+    effortFit: baseWeights.effortFit,
+    speed: Math.max(0.01, baseWeights.speed - capShift * drainRatio),
+    cost: Math.max(0.01, baseWeights.cost - capShift * (1 - drainRatio))
+  };
+  const effScores = resolveEffortAdjustedScores(capability, effort);
   const scenarioRaw = effScores[scenario];
-  const effortFit = computeEffortFit(effort, scenario, complexity, hostRole);
-  const scenarioBonus = capability.recommendedScenarios.includes(scenario) ? 0.035 : 0;
+  const effortFit = computeEffortFit(effort, scenario, complexity, hostRole, strategy);
+  const scenarioBonus = capability.recommendedScenarios.includes(scenario) ? 0.03 : 0;
+  const nativeBonus = isFirstPartyCliForModel(backend, capability.model) ? 0.018 : 0;
+
+  // 1. Quantitative complexity capability floor gate.
+  const capabilityFloor = tier.capabilityFloors[complexity];
+  const floorGap = Math.max(0, capabilityFloor - scenarioRaw);
+  const floorPenalty = floorGap > 0 ? Math.min(0.32, floorGap * 0.018) : 0;
+  const lightweightHighComplexityPenalty =
+    (complexity === "high" || complexity === "extreme") && isLightweightModelEntry(capability)
+      ? 0.1
+      : 0;
+  const meetsCapabilityFloor = floorGap === 0 && lightweightHighComplexityPenalty === 0;
+
+  // 2. Quantitative benchmark cost & tier budget ceiling.
+  const estCostUsd = estimateBenchmarkCostUsd(capability, effort);
+  const estWallTimeSec = estimateBenchmarkWallSec(capability, effort);
+  const withinTierBudget =
+    tier.budgetUsd === undefined || estCostUsd <= tier.budgetUsd;
+  const budgetPenalty =
+    tier.budgetUsd !== undefined && estCostUsd > tier.budgetUsd
+      ? Math.min(
+          0.22,
+          Math.log2(estCostUsd / tier.budgetUsd) * (strategy === "economy" ? 0.11 : 0.06)
+        )
+      : 0;
 
   const emp = enableEmpiricalCalibration
     ? computeEmpiricalDelta(empiricalLookup, empiricalMinSamples, strategy)
@@ -280,14 +538,19 @@ export function scoreCandidateCombination(params: {
       (effScores.speed / 100) * weights.speed +
       (effScores.costEfficiency / 100) * weights.cost +
       scenarioBonus +
+      nativeBonus -
+      floorPenalty -
+      lightweightHighComplexityPenalty -
+      budgetPenalty +
       emp.delta
     ).toFixed(4)
   );
 
   const parts = [
-    `prior=${Math.round(scenarioRaw)}`,
+    `Q=${Math.round(scenarioRaw)}${meetsCapabilityFloor ? "" : `<${capabilityFloor}`}`,
     `fit=${effortFit.toFixed(2)}`,
-    `spd=${Math.round(effScores.speed)}`
+    `spd=${Math.round(effScores.speed)}`,
+    `~$${estCostUsd.toFixed(2)}`
   ];
   if (emp.note) parts.push(emp.note);
 
@@ -297,9 +560,14 @@ export function scoreCandidateCombination(params: {
     reasoningEffort: effort,
     score: totalScore,
     priorScore: Math.round(scenarioRaw),
+    capabilityFloor,
+    meetsCapabilityFloor,
     effortFit,
     speedScore: Math.round(effScores.speed),
     costScore: Math.round(effScores.costEfficiency),
+    estCostUsd,
+    estWallTimeSec,
+    withinTierBudget,
     empiricalDelta: emp.delta,
     sampleRuns: empiricalLookup?.stats?.totalRuns ?? 0,
     ...(empiricalLookup?.stats ? { successRate: empiricalLookup.stats.successRate } : {}),

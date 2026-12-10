@@ -229,9 +229,9 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
   {
     model: "gemini-3.5-flash-lite",
     family: "fast-lightweight",
-    scores: { coding: 74, review: 71, research: 85, testing: 77, speed: 96, costEfficiency: 96 },
+    scores: { coding: 72, review: 69, research: 78, testing: 74, speed: 96, costEfficiency: 96 },
     recommendedScenarios: ["research"],
-    recommendedEfforts: { coding: "medium", review: "medium", research: "low", testing: "low" },
+    recommendedEfforts: { coding: "low", review: "medium", research: "low", testing: "low" },
     benchmarkRefs: ["Built-in Speed Prior"]
   },
   {
@@ -617,6 +617,8 @@ function parseArtificialAnalysisRows(
       bestIndex: number;
       bestScores: ModelCapabilityScores;
       bestRef: string;
+      bestCostUsd?: number;
+      bestWallTimeSec?: number;
       effortScores: Record<string, { index: number; scores: EffortCapabilityScores }>;
     }
   >();
@@ -706,25 +708,35 @@ function parseArtificialAnalysisRows(
     if (tbPct !== undefined) refParts.push(`TB ${tbPct.toFixed(1)}%`);
     const refLabel = refParts.join(" · ");
 
+    const effPayload: EffortCapabilityScores = {
+      ...scores,
+      ...(wallTimeSec !== undefined ? { wallTimeSec } : {}),
+      ...(costUsd !== undefined ? { costUsd } : {})
+    };
+
     const prev = aggregated.get(slug);
     if (!prev) {
       aggregated.set(slug, {
         bestIndex: idxPct,
         bestScores: scores,
         bestRef: refLabel,
-        effortScores: effort ? { [effort]: { index: idxPct, scores: { ...scores } } } : {}
+        ...(costUsd !== undefined ? { bestCostUsd: costUsd } : {}),
+        ...(wallTimeSec !== undefined ? { bestWallTimeSec: wallTimeSec } : {}),
+        effortScores: effort ? { [effort]: { index: idxPct, scores: effPayload } } : {}
       });
     } else {
       if (effort) {
         const prevEff = prev.effortScores[effort];
         if (!prevEff || idxPct > prevEff.index) {
-          prev.effortScores[effort] = { index: idxPct, scores: { ...scores } };
+          prev.effortScores[effort] = { index: idxPct, scores: effPayload };
         }
       }
       if (idxPct > prev.bestIndex) {
         prev.bestIndex = idxPct;
         prev.bestScores = scores;
         prev.bestRef = refLabel;
+        if (costUsd !== undefined) prev.bestCostUsd = costUsd;
+        if (wallTimeSec !== undefined) prev.bestWallTimeSec = wallTimeSec;
       }
     }
   });
@@ -743,6 +755,8 @@ function parseArtificialAnalysisRows(
       source: "synced",
       sourceLabel,
       scores: agg.bestScores,
+      ...(agg.bestWallTimeSec !== undefined ? { wallTimeSec: agg.bestWallTimeSec } : {}),
+      ...(agg.bestCostUsd !== undefined ? { costUsd: agg.bestCostUsd } : {}),
       ...(hasEffortScores ? { effortScores: flatEffortScores } : {}),
       recommendedScenarios: base.recommendedScenarios,
       recommendedEfforts: base.recommendedEfforts,
@@ -1444,6 +1458,24 @@ export class CapabilityCatalog {
     if (syncedMatch) {
       base = structuredClone(syncedMatch);
       base.model = modelSlug;
+      // Backfill per-effort costUsd / wallTimeSec from persisted leaderboard rows if synced prior to v0.6.0.
+      const boardRows = this.synced?.leaderboard ?? [];
+      for (const row of boardRows) {
+        if (!lookupKeys.includes(row.model.toLowerCase())) continue;
+        if (base.costUsd === undefined && row.costUsd !== undefined) base.costUsd = row.costUsd;
+        if (base.wallTimeSec === undefined && row.wallTimeSec !== undefined) {
+          base.wallTimeSec = row.wallTimeSec;
+        }
+        if (row.effort && base.effortScores?.[row.effort.toLowerCase()]) {
+          const effTarget = base.effortScores[row.effort.toLowerCase()]!;
+          if (effTarget.costUsd === undefined && row.costUsd !== undefined) {
+            effTarget.costUsd = row.costUsd;
+          }
+          if (effTarget.wallTimeSec === undefined && row.wallTimeSec !== undefined) {
+            effTarget.wallTimeSec = row.wallTimeSec;
+          }
+        }
+      }
     } else if (curatedSeed) {
       base = {
         model: modelSlug,

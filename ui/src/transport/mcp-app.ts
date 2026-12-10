@@ -84,7 +84,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.5.0" },
+      { name: "submux", version: "0.6.0" },
       {},
       { autoResize: true }
     );

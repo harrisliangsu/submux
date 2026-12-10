@@ -911,4 +911,45 @@ describe("RunScheduler invariants", () => {
       [rRunning.run.runId, rQueued.run.runId].sort()
     );
   });
+
+  it("preserves partial token usage emitted via usage events when a run times out", async () => {
+    const dataDir = makeTempDir();
+    const store = new RunStore({ dataDir });
+    const scheduler = new RunScheduler({
+      store,
+      config: makeConfig({ maxConcurrent: 1, cancelGraceMs: 60 }),
+      executor: async (ctx) => {
+        ctx.emitEvent({
+          type: "usage",
+          data: { inputTokens: 12_500, cachedInputTokens: 8_000, outputTokens: 940 }
+        });
+        return new Promise<RunExecutionResult>((resolve) => {
+          ctx.signal.addEventListener("abort", () => resolve({ resultText: "aborted" }), {
+            once: true
+          });
+        });
+      }
+    });
+
+    const enq = scheduler.enqueue({
+      prompt: "long-running-with-usage",
+      cwd: dataDir,
+      backend: "codex",
+      model: "gpt-6.2-astra",
+      reasoningEffort: "high",
+      permission: "read-only",
+      timeoutMs: 90
+    });
+
+    const waited = await scheduler.wait({ runIds: [enq.run.runId], waitMs: 2_000 });
+    expect(waited.done).toBe(true);
+    const finished = scheduler.getRun(enq.run.runId);
+    expect(finished?.status).toBe("timed_out");
+    expect(finished?.usage).toEqual({
+      inputTokens: 12_500,
+      cachedInputTokens: 8_000,
+      outputTokens: 940,
+      totalTokens: 13_440
+    });
+  });
 });

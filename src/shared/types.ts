@@ -221,6 +221,7 @@ export interface ReplayMetricBucket {
   overthinkingWasteRate: number;
   underProvisionRate: number;
   estimatedRelativeLatency: number;
+  estimatedRelativeCost?: number;
   invalidModelRate: number;
 }
 

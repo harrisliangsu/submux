@@ -13,9 +13,9 @@ Before calling `submux_run`, call `submux_status` (once per session or when unsu
 - `enabled`: If `false`, do not delegate—handle the task directly.
 - **Trigger Mode (`triggerMode`)** — *when to delegate*:
   - **`explicit`**: Delegate **only** when the user explicitly asks to invoke an external subagent / Codex / `submux`.
-  - **`auto`**: Autonomously delegate well-scoped subtasks (parallel read-only reviews/research, isolated implementation, test verification).
+  - **`auto`**: Autonomously delegate well-scoped subtasks (parallel read-only reviews/research, isolated multi-file implementation, test verification). For trivial 1–2 known-file lookups (`<=200` lines), read them directly in the host Agent instead of spawning an external CLI process.
 - **Routing Strategy (`routing.mode`)** — *how submux selects Agent, model, effort & permission*:
-  - **`smart`** *(Smart Routing)*: Omit `profile` (or pass `profile: "auto"`) to let `submuxd` classify scenario & complexity, score all ready Agents' `(model, reasoningEffort)` combos via synced benchmarks + local empirical calibration, and enforce least-privilege permissions automatically. Works under **both** `explicit` and `auto` triggers.
+  - **`smart`** *(Smart Routing)*: Omit `profile` (or pass `profile: "auto"`) to let `submuxd` classify scenario & complexity, filter the active 3-layer Candidate Pool (enabled Agents × Top-N models per provider × Pareto-pruned reasoning efforts), score candidates quantitatively under the configured 5-tier Cost-Performance profile (`economy` / `fast` / `balanced` / `quality` / `flagship`) with complexity capability floors and benchmark reference budgets, and enforce least-privilege permissions automatically. Works under **both** `explicit` and `auto` triggers.
   - **`rules`** *(Routing Table)*: Pick an enabled routing rule from `enabledProfiles` (`coding`, `review`, `research`, `testing`, or user-defined custom rules) matching `whenToUse`. Never retry a disabled rule (`PROFILE_DISABLED`). When no rule matches, `routing.unmatchedPolicy` applies:
     - `smart`: omit `profile` to fall back to Smart Routing dynamically.
     - `default`: omit `profile` to use `defaults` (`backend / model / reasoningEffort`).

@@ -17,6 +17,7 @@ import { DaemonClient } from "../mcp/daemon-client.js";
 import { resolveDefaultUiHtmlPath, runStdioMcpServer } from "../mcp/server.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import {
+  AUTO_ROUTING_STRATEGIES,
   AutoRoutingStrategySchema,
   BENCHMARK_PRESETS,
   BenchmarkPresetSchema,
@@ -359,7 +360,7 @@ async function main(): Promise<void> {
           "  submux doctor [--data-dir <dir>]",
           `  submux sync-benchmarks [--preset ${BENCHMARK_PRESETS.join("|")}] [--url <url>] [--file <path>] [--data-dir <dir>]`,
           "  submux preview \"<prompt>\" [--permission <level>] [--data-dir <dir>]",
-          "  submux replay [--strategy balanced|quality|fast] [--no-empirical] [--data-dir <dir>]"
+          `  submux replay [--strategy ${AUTO_ROUTING_STRATEGIES.join("|")}] [--no-empirical] [--data-dir <dir>]`
         ].join("\n")
       );
   }

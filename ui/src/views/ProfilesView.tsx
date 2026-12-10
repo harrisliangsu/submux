@@ -5,7 +5,13 @@ import {
   KNOWN_BACKENDS
 } from "../../../src/shared/schema.js";
 import {
+  buildSmartCandidatePool,
+  lookupModelOverride,
+  resolveCapabilityFromSnapshot
+} from "../../../src/shared/candidate-pool.js";
+import {
   STRATEGY_WEIGHTS,
+  TIER_PROFILES,
   getReasoningEffortRank
 } from "../../../src/shared/routing-score.js";
 import type {
@@ -62,7 +68,13 @@ const PERMISSION_OPTIONS: PermissionLevel[] = [
 const TRIGGER_MODES_ORDER: TriggerMode[] = ["explicit", "auto"];
 const ROUTING_MODES_ORDER: RoutingMode[] = ["rules", "smart"];
 const UNMATCHED_POLICIES_ORDER: UnmatchedPolicy[] = ["smart", "default", "reject"];
-const STRATEGIES_ORDER: AutoRoutingStrategy[] = ["balanced", "quality", "fast"];
+const STRATEGIES_ORDER: AutoRoutingStrategy[] = [
+  "economy",
+  "fast",
+  "balanced",
+  "quality",
+  "flagship"
+];
 const HOST_ROLES_ORDER: HostRole[] = ["host-plan-sub-exec", "sub-full", "collaborative"];
 const PROVIDER_MODES_ORDER: DecisionProviderMode[] = ["rules", "skill", "http", "command"];
 const SCENARIOS_ORDER: TaskScenario[] = ["coding", "review", "research", "testing"];
@@ -249,7 +261,14 @@ interface InstalledRankingRow {
   backends: string[];
   capability: ModelCapabilityEntry;
   activeScore: number;
-  effortEntries: Array<{ effort: string; score: number; isPeak: boolean }>;
+  inActivePool: boolean;
+  effortEntries: Array<{
+    effort: string;
+    score: number;
+    isPeak: boolean;
+    isEnabled: boolean;
+    costUsd?: number;
+  }>;
   sampleRuns: number;
   successRate?: number;
 }
@@ -313,6 +332,7 @@ export function ProfilesView({
   );
   const [customBenchUrl, setCustomBenchUrl] = useState(routing.benchmarkCustomUrl ?? "");
   const [rankingScope, setRankingScope] = useState<RankingScope>("installed");
+  const [installedPoolOnly, setInstalledPoolOnly] = useState(true);
   const [installedSort, setInstalledSort] = useState<InstalledBoardSort>("overall");
   const [installedAgentFilter, setInstalledAgentFilter] = useState<string>("all");
   const [installedPage, setInstalledPage] = useState(1);
@@ -439,6 +459,22 @@ export function ProfilesView({
     await onSaveConfig({
       ...config,
       routing: { ...routing, enableEmpiricalCalibration: enabled }
+    });
+  };
+
+  const updateTopModelsPerProvider = async (topModelsPerProvider: number): Promise<void> => {
+    if (routing.topModelsPerProvider === topModelsPerProvider) return;
+    await onSaveConfig({
+      ...config,
+      routing: { ...routing, topModelsPerProvider }
+    });
+  };
+
+  const updatePruneInferiorEfforts = async (pruneInferiorEfforts: boolean): Promise<void> => {
+    if (routing.pruneInferiorEfforts === pruneInferiorEfforts) return;
+    await onSaveConfig({
+      ...config,
+      routing: { ...routing, pruneInferiorEfforts }
     });
   };
 
@@ -574,13 +610,25 @@ export function ProfilesView({
     return map;
   }, [backends]);
 
+  const candidatePool = useMemo(
+    () =>
+      buildSmartCandidatePool({
+        backends,
+        routing,
+        defaultEffort: config.defaults.reasoningEffort,
+        resolveCapability: (slug) =>
+          resolveCapabilityFromSnapshot(slug, capabilities, routing.modelOverrides),
+        lookupOverride: (slug) => lookupModelOverride(slug, routing.modelOverrides)
+      }),
+    [backends, capabilities, config.defaults.reasoningEffort, routing]
+  );
+
   // Installed models ranking: clean dimension ranking (overall / coding / review / research / testing)
   // across all ready Agents, showing real per-effort scores (low..max) whenever the synced board has them.
-  const installedRankings = useMemo<InstalledRankingRow[]>(() => {
-    const capMap = new Map<string, ModelCapabilityEntry>();
-    for (const entry of capabilities?.entries ?? []) {
-      capMap.set(entry.model.toLowerCase(), entry);
-    }
+  const allInstalledRankings = useMemo<InstalledRankingRow[]>(() => {
+    const candMap = new Map(
+      candidatePool.candidates.map((c) => [`${c.backend}\0${c.slug.toLowerCase()}`, c])
+    );
 
     const statsByModel = new Map<string, { total: number; completed: number }>();
     for (const row of telemetry?.byModelEffort ?? []) {
@@ -615,8 +663,16 @@ export function ProfilesView({
       const agentLabel = formatAgentLabel(backendId);
 
       for (const m of probe.models) {
-        const cap = capMap.get(m.slug.toLowerCase());
-        if (!cap || cap.disabledForAuto) continue;
+        const cand = candMap.get(`${backendId}\0${m.slug.toLowerCase()}`);
+        const cap =
+          cand?.capability ??
+          resolveCapabilityFromSnapshot(m.slug, capabilities, routing.modelOverrides);
+        if (cap.disabledForAuto && cand?.status !== "pinned_on") continue;
+
+        const inActivePool = Boolean(cand?.eligible);
+        const activeEffortSet = new Set(
+          (cand?.activeEfforts ?? m.supportedReasoningEfforts).map((e) => e.toLowerCase())
+        );
 
         const canonicalKey =
           activeFilter === "all"
@@ -636,19 +692,23 @@ export function ProfilesView({
             };
             return {
               effort,
-              score: scoreForSort(merged, installedSort)
+              score: scoreForSort(merged, installedSort),
+              isEnabled: activeEffortSet.has(effort.toLowerCase()),
+              ...(effScores.costUsd !== undefined ? { costUsd: effScores.costUsd } : {})
             };
           })
           .sort((a, b) => getReasoningEffortRank(a.effort) - getReasoningEffortRank(b.effort));
 
+        const enabledEffortsForPeak = rawEfforts.filter((e) => e.isEnabled);
+        const peakSource = enabledEffortsForPeak.length > 0 ? enabledEffortsForPeak : rawEfforts;
         const peakEffortScore =
-          rawEfforts.length > 0 ? Math.max(...rawEfforts.map((e) => e.score)) : undefined;
+          peakSource.length > 0 ? Math.max(...peakSource.map((e) => e.score)) : undefined;
         const baseScore = scoreForSort(cap.scores, installedSort);
         const activeScore = peakEffortScore !== undefined ? Math.max(baseScore, peakEffortScore) : baseScore;
 
         const effortEntries = rawEfforts.map((e) => ({
           ...e,
-          isPeak: peakEffortScore !== undefined && e.score === peakEffortScore
+          isPeak: peakEffortScore !== undefined && e.isEnabled && e.score === peakEffortScore
         }));
 
         const localStat = statsByModel.get(`${backendId}\0${m.slug.toLowerCase()}`);
@@ -657,10 +717,11 @@ export function ProfilesView({
           grouped.set(canonicalKey, {
             canonicalKey,
             displayModel,
-            agentLabels: [agentLabel],
+            agentLabels: inActivePool ? [agentLabel] : [agentLabel],
             backends: [backendId],
             capability: cap,
             activeScore,
+            inActivePool,
             effortEntries,
             sampleRuns: localStat?.total ?? 0,
             ...(localStat && localStat.total > 0
@@ -668,6 +729,9 @@ export function ProfilesView({
               : {})
           });
         } else {
+          if (inActivePool) {
+            existing.inActivePool = true;
+          }
           if (!existing.agentLabels.includes(agentLabel)) {
             existing.agentLabels.push(agentLabel);
             existing.backends.push(backendId);
@@ -698,7 +762,23 @@ export function ProfilesView({
         a.displayModel.localeCompare(b.displayModel)
     );
     return rows;
-  }, [backends, capabilities, installedAgentFilter, installedSort, readyBackendIds, telemetry]);
+  }, [
+    backends,
+    candidatePool.candidates,
+    capabilities,
+    installedAgentFilter,
+    installedSort,
+    readyBackendIds,
+    routing.modelOverrides,
+    telemetry
+  ]);
+
+  const poolInstalledRankings = useMemo(
+    () => allInstalledRankings.filter((r) => r.inActivePool),
+    [allInstalledRankings]
+  );
+
+  const installedRankings = installedPoolOnly ? poolInstalledRankings : allInstalledRankings;
 
   const fullLeaderboardRows = useMemo<BenchmarkLeaderboardRow[]>(() => {
     const rows = [...(capabilities?.leaderboard ?? [])];
@@ -710,7 +790,8 @@ export function ProfilesView({
     return rows;
   }, [capabilities?.leaderboard, fullBoardSort]);
 
-  const activeWeights = STRATEGY_WEIGHTS[routing.strategy];
+  const activeTier = TIER_PROFILES[routing.strategy] ?? TIER_PROFILES.balanced;
+  const activeWeights = STRATEGY_WEIGHTS[routing.strategy] ?? STRATEGY_WEIGHTS.balanced;
   const formulaTooltip = [
     capabilities?.syncSourceUrl ? `${capabilities.syncSourceLabel ?? capabilities.syncSource}: ${capabilities.syncSourceUrl}` : "",
     `${Math.round(activeWeights.capability * 100)}% / ${Math.round(activeWeights.effortFit * 100)}% / ${Math.round(activeWeights.speed * 100)}% / ${Math.round(activeWeights.cost * 100)}%`
@@ -989,6 +1070,15 @@ export function ProfilesView({
                       replayReport.golden.after.estimatedRelativeLatency.toFixed(2)
                     )}
                   </span>
+                  {replayReport.golden.before.estimatedRelativeCost !== undefined &&
+                    replayReport.golden.after.estimatedRelativeCost !== undefined && (
+                      <span className="smx-metric-pill">
+                        {pm.replayRelCost(
+                          replayReport.golden.before.estimatedRelativeCost.toFixed(2),
+                          replayReport.golden.after.estimatedRelativeCost.toFixed(2)
+                        )}
+                      </span>
+                    )}
                   <span className="smx-metric-pill">
                     {pm.replayInvalidRate(
                       Math.round(replayReport.golden.after.invalidModelRate * 100)
@@ -1043,8 +1133,8 @@ export function ProfilesView({
               </div>
             )}
 
-            {/* Preference row */}
-            <div className="smx-setting-row" style={{ paddingTop: 0 }}>
+            {/* Cost-Performance 5-Tier row */}
+            <div className="smx-setting-row" style={{ paddingTop: 0, borderBottom: "none", paddingBottom: "4px" }}>
               <strong style={{ fontSize: "12.5px" }}>{pm.autoStrategyLabel}</strong>
               <div className="smx-segmented" role="group" aria-label={pm.autoStrategyLabel}>
                 {STRATEGIES_ORDER.map((strat) => (
@@ -1059,6 +1149,73 @@ export function ProfilesView({
                     {pm.autoStrategies[strat].label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="smx-tier-quant-strip" id="tier-quant-strip">
+              <span className="smx-badge smx-mono">
+                {pm.tierQuantWeights(
+                  Math.round(activeWeights.capability * 100),
+                  Math.round(activeWeights.effortFit * 100),
+                  Math.round(activeWeights.speed * 100),
+                  Math.round(activeWeights.cost * 100)
+                )}
+              </span>
+              <span className="smx-badge smx-badge-info smx-mono">
+                {pm.tierQuantBudget(activeTier.budgetUsd)}
+              </span>
+              <span className="smx-badge smx-mono">
+                {pm.tierQuantFloor(activeTier.capabilityFloors)}
+              </span>
+            </div>
+
+            {/* 3-Layer Candidate Pool Governance row */}
+            <div className="smx-setting-row" id="candidate-pool-row" style={{ paddingTop: "2px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <strong style={{ fontSize: "12.5px" }}>{pm.poolTitle}</strong>
+                <span
+                  className={`smx-badge smx-mono${
+                    candidatePool.summary.activeCombinations > 0
+                      ? " smx-badge-success"
+                      : " smx-badge-warning"
+                  }`}
+                  id="badge-candidate-pool-summary"
+                >
+                  {pm.poolSummaryBadge(
+                    candidatePool.summary.activeAgents,
+                    candidatePool.summary.totalReadyAgents,
+                    candidatePool.summary.activeUniqueModels,
+                    candidatePool.summary.activeCombinations,
+                    candidatePool.summary.totalRawCombinations
+                  )}
+                </span>
+              </div>
+              <div className="smx-pool-controls">
+                <select
+                  id="select-top-models-per-provider"
+                  className="smx-select"
+                  style={{ width: "auto", maxWidth: "100%" }}
+                  value={routing.topModelsPerProvider}
+                  onChange={(e) =>
+                    void updateTopModelsPerProvider(Number.parseInt(e.target.value, 10) || 0)
+                  }
+                >
+                  {pm.poolTopNOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <label className="smx-switch" title={pm.poolPruneEffortsTitle}>
+                  <input
+                    id="toggle-prune-efforts"
+                    type="checkbox"
+                    checked={routing.pruneInferiorEfforts}
+                    onChange={(e) => void updatePruneInferiorEfforts(e.target.checked)}
+                  />
+                  <span className="smx-switch-track" />
+                  <span style={{ fontSize: "12px" }}>{pm.poolPruneEffortsLabel}</span>
+                </label>
               </div>
             </div>
 
@@ -1706,6 +1863,28 @@ export function ProfilesView({
 
                 {rankingScope === "installed" ? (
                   <div className="smx-ranking-group">
+                    <button
+                      type="button"
+                      id="filter-ranking-pool-only"
+                      className={`smx-chip${installedPoolOnly ? " is-selected" : ""}`}
+                      onClick={() => {
+                        setInstalledPoolOnly(true);
+                        setInstalledPage(1);
+                      }}
+                    >
+                      {pm.rankingPoolFilterOnly(poolInstalledRankings.length)}
+                    </button>
+                    <button
+                      type="button"
+                      id="filter-ranking-all-probed"
+                      className={`smx-chip${!installedPoolOnly ? " is-selected" : ""}`}
+                      onClick={() => {
+                        setInstalledPoolOnly(false);
+                        setInstalledPage(1);
+                      }}
+                    >
+                      {pm.rankingPoolFilterAll(allInstalledRankings.length)}
+                    </button>
                     {readyBackendIds.length >= 2 && (
                       <select
                         id="select-ranking-agent-filter"
@@ -1800,9 +1979,15 @@ export function ProfilesView({
                                 {item.effortEntries.map((eff) => (
                                   <span
                                     key={eff.effort}
-                                    className={`smx-effort-pill${eff.isPeak ? " is-peak" : ""}`}
+                                    className={`smx-effort-pill${eff.isPeak ? " is-peak" : ""}${
+                                      !eff.isEnabled ? " is-pruned" : ""
+                                    }`}
+                                    title={
+                                      eff.costUsd !== undefined ? `$${eff.costUsd.toFixed(2)}` : undefined
+                                    }
                                   >
                                     {eff.effort} {Math.round(eff.score)}
+                                    {eff.costUsd !== undefined ? ` · $${eff.costUsd.toFixed(1)}` : ""}
                                   </span>
                                 ))}
                               </div>

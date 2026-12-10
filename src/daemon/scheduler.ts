@@ -106,6 +106,7 @@ interface ActiveRun {
   startedAtMs: number;
   firstEventAtMs?: number;
   activity: RunActivitySummary;
+  observedUsage?: RunRecord["usage"];
   abortController: AbortController;
   childPids: Set<number>;
   execTimer?: ReturnType<typeof setTimeout>;
@@ -558,12 +559,14 @@ export class RunScheduler {
     while (this.running.size < maxConcurrent) {
       let dispatched = false;
       const blockedWriteKeys: string[] = [];
+      const blockedSessionIds = new Set<string>();
 
       for (let i = 0; i < this.queue.length; i++) {
         const candidate = this.queue[i]!;
 
-        // Do not overlap two turns of the exact same sessionId.
-        if (this.activeSessions.has(candidate.sessionId)) {
+        // Preserve strict per-session turn order: never overlap an active turn OR leapfrog an earlier queued turn of the same sessionId.
+        if (this.activeSessions.has(candidate.sessionId) || blockedSessionIds.has(candidate.sessionId)) {
+          blockedSessionIds.add(candidate.sessionId);
           if (serializeWrites && candidate.requiresWriteLock) {
             blockedWriteKeys.push(candidate.workspaceKey);
           }
@@ -573,6 +576,7 @@ export class RunScheduler {
         // Enforce optional per-backend concurrency limit.
         const backendLimit = this.config.concurrency.backendLimits[candidate.backend];
         if (backendLimit !== undefined && this.getBackendRunningCount(candidate.backend) >= backendLimit) {
+          blockedSessionIds.add(candidate.sessionId);
           if (serializeWrites && candidate.requiresWriteLock) {
             blockedWriteKeys.push(candidate.workspaceKey);
           }
@@ -588,6 +592,7 @@ export class RunScheduler {
             pathsConflict(blockedKey, candidate.workspaceKey, this.platform)
           );
           if (conflictsWithRunning || conflictsWithEarlierQueued) {
+            blockedSessionIds.add(candidate.sessionId);
             blockedWriteKeys.push(candidate.workspaceKey);
             continue;
           }
@@ -737,6 +742,27 @@ export class RunScheduler {
         } else if (ev.type === "diff_summary") {
           const changes = ev.data && Array.isArray(ev.data.changes) ? ev.data.changes.length : 1;
           activeRun.activity.fileChanges += Math.max(1, changes);
+        } else if (ev.type === "usage" && ev.data && typeof ev.data === "object") {
+          const d = ev.data as Record<string, unknown>;
+          const prev = activeRun.observedUsage ?? {};
+          const inTok = typeof d.inputTokens === "number" ? d.inputTokens : prev.inputTokens;
+          const outTok = typeof d.outputTokens === "number" ? d.outputTokens : prev.outputTokens;
+          const cachedTok =
+            typeof d.cachedInputTokens === "number"
+              ? d.cachedInputTokens
+              : prev.cachedInputTokens;
+          const totTok =
+            typeof d.totalTokens === "number"
+              ? d.totalTokens
+              : inTok !== undefined || outTok !== undefined
+                ? (inTok ?? 0) + (outTok ?? 0)
+                : prev.totalTokens;
+          activeRun.observedUsage = {
+            ...(inTok !== undefined ? { inputTokens: inTok } : {}),
+            ...(outTok !== undefined ? { outputTokens: outTok } : {}),
+            ...(cachedTok !== undefined ? { cachedInputTokens: cachedTok } : {}),
+            ...(totTok !== undefined ? { totalTokens: totTok } : {})
+          };
         }
         // Invariant 1: never let progress events overwrite immutable (runId, sessionId).
         const persisted = this.store.appendEvent(entry.runId, {
@@ -874,8 +900,10 @@ export class RunScheduler {
     this.activeSessions.delete(sessionId);
     this.workspaceLocks.release(runId);
 
+    const effectiveUsage = patch.usage ?? activeRun.observedUsage;
     const updated = this.store.updateRun(runId, {
       ...patch,
+      ...(effectiveUsage !== undefined ? { usage: effectiveUsage } : {}),
       finishedAt,
       queuePosition: undefined,
       timing,
