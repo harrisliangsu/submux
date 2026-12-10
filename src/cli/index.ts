@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { CodexCliAdapter } from "../adapters/codex-cli.js";
 import { AdapterRegistry } from "../adapters/types.js";
 import {
+  ensureDaemonRunning,
   probeDaemonHealth,
   readDaemonLock,
   resolveSubmuxHome
@@ -16,6 +18,27 @@ function parseFlagValue(args: string[], flag: string): string | undefined {
     return undefined;
   }
   return args[idx + 1];
+}
+
+function tryOpenBrowser(url: string): void {
+  const [cmd, cmdArgs] =
+    process.platform === "darwin"
+      ? ["open", [url]]
+      : process.platform === "win32"
+        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+        : ["xdg-open", [url]];
+  try {
+    const child = spawn(cmd, cmdArgs, {
+      detached: true,
+      stdio: "ignore",
+      shell: false,
+      windowsHide: true
+    });
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // URL is already printed to stdout as fallback.
+  }
 }
 
 async function runDaemonCommand(args: string[]): Promise<void> {
@@ -62,6 +85,17 @@ async function runMcpCommand(args: string[]): Promise<void> {
   });
 }
 
+async function runUiCommand(args: string[]): Promise<void> {
+  const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
+  const noOpen = args.includes("--no-open");
+  const { lock } = await ensureDaemonRunning({ dataDir });
+  const url = `http://127.0.0.1:${lock.port}/#token=${lock.token}`;
+  console.log(`Submux Localhost Web UI: ${url}`);
+  if (!noOpen) {
+    tryOpenBrowser(url);
+  }
+}
+
 async function runStatusCommand(args: string[]): Promise<void> {
   const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
   const lock = readDaemonLock(dataDir);
@@ -87,18 +121,20 @@ async function main(): Promise<void> {
     case "mcp":
       await runMcpCommand(rest);
       return;
+    case "ui":
+      await runUiCommand(rest);
+      return;
     case "status":
       await runStatusCommand(rest);
       return;
-    case "ui":
     case "init":
     case "doctor":
-      console.error(`submux ${command} is scheduled for a subsequent milestone (M3-M4).`);
+      console.error(`submux ${command} is scheduled for milestone M4.`);
       process.exitCode = 1;
       return;
     default:
       console.log(
-        `submux v${SUBMUX_VERSION}\nUsage: submux <daemon|mcp|status|ui|init|doctor>`
+        `submux v${SUBMUX_VERSION}\nUsage: submux <daemon|mcp|ui|status|init|doctor>`
       );
   }
 }

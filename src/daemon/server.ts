@@ -302,6 +302,12 @@ export class DaemonServer {
     const pathname = url.pathname;
 
     try {
+      if (method === "GET" && pathname === "/favicon.ico") {
+        res.writeHead(204, { "Cache-Control": "public, max-age=3600" });
+        res.end();
+        return;
+      }
+
       // Optional static Web UI entrypoint (populated in M3).
       if (method === "GET" && pathname === "/") {
         if (this.uiHtmlPath && fs.existsSync(this.uiHtmlPath)) {
