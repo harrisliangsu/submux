@@ -1,0 +1,177 @@
+import {
+  App,
+  PostMessageTransport,
+  applyDocumentTheme,
+  applyHostFonts,
+  applyHostStyleVariables
+} from "@modelcontextprotocol/ext-apps";
+import type {
+  BackendProbeResult,
+  DaemonSnapshot,
+  RunRecord,
+  SubmuxConfig
+} from "../../../src/shared/types.js";
+import type {
+  InitialOpenContext,
+  RunDetailResponse,
+  SubmuxViewId,
+  TransportAdapter
+} from "./index.js";
+
+type HostContext = ReturnType<App["getHostContext"]>;
+
+function parseToolResultJson<T>(res: {
+  isError?: boolean;
+  content?: Array<{ type: string; text?: string }>;
+  structuredContent?: Record<string, unknown>;
+}): T {
+  const textBlock = res.content?.find((c) => c.type === "text")?.text;
+  let parsed: unknown = res.structuredContent;
+  if (parsed === undefined && textBlock) {
+    try {
+      parsed = JSON.parse(textBlock);
+    } catch {
+      parsed = { message: textBlock };
+    }
+  }
+
+  if (res.isError) {
+    const errObj = (parsed as { error?: { code?: string; message?: string } })?.error;
+    const msg = errObj?.message ?? (textBlock || "MCP tool call failed.");
+    throw new Error(errObj?.code ? `[${errObj.code}] ${msg}` : msg);
+  }
+
+  return parsed as T;
+}
+
+function applyHostContextStyles(ctx: HostContext): void {
+  if (!ctx) return;
+  if (ctx.theme) {
+    applyDocumentTheme(ctx.theme);
+  }
+  if (ctx.styles?.variables) {
+    applyHostStyleVariables(ctx.styles.variables);
+  }
+  if (ctx.styles?.css?.fonts) {
+    applyHostFonts(ctx.styles.css.fonts);
+  }
+}
+
+export class McpAppTransport implements TransportAdapter {
+  public readonly mode = "mcp-app" as const;
+
+  private app?: App;
+  private initialOpenListeners = new Set<(ctx: InitialOpenContext) => void>();
+  private pendingInitialOpen?: InitialOpenContext;
+  private connected = false;
+
+  public async connect(): Promise<void> {
+    if (this.connected && this.app) return;
+
+    const app = new App(
+      { name: "submux", version: "0.1.0" },
+      {},
+      { autoResize: true }
+    );
+
+    // Register handlers BEFORE connect() so initial tool result & theme are never missed.
+    app.onhostcontextchanged = (ctx) => {
+      applyHostContextStyles(ctx);
+    };
+
+    app.ontoolresult = (result) => {
+      try {
+        const parsed = parseToolResultJson<{
+          view?: SubmuxViewId;
+          runId?: string;
+          snapshot?: DaemonSnapshot;
+        }>(result as Parameters<typeof parseToolResultJson>[0]);
+
+        const openCtx: InitialOpenContext = {
+          ...(parsed.view ? { view: parsed.view } : {}),
+          ...(parsed.runId ? { runId: parsed.runId } : {}),
+          ...(parsed.snapshot ? { snapshot: parsed.snapshot } : {})
+        };
+        this.pendingInitialOpen = openCtx;
+        for (const listener of this.initialOpenListeners) {
+          listener(openCtx);
+        }
+      } catch {
+        // Ignore malformed initial tool result; App will fetch fresh snapshot.
+      }
+    };
+
+    const transport = new PostMessageTransport(window.parent, window.parent);
+    await app.connect(transport);
+    this.app = app;
+    this.connected = true;
+
+    applyHostContextStyles(app.getHostContext());
+  }
+
+  public disconnect(): void {
+    this.connected = false;
+    this.app?.close();
+    this.app = undefined;
+  }
+
+  public onInitialOpen(listener: (ctx: InitialOpenContext) => void): () => void {
+    this.initialOpenListeners.add(listener);
+    if (this.pendingInitialOpen) {
+      listener(this.pendingInitialOpen);
+    }
+    return () => {
+      this.initialOpenListeners.delete(listener);
+    };
+  }
+
+  private async callTool<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    if (!this.app) {
+      await this.connect();
+    }
+    const res = await this.app!.callServerTool({ name, arguments: args });
+    return parseToolResultJson<T>(res as Parameters<typeof parseToolResultJson>[0]);
+  }
+
+  public async getSnapshot(): Promise<DaemonSnapshot> {
+    return this.callTool<DaemonSnapshot>("app_get_snapshot", {});
+  }
+
+  public async getRunDetail(
+    runId: string,
+    opts?: { afterSeq?: number; limit?: number }
+  ): Promise<RunDetailResponse> {
+    return this.callTool<RunDetailResponse>("app_get_run_detail", {
+      runId,
+      ...(opts?.afterSeq !== undefined ? { afterSeq: opts.afterSeq } : {}),
+      ...(opts?.limit !== undefined ? { limit: opts.limit } : {})
+    });
+  }
+
+  public async saveConfig(config: SubmuxConfig): Promise<SubmuxConfig> {
+    const res = await this.callTool<{ config: SubmuxConfig }>("app_save_config", { config });
+    return res.config;
+  }
+
+  public async probeBackends(force = false): Promise<Record<string, BackendProbeResult>> {
+    const res = await this.callTool<{ backends: Record<string, BackendProbeResult> }>(
+      "app_probe_backends",
+      { force }
+    );
+    return res.backends;
+  }
+
+  public async cancelRun(runId: string): Promise<{ cancelled: boolean; run: RunRecord }> {
+    return this.callTool<{ cancelled: boolean; run: RunRecord }>("app_cancel_run", { runId });
+  }
+
+  public async clearFinished(): Promise<{
+    removedRunIds: string[];
+    removedSessionIds: string[];
+  }> {
+    return this.callTool<{ removedRunIds: string[]; removedSessionIds: string[] }>(
+      "app_clear_finished",
+      {}
+    );
+  }
+}

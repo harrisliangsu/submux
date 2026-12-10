@@ -16,8 +16,12 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "build:core": "tsc -p tsconfig.json",
+    "build:ui": "vite build --config ui/vite.config.ts",
+    "build": "npm run build:core && npm run build:ui",
+    "typecheck:core": "tsc --noEmit -p tsconfig.typecheck.json",
+    "typecheck:ui": "tsc --noEmit -p ui/tsconfig.json",
+    "typecheck": "npm run typecheck:core && npm run typecheck:ui",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -29,7 +33,14 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   }
 }
