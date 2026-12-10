@@ -583,13 +583,17 @@ describe("RunScheduler invariants", () => {
     expect(cancelRes.run.status).toBe("cancelled");
     expect(scheduler.getRunningCount()).toBe(0);
 
-    // Confirm OS process is truly gone after SIGKILL escalation.
-    await sleep(30);
+    // Confirm OS process is truly gone after SIGKILL/taskkill escalation.
     let alive = true;
-    try {
-      process.kill(spawnedPid!, 0);
-    } catch {
-      alive = false;
+    const deadline = Date.now() + 600;
+    while (Date.now() < deadline) {
+      try {
+        process.kill(spawnedPid!, 0);
+        await sleep(25);
+      } catch {
+        alive = false;
+        break;
+      }
     }
     expect(alive).toBe(false);
   });
