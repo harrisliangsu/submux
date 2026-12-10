@@ -1,0 +1,290 @@
+# `submux` v0.1 架构设计文档
+
+> **一句话定位**：`submux`（SubAgent Multiplexer）是一个跨 Coding Agent 的本地子智能体路由与并发控制面——让 Antigravity、Codex CLI、Claude Code、Cursor 等任意主 Agent 共享同一套**触发策略、场景路由、并发排队与可视化控制台**。
+
+---
+
+## 一、v0.1 范围锁定与扩展边界
+
+| 维度 | v0.1 必做 | 架构预留（v0.2+ 平滑扩展） |
+|---|---|---|
+| **执行后端** | 本机 **Codex CLI**（`CodexCliAdapter`） | 统一 `BackendAdapter` 接口，后续零重构接入 Claude Code CLI、Direct-API（OpenAI / Anthropic / Gemini / Ollama） |
+| **技术栈与分发** | **Node.js (≥ 22) + TypeScript (ESM)** + Vite/React 单文件 UI，单 npm 包（`npx submux`） | 与官方 `@modelcontextprotocol/sdk` / `@modelcontextprotocol/ext-apps` 原生对齐 |
+| **UI 形态** | **一套 React 前端双模运行**：<br>① **官方 MCP App**（Antigravity 左侧栏全局页 `global` + 右侧辅助栏 `aux_pane` 原生内嵌，零 CDP 魔改）；<br>② **Localhost Web UI**（Codex CLI / Claude Code 等纯终端宿主浏览器打开） | 未来新增支持 SEP-1865 MCP Apps 的客户端自动获得原生内嵌体验 |
+| **触发与路由** | 触发模式（`explicit` / `profile` / `auto`）+ 单一抽象 **Profile**（内置 4 场景 + 自定义角色） | 项目级 `.submux.json` 局部覆盖 |
+| **并发治理** | 单机全局并发池 + FIFO 队列 + 无队头阻塞同工作区写互斥 + 原子取消/Stop | 按后端/供应商独立并发限流 + 可选 Git Worktree 隔离（v0.3） |
+
+---
+
+## 二、总体架构与进程拓扑
+
+核心设计原则：**Thin MCP Proxy 与单机调度 Daemon 解耦**。无论用户同时打开多少个 Antigravity 窗口、Codex 终端还是 Claude Code 会话，所有请求都汇入同一个本地 Daemon 实例，彻底解决纯 stdio MCP 跨窗口无法共享并发池、无法统一取消、易受宿主残缺 `PATH` 影响的顽疾。
+
+```mermaid
+flowchart TB
+  subgraph Hosts["多宿主客户端（同一套配置通用）"]
+    AGY["Antigravity (原生 MCP App + SKILL.md)"]
+    CX["Codex CLI (MCP stdio + Browser UI)"]
+    CC["Claude Code / Cursor (MCP stdio + Browser UI)"]
+  end
+
+  subgraph Entry["接入层（薄代理，极低启动开销）"]
+    PROXY["submux mcp (Thin stdio MCP Server)<br/>5 个模型工具 + 6 个 App-only 工具 + ui://submux/app.html"]
+  end
+
+  subgraph Daemon["单机本地守护进程 submuxd（按需自启 / 空闲自动休眠）"]
+    API["Loopback IPC / HTTP API (127.0.0.1 + Bearer Token)"]
+    CFG["Config & Policy Engine (config.json + Profile 解析 + 权限钳制)"]
+    SCHED["Concurrency Scheduler (全局槽位 + FIFO 队列 + 同目录写互斥)"]
+    STORE["Run Store (持久化运行记录、事件流与清理保护)"]
+    WEB["静态 Web UI 托管 (复用于浏览器端)"]
+    ADAPTERS["BackendAdapter Registry"]
+  end
+
+  subgraph Backends["执行后端层"]
+    CODEX["v0.1: CodexCliAdapter (codex exec --json / resume / 动态模型探测)"]
+    FUTURE["v0.2+: ClaudeCliAdapter / DirectApiAdapter"]
+  end
+
+  AGY -->|"MCP stdio + SEP-1865 MCP App"| PROXY
+  CX -->|"MCP stdio"| PROXY
+  CC -->|"MCP stdio"| PROXY
+  PROXY -->|"自动拉起或复用单一实例"| API
+  CX -.->|"submux ui 浏览器直连"| WEB
+  CC -.->|"submux ui 浏览器直连"| WEB
+  API --> CFG
+  API --> SCHED
+  API --> STORE
+  WEB --> API
+  SCHED --> ADAPTERS
+  ADAPTERS --> CODEX
+  ADAPTERS -.-> FUTURE
+```
+
+### Daemon 生命周期与安全边界
+- **按需自启、零空转消耗**：任意 `submux mcp` 或 `submux ui` 启动时检查 `~/.submux/daemon.lock`（记录 `pid`、`port`、随机 32 字节 `token`、版本号）并探测 `/health`；若未运行则以 detached 子进程拉起 `submuxd`；版本变更时平滑重启。
+- **空闲自动退出**：无 `queued`/`running` 任务且无活跃 SSE/MCP 连接持续超过 `idleExitMs`（默认 10 分钟）后自动优雅退出，杜绝后台空转吃 CPU。
+- **仅监听本机回环**：绑定 `127.0.0.1` 随机空闲端口，所有 API 强制校验 `Authorization: Bearer <token>`（`daemon.lock` 权限 `0600`），不暴露外网。
+- **崩溃自愈**：Daemon 重启扫描 Run Store 时，将历史残留的 `queued` / `running` 记录统一标记为 `stale`，**绝不自动重放写任务**。
+
+---
+
+## 三、仓库目录结构（TypeScript ESM 单仓）
+
+```text
+submux/
+├── package.json                  # 单 npm 包分发（bin: submux）
+├── tsconfig.json
+├── src/
+│   ├── cli/
+│   │   ├── index.ts              # submux [mcp | daemon | ui | init | status | doctor]
+│   │   └── init.ts               # 幂等写入 Antigravity 插件 / Codex / Claude / Cursor 配置
+│   ├── daemon/
+│   │   ├── server.ts             # Loopback HTTP + SSE 推流 + 静态 Web UI 托管
+│   │   ├── lifecycle.ts          # daemon.lock、按需自启、版本热换、空闲自动退出
+│   │   ├── scheduler.ts          # 并发池、FIFO 排队、无队头阻塞同目录写互斥、原子取消
+│   │   ├── policy.ts             # TriggerMode + Profile 路由解析 + 权限交集钳制
+│   │   ├── store.ts              # 持久化运行记录、流式事件日志、清理与保护
+│   │   └── workspace-lock.ts     # realpath / Git 根归并、父子路径冲突判定
+│   ├── adapters/
+│   │   ├── types.ts              # BackendAdapter 统一接口（v0.2 扩展锚点）
+│   │   └── codex-cli.ts          # v0.1 Codex CLI 探测、模型目录、exec/resume NDJSON 流解析
+│   ├── mcp/
+│   │   ├── server.ts             # Thin MCP Server（5 Model Tools + App-only Tools + ui:// resource）
+│   │   └── daemon-client.ts      # MCP Proxy 到 Daemon 的轻量客户端
+│   └── shared/
+│       ├── schema.ts             # Zod 强类型配置与 RPC Schema（前后端共享零漂移）
+│       └── types.ts
+├── ui/                           # 单文件前端（Vite + React + vite-plugin-singlefile）
+│   ├── index.html
+│   ├── vite.config.ts            # 构建为 dist/ui/app.html（单文件，满足 MCP App CSP）
+│   └── src/
+│       ├── transport/
+│       │   ├── index.ts          # 自动检测运行环境：MCP App vs Browser HTTP
+│       │   ├── mcp-app.ts        # @modelcontextprotocol/ext-apps (callServerTool + useHostStyles)
+│       │   └── http-daemon.ts    # Browser fetch + SSE
+│       ├── views/
+│       │   ├── QueueView.tsx     # 实时运行/排队/历史、流式日志、文件 Diff、一键 Stop
+│       │   ├── ProfilesView.tsx  # 触发模式 + 内置 4 Profile + 自定义 Profile 编辑器
+│       │   └── SettingsView.tsx  # 并发上限、写互斥、全局权限天花板、Codex 探测、多宿主接入
+│       └── App.tsx
+├── plugin/                       # Antigravity 原生插件模板（init 时物化到 ~/.gemini/config/plugins/submux/）
+│   ├── plugin.json
+│   ├── mcp_config.json
+│   ├── assets/logo.svg
+│   └── skills/submux/SKILL.md    # 通用 Agent Skill（Antigravity / Codex / Claude Code 复用）
+└── tests/
+    ├── scheduler.test.ts
+    ├── policy.test.ts
+    ├── codex-adapter.test.ts
+    ├── mcp-server.test.ts
+    └── init.test.ts
+```
+
+---
+
+## 四、配置模型与单一抽象（`Profile`）
+
+只保留**一个统一路由抽象：`Profile`（场景角色）**，配置文件存于 `~/.submux/config.json`（不保存任何 API Key）：
+
+```json
+{
+  "schemaVersion": 1,
+  "enabled": true,
+  "triggerMode": "profile",
+  "concurrency": {
+    "maxConcurrent": 2,
+    "serializeSameWorkspaceWrites": true,
+    "backendLimits": {
+      "codex": 2
+    }
+  },
+  "defaults": {
+    "backend": "codex",
+    "model": "gpt-6.2-sol",
+    "reasoningEffort": "high",
+    "permissionCeiling": "workspace-write",
+    "allowCallerOverride": false
+  },
+  "profiles": [
+    {
+      "id": "coding",
+      "name": "代码实现与重构",
+      "builtin": true,
+      "enabled": true,
+      "whenToUse": "跨文件代码实现、模块重构、功能补齐",
+      "backend": "codex",
+      "model": "gpt-6.2-sol",
+      "reasoningEffort": "high",
+      "permission": "workspace-write"
+    },
+    {
+      "id": "review",
+      "name": "代码审查与第二意见",
+      "builtin": true,
+      "enabled": true,
+      "whenToUse": "Diff 深度审查、架构与边界缺陷复核（严格只读）",
+      "backend": "codex",
+      "model": "gpt-6.2-astra",
+      "reasoningEffort": "max",
+      "permission": "read-only"
+    },
+    {
+      "id": "research",
+      "name": "代码库探索与调研",
+      "builtin": true,
+      "enabled": true,
+      "whenToUse": "大范围代码检索、调用链梳理、日志分析（严格只读）",
+      "backend": "codex",
+      "model": "gpt-6.2-sol",
+      "reasoningEffort": "low",
+      "permission": "read-only"
+    },
+    {
+      "id": "testing",
+      "name": "测试与排错",
+      "builtin": true,
+      "enabled": true,
+      "whenToUse": "执行单测、复现故障、验证修复",
+      "backend": "codex",
+      "model": "gpt-6.2-sol",
+      "reasoningEffort": "medium",
+      "permission": "workspace-exec"
+    }
+  ]
+}
+```
+
+### 关键策略不变量
+1. **三档触发模式（`triggerMode`）**：
+   - `explicit`（仅显式触发）：仅当用户明确要求调用外部子智能体时由主会话委派；
+   - `profile`（按场景触发，推荐默认）：仅启用的 `profiles` 允许委派，**服务端对未启用的 `profile` 硬拒绝并返回 `PROFILE_DISABLED`**；
+   - `auto`（自主委派）：由主模型按 `SKILL.md` 自主判断。
+2. **显式解析、绝不静默降级**：
+   - 命中 `profile` 时，按 `profile -> defaults` 建立配置基线；是否允许调用方覆盖模型/思考深度由 `allowCallerOverride` 控制。
+   - 后端不可用或模型非法时，直接返回明确错误码（`BACKEND_UNAVAILABLE` / `INVALID_MODEL`），绝不静默换模型。
+3. **权限硬天花板**：
+   - 实际执行权限 = `clamp(requested ?? defaultForLaunch, profile.permission, defaults.permissionCeiling, adapter.supportedPermissions)`；
+   - 省略 `permission` 启动时默认最高只给 `workspace-write`（即使全局上限为 `full-access`）。
+
+---
+
+## 五、并发调度与排队引擎
+
+### 1. 状态机与槽位合同
+```text
+enqueue -> [queued] --(acquire slot + write lock)--> [running] --> [completed | failed | cancelled | timed_out]
+               \                                        \
+                `--(UI Stop / submux_cancel)-----------> [cancelled]   (进程异常退出重启 -> [stale])
+```
+- **一次受理固定 `(sessionId, runId)`**：在入队瞬间分配不可变 `runId`；续写新轮次时保留上一轮历史，按新 `runId` 查询绝不误回旧的 `completed` 结果。
+- **仅新建执行轮次占槽**：`submux_wait`、状态查询、日志拉取永不占槽；`maxConcurrent = 1` 时对已完成 session 的续写不会自锁。
+- **无队头阻塞的同工作区写互斥**（`serializeSameWorkspaceWrites: true`）：
+  - 锁键基于 `realpathSync(cwd)` 与最近 `.git` 根归一化，并检测父子目录包含关系（`/repo` 与 `/repo/packages/a` 互斥）；
+  - `read-only` 任务不申请写锁，可按最大并发自由并行；
+  - 扫描队列采用**「最早可执行任务优先，冲突写根内保序」**，并发槽与写锁原子获取（等锁绝不空占槽位）。
+
+### 2. 双时钟与取消语义
+- **`waitMs`（单次工具等待）**：默认 `0` 或显式 `50..150000ms`（严格低于宿主 180s MCP 硬限）；超时返回当前观测状态（`queued` 含 `queuePosition`，或 `running`），后台继续推进。
+- **`timeoutMs` / `idleTimeoutMs`**：严格从 `queued → running` 获得槽位起算，不将排队时间计入执行超时。
+- **取消语义严格分离**：
+  - MCP `notifications/cancelled` 仅中止当前工具等待，不杀后台任务；
+  - `submux_cancel(runId)` / UI **Stop**：排队态原子出队置 `cancelled`（保证实际启动次数为 0）；运行态 `SIGTERM` 宽限 3s 后 `SIGKILL` 进程组。
+- **清理保护**：「清空已完成」仅清理终态记录，绝不删除 `queued` 或 `running` 会话。
+
+---
+
+## 六、Backend Adapter 抽象与 v0.1 Codex CLI 适配器
+
+```ts
+export interface BackendAdapter {
+  readonly id: string; // 'codex' | 'claude' | 'direct-api'
+  probe(opts?: { force?: boolean }): Promise<BackendProbeResult>;
+  run(req: AdapterRunRequest, onEvent: (ev: RunStreamEvent) => void, signal: AbortSignal): Promise<AdapterRunResult>;
+}
+```
+
+### v0.1 `CodexCliAdapter` 要点
+- **干净环境探测**：由 Daemon 探测本机 `codex` 二进制（含登录 Shell `PATH` 补齐、常见路径与用户覆盖路径），避开宿主受限 stdio 环境。
+- **动态模型与思考深度目录**：探测 Codex 支持的模型 slug 与 `supportedReasoningEfforts`（60s 缓存 + 手动刷新），UI 直接下拉选择，绝不手填 slug。
+- **流式执行与续写**：以 `shell: false` 启动 `codex exec --json` / `codex exec resume <threadId>`，实时将 NDJSON 映射为统一 `RunStreamEvent`（`phase` / `thinking` / `tool_start` / `tool_end` / `delta` / `usage` / `diff_summary` / `done` / `error`）。
+
+---
+
+## 七、MCP 工具契约与双模 UI（MCP App + Localhost Web UI）
+
+### 1. 模型可见工具（仅 5 个，极简容错 Schema）
+| 工具名 | 用途 | 关键参数 |
+|---|---|---|
+| `submux_status` | 查启用状态、触发模式、已启用 Profile、模型目录、并发占用与活跃/排队任务 | `includeModels?`、`cwd?` |
+| `submux_run` | 派发新任务或续接已有会话 | `prompt`、`cwd`、`profile?`、`model?`、`reasoningEffort?`、`permission?`、`sessionId?`、`batchId?`、`async?`、`waitMs?`、`timeoutMs?` |
+| `submux_wait` | 等待单任务或批次（`until: "all" \| "any"`） | `runIds?`、`batchId?`、`until?`、`waitMs?` |
+| `submux_cancel` | 显式停止/取消排队中或运行中的任务 | `runId` |
+| `submux_open_ui` | 打开交互控制台（`{}` 空参可开），声明 `ui://submux/app.html` 与 `entrypoints: [aux_pane, global]` | `view?`、`runId?` |
+
+### 2. App-only 工具（`visibility: ["app"]`，对大模型隐藏）
+`app_get_snapshot`、`app_get_run_detail`（按需拉大日志/Diff，避开 1 MiB 轨迹上限）、`app_save_config`（编辑即落盘）、`app_probe_backends`、`app_cancel_run`、`app_clear_finished`。
+
+### 3. 一套前端双模运行
+- **单文件构建**：`dist/ui/app.html`（`vite-plugin-singlefile`，兼容 `default-src 'none'` 严格 CSP）。
+- **主题自适应**：MCP App 内通过 `@modelcontextprotocol/ext-apps/react`（`useHostStyles`）自动跟随 Antigravity 深浅色与 CSS 变量；浏览器端自动回退同名变量。
+- **3 个核心视图**：
+  1. **Queue & Runs**：并发槽位条（`运行中 X / 上限 Y · 排队 Z`）、实时任务卡、展开看流式日志与文件 Diff、一键 Stop；
+  2. **Profiles & Routing**：三档触发模式 + 内置 4 场景卡 + 自定义角色弹窗；
+  3. **Settings & Backends**：最大并发、同目录写互斥、全局权限天花板、Codex 探测与多宿主接入状态。
+
+---
+
+## 八、跨宿主一键接入（`npx submux init`）
+
+- `--target antigravity`：在 `~/.gemini/config/plugins/submux/` 生成官方插件目录（`plugin.json`、`mcp_config.json`、`skills/submux/SKILL.md`、`assets/logo.svg`），零重启生效。
+- `--target codex` / `claude` / `cursor`：幂等合并 MCP 配置与 `SKILL.md`，绝不覆写用户已有配置；终端宿主可随时运行 `submux ui` 打开同款控制台。
+
+---
+
+## 九、v0.1 实施里程碑
+
+- **M1**：仓库骨架、Zod Schema、`workspace-lock.ts`、`scheduler.ts`、`store.ts`、`daemon/server.ts` + `lifecycle.ts` + 全套调度器边界单测。
+- **M2**：`BackendAdapter`、`CodexCliAdapter`、`mcp/server.ts`（5 Model Tools + 6 App-only Tools + `ui://` 资源）+ 协议与适配器单测。
+- **M3**：`ui/` 单文件 React 双模控制台（MCP App + Localhost Web UI）+ Antigravity 真机侧栏与浏览器双端验收。
+- **M4**：`submux init` 多宿主幂等接入、`SKILL.md`、跨平台 CI（Ubuntu / macOS / Windows）与文档打磨。
