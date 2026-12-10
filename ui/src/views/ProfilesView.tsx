@@ -359,46 +359,74 @@ export function ProfilesView({
               />
             </label>
 
-            <div className="smx-grid-3" style={{ gridTemplateColumns: "1fr 1fr" }}>
-              <label className="smx-label">
-                Model
-                <select
-                  className="smx-select smx-mono"
-                  value={editingProfile.model}
-                  onChange={(e) =>
-                    setEditingProfile({ ...editingProfile, model: e.target.value })
-                  }
-                >
-                  {getModelChoices(editingProfile.backend, editingProfile.model, backends).map(
-                    (m) => (
-                      <option key={m.slug} value={m.slug}>
-                        {m.slug}
-                      </option>
-                    )
-                  )}
-                </select>
-              </label>
+            {(() => {
+              const modalModels = getModelChoices(
+                editingProfile.backend,
+                editingProfile.model,
+                backends
+              );
+              const selectedModalModel =
+                modalModels.find((m) => m.slug === editingProfile.model) ?? modalModels[0];
+              const modalEfforts = selectedModalModel?.efforts.includes(
+                editingProfile.reasoningEffort
+              )
+                ? selectedModalModel.efforts
+                : [
+                    editingProfile.reasoningEffort,
+                    ...(selectedModalModel?.efforts ?? FALLBACK_EFFORTS)
+                  ];
 
-              <label className="smx-label">
-                Reasoning Effort
-                <select
-                  className="smx-select smx-mono"
-                  value={editingProfile.reasoningEffort}
-                  onChange={(e) =>
-                    setEditingProfile({
-                      ...editingProfile,
-                      reasoningEffort: e.target.value
-                    })
-                  }
-                >
-                  {FALLBACK_EFFORTS.map((eff) => (
-                    <option key={eff} value={eff}>
-                      {eff}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+              return (
+                <div className="smx-grid-3" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                  <label className="smx-label">
+                    Model
+                    <select
+                      className="smx-select smx-mono"
+                      value={editingProfile.model}
+                      onChange={(e) => {
+                        const nextSlug = e.target.value;
+                        const nextModel = modalModels.find((m) => m.slug === nextSlug);
+                        const nextEffort =
+                          nextModel && !nextModel.efforts.includes(editingProfile.reasoningEffort)
+                            ? (nextModel.efforts[0] ?? editingProfile.reasoningEffort)
+                            : editingProfile.reasoningEffort;
+                        setEditingProfile({
+                          ...editingProfile,
+                          model: nextSlug,
+                          reasoningEffort: nextEffort
+                        });
+                      }}
+                    >
+                      {modalModels.map((m) => (
+                        <option key={m.slug} value={m.slug}>
+                          {m.slug}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="smx-label">
+                    Reasoning Effort
+                    <select
+                      className="smx-select smx-mono"
+                      value={editingProfile.reasoningEffort}
+                      onChange={(e) =>
+                        setEditingProfile({
+                          ...editingProfile,
+                          reasoningEffort: e.target.value
+                        })
+                      }
+                    >
+                      {modalEfforts.map((eff) => (
+                        <option key={eff} value={eff}>
+                          {eff}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              );
+            })()}
 
             <label className="smx-label">
               Permission Level
