@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { CodexCliAdapter } from "../adapters/codex-cli.js";
+import { AdapterRegistry } from "../adapters/types.js";
 import {
   probeDaemonHealth,
   readDaemonLock,
@@ -25,10 +27,14 @@ async function runDaemonCommand(args: string[]): Promise<void> {
   const idleExitMsOverride =
     idleRaw !== undefined ? Number.parseInt(idleRaw, 10) : undefined;
 
+  const adapters = new AdapterRegistry();
+  adapters.register(new CodexCliAdapter());
+
   const daemon = createDaemonServer({
     dataDir,
     port: Number.isFinite(port) ? port : 0,
     version,
+    adapters,
     ...(idleExitMsOverride !== undefined && Number.isFinite(idleExitMsOverride)
       ? { idleExitMsOverride }
       : {}),

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { ZodError } from "zod";
+import type { AdapterRegistry } from "../adapters/types.js";
 import {
   EnqueueRunRequestSchema,
   SUBMUX_VERSION,
@@ -42,6 +43,7 @@ export interface DaemonServerOptions {
   host?: string;
   port?: number;
   version?: string;
+  adapters?: AdapterRegistry;
   executor?: RunExecutor;
   getBackendProbe?: (backendId: string) => BackendProbeResult | undefined;
   uiHtmlPath?: string;
@@ -133,6 +135,7 @@ export class DaemonServer {
 
   private readonly host: string;
   private readonly requestedPort: number;
+  private readonly adapters?: AdapterRegistry;
   private readonly getBackendProbe?: (backendId: string) => BackendProbeResult | undefined;
   private readonly uiHtmlPath?: string;
   private readonly idleExitMsOverride?: number;
@@ -160,6 +163,7 @@ export class DaemonServer {
     this.requestedPort = options.port ?? 0;
     this.dataDir = resolveSubmuxHome(options.dataDir);
     this.version = options.version ?? SUBMUX_VERSION;
+    this.adapters = options.adapters;
     this.getBackendProbe = options.getBackendProbe;
     this.uiHtmlPath = options.uiHtmlPath;
     this.idleExitMsOverride = options.idleExitMsOverride;
@@ -179,10 +183,14 @@ export class DaemonServer {
       }
     });
 
+    const executor =
+      options.executor ??
+      (this.adapters ? this.adapters.createRunExecutor() : defaultUnconfiguredExecutor);
+
     this.scheduler = new RunScheduler({
       store: this.store,
       config,
-      executor: options.executor ?? defaultUnconfiguredExecutor,
+      executor,
       onActivity: () => {
         this.idleMonitor.touch();
       }
@@ -341,7 +349,35 @@ export class DaemonServer {
       }
 
       if (method === "GET" && pathname === "/api/snapshot") {
-        sendJson(res, 200, this.scheduler.getSnapshot());
+        const snapshot = this.scheduler.getSnapshot();
+        if (this.adapters) {
+          snapshot.backends = this.adapters.getAllCachedProbes();
+        }
+        sendJson(res, 200, snapshot);
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/backends") {
+        const backends = this.adapters ? await this.adapters.probeAll({ force: false }) : {};
+        sendJson(res, 200, { backends });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/backends/probe") {
+        const raw = (await readJsonBody(req)) as { force?: boolean; backend?: string };
+        const force = raw.force === true;
+        if (!this.adapters) {
+          sendJson(res, 200, { backends: {} });
+          return;
+        }
+        if (typeof raw.backend === "string" && raw.backend.trim()) {
+          const id = raw.backend.trim();
+          const probed = await this.adapters.probe(id, { force });
+          sendJson(res, 200, { backends: { [id]: probed } });
+          return;
+        }
+        const backends = await this.adapters.probeAll({ force });
+        sendJson(res, 200, { backends });
         return;
       }
 
@@ -399,8 +435,20 @@ export class DaemonServer {
           inheritedProfileId = session.profileId;
         }
 
-        const resolvedPolicy = resolveRunPolicy(this.scheduler.getConfig(), parsed, {
-          ...(this.getBackendProbe ? { getBackendProbe: this.getBackendProbe } : {}),
+        const currentConfig = this.scheduler.getConfig();
+        let probeLookup = this.getBackendProbe;
+        if (!probeLookup && this.adapters) {
+          const targetProfileId = parsed.profile ?? inheritedProfileId;
+          const targetProfile = targetProfileId
+            ? currentConfig.profiles.find((p) => p.id === targetProfileId)
+            : undefined;
+          const targetBackend = targetProfile?.backend ?? currentConfig.defaults.backend;
+          const probed = await this.adapters.probe(targetBackend);
+          probeLookup = (id) => (id === targetBackend ? probed : this.adapters?.getCachedProbe(id));
+        }
+
+        const resolvedPolicy = resolveRunPolicy(currentConfig, parsed, {
+          ...(probeLookup ? { getBackendProbe: probeLookup } : {}),
           ...(inheritedProfileId ? { inheritedProfileId } : {})
         });
 

@@ -149,6 +149,7 @@ export interface DaemonSnapshot {
     serializeSameWorkspaceWrites: boolean;
     activeLocks: Array<{ runId: string; workspaceKey: string }>;
   };
+  backends?: Record<string, BackendProbeResult>;
   runs: RunRecord[];
   sessions: SessionRecord[];
 }
