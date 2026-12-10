@@ -508,15 +508,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     }
   );
 
-  // 5. submux_open_ui (Official SEP-1865 MCP App Entrypoint, Invariant 9)
-  const openUiMeta = {
-    resourceUri: SUBMUX_APP_RESOURCE_URI,
-    visibility: ["model", "app"] as Array<"model" | "app">,
-    entrypoints: [
-      { type: "aux_pane", title: "Submux" },
-      { type: "global", title: "Submux" }
-    ]
-  };
+  // 5. submux_open_ui (Official SEP-1865 + Antigravity MCP App Entrypoints, Invariant 9)
+  const openUiEntrypoints = [
+    { type: "aux_pane", title: "Submux" },
+    { type: "global", title: "Submux" }
+  ];
 
   registerAppTool(
     server,
@@ -541,7 +537,13 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         readOnlyHint: true
       },
       _meta: {
-        ui: openUiMeta
+        ui: {
+          resourceUri: SUBMUX_APP_RESOURCE_URI,
+          visibility: ["model", "app"] as Array<"model" | "app">
+        },
+        "com.google.antigravity/ui": {
+          entrypoints: openUiEntrypoints
+        }
       }
     },
     async (args) => {

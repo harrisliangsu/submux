@@ -264,7 +264,9 @@ export function mapPermissionToCodexArgs(permission: PermissionLevel): string[] 
     case "workspace-write":
       return ["--sandbox", "workspace-write"];
     case "workspace-exec":
-      return ["--sandbox", "workspace-write", "--full-auto"];
+      // Codex CLI >= 0.175 removed `--full-auto`; pair workspace-write sandbox
+      // with explicit non-interactive approval policy instead.
+      return ["--sandbox", "workspace-write", "-c", "approval_policy=never"];
     case "full-access":
       return ["--sandbox", "danger-full-access"];
   }
@@ -276,8 +278,13 @@ export function buildCodexExecArgs(req: AdapterRunRequest): string[] {
   const skipGitArgs = insideGitRepo ? [] : ["--skip-git-repo-check"];
 
   if (req.backendThreadId) {
+    // Place parent `codex exec` options (`--sandbox`, `--cd`, `-c`) BEFORE `resume`
+    // because `codex exec resume` itself rejects `--sandbox` and `--cd`.
     return [
       "exec",
+      ...permissionArgs,
+      "--cd",
+      req.cwd,
       "resume",
       req.backendThreadId,
       "--json",
@@ -285,7 +292,6 @@ export function buildCodexExecArgs(req: AdapterRunRequest): string[] {
       req.model,
       "-c",
       `model_reasoning_effort=${req.reasoningEffort}`,
-      ...permissionArgs,
       ...skipGitArgs,
       "-"
     ];

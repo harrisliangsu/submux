@@ -51,8 +51,18 @@ if (args[0] === "exec") {
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (c) => { prompt += c; });
   process.stdin.on("end", () => {
-    const isResume = args[1] === "resume";
-    const threadId = isResume ? args[2] : "thread_mock_123";
+    const resumeIdx = args.indexOf("resume");
+    const isResume = resumeIdx !== -1;
+    const threadId = isResume ? args[resumeIdx + 1] : "thread_mock_123";
+
+    if (args.includes("--full-auto")) {
+      console.error("error: unexpected argument '--full-auto' found");
+      process.exit(2);
+    }
+    if (isResume && args.indexOf("--sandbox") > resumeIdx) {
+      console.error("error: unexpected argument '--sandbox' found after resume");
+      process.exit(2);
+    }
 
     if (prompt.includes("HANG_FOREVER")) {
       console.log(JSON.stringify({ type: "thread.started", thread_id: threadId }));
@@ -159,6 +169,12 @@ describe("CodexCliAdapter helpers", () => {
     });
     expect(resumeArgs).toEqual([
       "exec",
+      "--sandbox",
+      "workspace-write",
+      "-c",
+      "approval_policy=never",
+      "--cd",
+      dir,
       "resume",
       "thread_abc",
       "--json",
@@ -166,9 +182,6 @@ describe("CodexCliAdapter helpers", () => {
       "gpt-6.2-sol",
       "-c",
       "model_reasoning_effort=medium",
-      "--sandbox",
-      "workspace-write",
-      "--full-auto",
       "--skip-git-repo-check",
       "-"
     ]);
@@ -176,6 +189,21 @@ describe("CodexCliAdapter helpers", () => {
 
   it("parses Codex NDJSON events into unified RunStreamEvents", () => {
     expect(parseCodexJsonLine("not json")).toBeUndefined();
+
+    // Real codex-cli >= 0.175 emits non-fatal config/hook notices as item.type="error";
+    // these must never be treated as fatal run errors.
+    expect(
+      parseCodexJsonLine(
+        JSON.stringify({
+          type: "item.completed",
+          item: {
+            id: "item_0",
+            type: "error",
+            message: "Under-development features enabled..."
+          }
+        })
+      )
+    ).toBeUndefined();
 
     const started = parseCodexJsonLine(
       JSON.stringify({ type: "thread.started", thread_id: "thr_9" })

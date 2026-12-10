@@ -168,11 +168,14 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
 
     // Verify submux_open_ui entrypoints & empty `{}` invocation (Invariant 9).
     const openUiTool = tools.find((t) => t.name === "submux_open_ui")!;
-    const openUiMeta = (openUiTool._meta as {
-      ui?: { resourceUri?: string; entrypoints?: Array<{ type: string; title: string }> };
-    })?.ui;
-    expect(openUiMeta?.resourceUri).toBe(SUBMUX_APP_RESOURCE_URI);
-    expect(openUiMeta?.entrypoints).toEqual([
+    const openUiRawMeta = openUiTool._meta as {
+      ui?: { resourceUri?: string; visibility?: string[] };
+      "ui/resourceUri"?: string;
+      "com.google.antigravity/ui"?: { entrypoints?: Array<{ type: string; title: string }> };
+    };
+    expect(openUiRawMeta?.ui?.resourceUri).toBe(SUBMUX_APP_RESOURCE_URI);
+    expect(openUiRawMeta?.["ui/resourceUri"]).toBe(SUBMUX_APP_RESOURCE_URI);
+    expect(openUiRawMeta?.["com.google.antigravity/ui"]?.entrypoints).toEqual([
       { type: "aux_pane", title: "Submux" },
       { type: "global", title: "Submux" }
     ]);
