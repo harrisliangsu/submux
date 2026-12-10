@@ -11,6 +11,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { resolveWorkspaceKey } from "../daemon/workspace-lock.js";
+import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import {
   PermissionLevelSchema,
   ProfileIdSchema,
@@ -523,7 +524,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         "Open the interactive Submux concurrency, routing profiles, and backend settings console.",
       inputSchema: {
         view: z
-          .enum(["queue", "profiles", "settings"])
+          .enum(["queue", "profiles", "agents", "settings"])
           .optional()
           .describe("Initial console tab to focus (default: queue)."),
         runId: z
@@ -724,6 +725,35 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         return formatSuccess({
           removedRunIds: result.removedRunIds,
           removedSessionIds: result.removedSessionIds
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 7. app_open_web_ui (App-only: returns authenticated loopback Web UI URL & optional OS browser launch)
+  registerAppTool(
+    server,
+    "app_open_web_ui",
+    {
+      title: "App: Open Web UI",
+      description:
+        "Resolve the authenticated local Web UI URL for opening in an external browser (hidden from LLMs so the daemon Bearer token never enters model context).",
+      inputSchema: {
+        launchBrowser: z.boolean().optional()
+      },
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const { url, port } = await daemonClient.getWebUiUrl();
+        const launched = args?.launchBrowser === true ? openLoopbackUrlInBrowser(url) : false;
+        return formatSuccess({
+          url,
+          port,
+          launched
         });
       } catch (err) {
         return formatError(err);

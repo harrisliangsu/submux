@@ -162,6 +162,7 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       "app_clear_finished",
       "app_get_run_detail",
       "app_get_snapshot",
+      "app_open_web_ui",
       "app_probe_backends",
       "app_save_config"
     ]);
@@ -427,6 +428,17 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       await client.callTool({ name: "app_save_config", arguments: { config: snap1.config } })
     );
     expect(saved.config.concurrency.maxConcurrent).toBe(5);
+
+    // app_open_web_ui returns authenticated loopback URL (without launching a browser in tests).
+    const webUi = parseToolJson<{ url: string; port: number; launched: boolean }>(
+      await client.callTool({
+        name: "app_open_web_ui",
+        arguments: { launchBrowser: false }
+      })
+    );
+    expect(webUi.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{64}$/i);
+    expect(webUi.port).toBeGreaterThan(0);
+    expect(webUi.launched).toBe(false);
 
     // app_clear_finished removes completed runs.
     const cleared = parseToolJson<{ removedRunIds: string[] }>(

@@ -62,7 +62,9 @@ export class McpAppTransport implements TransportAdapter {
 
   private app?: App;
   private initialOpenListeners = new Set<(ctx: InitialOpenContext) => void>();
+  private hostLocaleListeners = new Set<(locale: string) => void>();
   private pendingInitialOpen?: InitialOpenContext;
+  private lastHostLocale?: string;
   private connected = false;
 
   public async connect(): Promise<void> {
@@ -77,6 +79,9 @@ export class McpAppTransport implements TransportAdapter {
     // Register handlers BEFORE connect() so initial tool result & theme are never missed.
     app.onhostcontextchanged = (ctx) => {
       applyHostContextStyles(ctx);
+      if (ctx?.locale) {
+        this.emitHostLocale(ctx.locale);
+      }
     };
 
     app.ontoolresult = (result) => {
@@ -106,7 +111,28 @@ export class McpAppTransport implements TransportAdapter {
     this.app = app;
     this.connected = true;
 
-    applyHostContextStyles(app.getHostContext());
+    const hostCtx = app.getHostContext();
+    applyHostContextStyles(hostCtx);
+    if (hostCtx?.locale) {
+      this.emitHostLocale(hostCtx.locale);
+    }
+  }
+
+  private emitHostLocale(locale: string): void {
+    this.lastHostLocale = locale;
+    for (const listener of this.hostLocaleListeners) {
+      listener(locale);
+    }
+  }
+
+  public onHostLocaleChange(listener: (locale: string) => void): () => void {
+    this.hostLocaleListeners.add(listener);
+    if (this.lastHostLocale) {
+      listener(this.lastHostLocale);
+    }
+    return () => {
+      this.hostLocaleListeners.delete(listener);
+    };
   }
 
   public disconnect(): void {
@@ -173,5 +199,32 @@ export class McpAppTransport implements TransportAdapter {
       "app_clear_finished",
       {}
     );
+  }
+
+  public async openWebUi(): Promise<{ url: string; opened: boolean }> {
+    if (!this.app) {
+      await this.connect();
+    }
+    const info = await this.callTool<{ url: string; port: number; launched: boolean }>(
+      "app_open_web_ui",
+      { launchBrowser: false }
+    );
+
+    if (this.app?.getHostCapabilities()?.openLinks) {
+      try {
+        const res = await this.app.openLink({ url: info.url });
+        if (!res?.isError) {
+          return { url: info.url, opened: true };
+        }
+      } catch {
+        // Fall through to local OS browser launch when host rejects loopback URLs.
+      }
+    }
+
+    const fallback = await this.callTool<{ url: string; port: number; launched: boolean }>(
+      "app_open_web_ui",
+      { launchBrowser: true }
+    );
+    return { url: fallback.url, opened: fallback.launched };
   }
 }

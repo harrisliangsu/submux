@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { CodexCliAdapter } from "../adapters/codex-cli.js";
 import { AdapterRegistry } from "../adapters/types.js";
@@ -11,6 +10,7 @@ import {
 } from "../daemon/lifecycle.js";
 import { createDaemonServer } from "../daemon/server.js";
 import { resolveDefaultUiHtmlPath, runStdioMcpServer } from "../mcp/server.js";
+import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import { SUBMUX_VERSION } from "../shared/schema.js";
 import {
   INIT_TARGETS,
@@ -25,27 +25,6 @@ function parseFlagValue(args: string[], flag: string): string | undefined {
     return undefined;
   }
   return args[idx + 1];
-}
-
-function tryOpenBrowser(url: string): void {
-  const [cmd, cmdArgs] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
-  try {
-    const child = spawn(cmd, cmdArgs, {
-      detached: true,
-      stdio: "ignore",
-      shell: false,
-      windowsHide: true
-    });
-    child.on("error", () => {});
-    child.unref();
-  } catch {
-    // URL is already printed to stdout as fallback.
-  }
 }
 
 async function runDaemonCommand(args: string[]): Promise<void> {
@@ -99,7 +78,7 @@ async function runUiCommand(args: string[]): Promise<void> {
   const url = `http://127.0.0.1:${lock.port}/#token=${lock.token}`;
   console.log(`Submux Localhost Web UI: ${url}`);
   if (!noOpen) {
-    tryOpenBrowser(url);
+    openLoopbackUrlInBrowser(url);
   }
 }
 

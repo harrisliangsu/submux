@@ -1,16 +1,18 @@
-import { useState } from "react";
 import type {
-  BackendProbeResult,
   PermissionLevel,
-  SubmuxConfig
+  SubmuxConfig,
+  UiLocale
 } from "../../../src/shared/types.js";
+import type { UiMessages } from "../i18n.js";
+import type { TransportMode } from "../transport/index.js";
 
 export interface SettingsViewProps {
   config: SubmuxConfig;
-  backends: Record<string, BackendProbeResult>;
+  messages: UiMessages;
+  mode: TransportMode;
   saving: boolean;
   onSaveConfig: (next: SubmuxConfig) => Promise<void>;
-  onProbeBackends: (force: boolean) => Promise<void>;
+  onOpenWebUi?: () => Promise<void>;
 }
 
 const PERMISSION_OPTIONS: PermissionLevel[] = [
@@ -20,60 +22,66 @@ const PERMISSION_OPTIONS: PermissionLevel[] = [
   "full-access"
 ];
 
-const IDLE_EXIT_OPTIONS = [
-  { label: "1 minute", ms: 60_000 },
-  { label: "5 minutes", ms: 300_000 },
-  { label: "10 minutes (Default)", ms: 600_000 },
-  { label: "30 minutes", ms: 1_800_000 },
-  { label: "60 minutes", ms: 3_600_000 }
-];
-
-const HOST_INSTALL_COMMANDS = [
-  { host: "Antigravity (Native MCP App Plugin)", cmd: "npx submux init --target antigravity" },
-  { host: "Codex CLI (MCP + SKILL.md)", cmd: "npx submux init --target codex" },
-  { host: "Claude Code (MCP + SKILL.md)", cmd: "npx submux init --target claude" },
-  { host: "Cursor (MCP + Rules)", cmd: "npx submux init --target cursor" }
-];
+const LOCALE_OPTIONS: UiLocale[] = ["zh-CN", "en", "auto"];
 
 export function SettingsView({
   config,
-  backends,
+  messages,
+  mode,
   saving,
   onSaveConfig,
-  onProbeBackends
+  onOpenWebUi
 }: SettingsViewProps) {
-  const [probing, setProbing] = useState(false);
-
-  const handleProbe = async (): Promise<void> => {
-    setProbing(true);
-    try {
-      await onProbeBackends(true);
-    } finally {
-      setProbing(false);
-    }
-  };
-
-  const codexProbe = backends.codex;
+  const s = messages.settings;
+  const currentLocale: UiLocale = config.ui?.locale ?? "zh-CN";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <section className="smx-panel">
         <div className="smx-section-head">
           <div>
-            <h2 className="smx-section-title">Concurrency & Safety Policies</h2>
+            <h2 className="smx-section-title">{s.policyTitle}</h2>
             <div className="smx-muted">
-              Changes are persisted eagerly to <code className="smx-mono">~/.submux/config.json</code>.
+              {s.policyDescBeforeCode}
+              <code className="smx-mono">~/.submux/config.json</code>
+              {s.policyDescAfterCode}
             </div>
           </div>
-          {saving && <span className="smx-badge smx-badge-info">Saving...</span>}
+          {saving && <span className="smx-badge smx-badge-info">{s.saving}</span>}
         </div>
 
         <div className="smx-setting-row">
           <div className="smx-setting-info">
-            <strong>Max Concurrent Subagents</strong>
-            <span className="smx-muted">
-              Global execution slot cap shared across all connected IDE and CLI windows.
-            </span>
+            <strong>{s.languageTitle}</strong>
+            <span className="smx-muted">{s.languageDesc}</span>
+          </div>
+          <select
+            id="select-ui-locale"
+            className="smx-select"
+            style={{ width: "215px", maxWidth: "100%" }}
+            value={currentLocale}
+            onChange={(e) =>
+              void onSaveConfig({
+                ...config,
+                ui: {
+                  ...config.ui,
+                  locale: e.target.value as UiLocale
+                }
+              })
+            }
+          >
+            {LOCALE_OPTIONS.map((loc) => (
+              <option key={loc} value={loc}>
+                {s.languageOptions[loc]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.maxConcurrentTitle}</strong>
+            <span className="smx-muted">{s.maxConcurrentDesc}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <input
@@ -104,10 +112,8 @@ export function SettingsView({
 
         <div className="smx-setting-row">
           <div className="smx-setting-info">
-            <strong>Serialize Same-Workspace Writes</strong>
-            <span className="smx-muted">
-              Normalizes paths via realpath + nearest .git root and prevents overlapping parent/child writes while letting read-only runs bypass locks.
-            </span>
+            <strong>{s.serializeWritesTitle}</strong>
+            <span className="smx-muted">{s.serializeWritesDesc}</span>
           </div>
           <label className="smx-switch">
             <input
@@ -130,15 +136,13 @@ export function SettingsView({
 
         <div className="smx-setting-row">
           <div className="smx-setting-info">
-            <strong>Global Permission Ceiling</strong>
-            <span className="smx-muted">
-              Hard upper bound across all profiles. Omitting permission on launch always defaults to workspace-write even when set to full-access.
-            </span>
+            <strong>{s.permissionCeilingTitle}</strong>
+            <span className="smx-muted">{s.permissionCeilingDesc}</span>
           </div>
           <select
             id="select-permission-ceiling"
             className="smx-select"
-            style={{ width: "175px" }}
+            style={{ width: "215px", maxWidth: "100%" }}
             value={config.defaults.permissionCeiling}
             onChange={(e) =>
               void onSaveConfig({
@@ -152,7 +156,7 @@ export function SettingsView({
           >
             {PERMISSION_OPTIONS.map((perm) => (
               <option key={perm} value={perm}>
-                {perm}
+                {messages.permissions[perm]}
               </option>
             ))}
           </select>
@@ -160,10 +164,8 @@ export function SettingsView({
 
         <div className="smx-setting-row">
           <div className="smx-setting-info">
-            <strong>Allow Caller Model/Effort Override</strong>
-            <span className="smx-muted">
-              When disabled, callers must use each Profile&apos;s pinned model and reasoning effort.
-            </span>
+            <strong>{s.callerOverrideTitle}</strong>
+            <span className="smx-muted">{s.callerOverrideDesc}</span>
           </div>
           <label className="smx-switch">
             <input
@@ -186,15 +188,13 @@ export function SettingsView({
 
         <div className="smx-setting-row">
           <div className="smx-setting-info">
-            <strong>Daemon Idle Auto-Exit</strong>
-            <span className="smx-muted">
-              Automatically stops submuxd once no queued/running tasks or connected MCP/UI sessions remain.
-            </span>
+            <strong>{s.idleExitTitle}</strong>
+            <span className="smx-muted">{s.idleExitDesc}</span>
           </div>
           <select
             id="select-idle-exit"
             className="smx-select"
-            style={{ width: "175px" }}
+            style={{ width: "215px", maxWidth: "100%" }}
             value={config.daemon.idleExitMs}
             onChange={(e) =>
               void onSaveConfig({
@@ -206,12 +206,12 @@ export function SettingsView({
               })
             }
           >
-            {!IDLE_EXIT_OPTIONS.some((o) => o.ms === config.daemon.idleExitMs) && (
+            {!s.idleExitOptions.some((o) => o.ms === config.daemon.idleExitMs) && (
               <option value={config.daemon.idleExitMs}>
-                {Math.max(1, Math.round(config.daemon.idleExitMs / 1000))}s (Custom)
+                {s.idleExitCustom(Math.max(1, Math.round(config.daemon.idleExitMs / 1000)))}
               </option>
             )}
-            {IDLE_EXIT_OPTIONS.map((opt) => (
+            {s.idleExitOptions.map((opt) => (
               <option key={opt.ms} value={opt.ms}>
                 {opt.label}
               </option>
@@ -223,77 +223,43 @@ export function SettingsView({
       <section className="smx-panel">
         <div className="smx-section-head">
           <div>
-            <h2 className="smx-section-title">Execution Backends (v0.1: Codex CLI)</h2>
-            <div className="smx-muted">
-              Daemon probes binaries in a clean environment without exposing plaintext API keys in config.
-            </div>
+            <h2 className="smx-section-title">{s.hostsTitle}</h2>
+            <div className="smx-muted">{s.hostsDesc}</div>
           </div>
-          <button
-            type="button"
-            id="btn-probe-backends"
-            className="smx-btn"
-            disabled={probing}
-            onClick={() => void handleProbe()}
-          >
-            {probing ? "Probing..." : "Refresh Probe"}
-          </button>
         </div>
 
-        {codexProbe ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              <strong>Codex CLI</strong>
-              <span
-                className={`smx-badge ${
-                  codexProbe.available ? "smx-badge-success" : "smx-badge-danger"
-                }`}
-              >
-                <span className="smx-dot" />
-                {codexProbe.available ? `Available (${codexProbe.version ?? "ok"})` : "Unavailable"}
-              </span>
-              {codexProbe.binaryPath && (
-                <code className="smx-muted smx-mono">{codexProbe.binaryPath}</code>
-              )}
-            </div>
-
-            {codexProbe.error && (
-              <div className="smx-muted" style={{ color: "var(--smx-danger)" }}>
-                {codexProbe.error}
-              </div>
-            )}
-
-            {codexProbe.models.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                {codexProbe.models.map((m) => (
-                  <span key={m.slug} className="smx-badge smx-mono">
-                    {m.slug}
-                    {m.supportedReasoningEfforts.length > 0
-                      ? ` (${m.supportedReasoningEfforts.join("/")})`
-                      : ""}
+        <div className="smx-agent-row" style={{ marginBottom: "10px" }}>
+          <div className="smx-agent-main">
+            <div className="smx-agent-info">
+              <div className="smx-agent-title-line">
+                <strong>{s.webUiCardTitle}</strong>
+                {mode === "http-daemon" && (
+                  <span className="smx-badge smx-badge-success">
+                    <span className="smx-dot" />
+                    {s.webUiAlreadyInBrowser}
                   </span>
-                ))}
+                )}
               </div>
+              <span className="smx-muted">{s.webUiCardDesc}</span>
+            </div>
+            {onOpenWebUi && (
+              <button
+                type="button"
+                id="btn-settings-open-web-ui"
+                className="smx-btn smx-btn-primary"
+                onClick={() => void onOpenWebUi()}
+              >
+                {s.webUiOpenButton}
+              </button>
             )}
           </div>
-        ) : (
-          <div className="smx-muted">
-            Click <strong>Refresh Probe</strong> to inspect local Codex CLI binary &amp; model catalog.
-          </div>
-        )}
-      </section>
-
-      <section className="smx-panel">
-        <div className="smx-section-head">
-          <div>
-            <h2 className="smx-section-title">Multi-Host Integration</h2>
-            <div className="smx-muted">
-              Idempotent installers merge cleanly without overwriting existing MCP entries.
-            </div>
-          </div>
+          <code className="smx-code-block" style={{ padding: "6px 8px" }}>
+            npx submux ui
+          </code>
         </div>
 
-        <div className="smx-grid-2">
-          {HOST_INSTALL_COMMANDS.map((entry) => (
+        <div className="smx-grid-hosts">
+          {s.hostItems.map((entry) => (
             <div key={entry.host} className="smx-profile-card" style={{ gap: "6px" }}>
               <strong style={{ fontSize: "12px" }}>{entry.host}</strong>
               <code className="smx-code-block" style={{ padding: "6px 8px" }}>
