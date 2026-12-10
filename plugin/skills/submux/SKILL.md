@@ -14,8 +14,8 @@ Before calling `submux_run`, call `submux_status` (once per session or when unsu
 - `triggerMode`:
   - **`explicit`**: Delegate **only** when the user explicitly asks to invoke an external subagent / Codex / `submux`.
   - **`profile`** *(recommended default)*: Delegate **only** using an enabled Profile listed in `enabledProfiles` (`coding`, `review`, `research`, `testing`, or user-defined custom profiles). Never retry a disabled profile (`PROFILE_DISABLED`).
-  - **`auto`**: Autonomously delegate well-scoped subtasks when parallel read-only review/research or specialized execution clearly improves throughput or quality.
-- `concurrency` & `enabledProfiles`: Pick the matching Profile based on its `whenToUse` description.
+  - **`auto`** *(Smart Auto Routing)*: Autonomously delegate well-scoped subtasks; omit `profile` (or pass `profile: "auto"`) to let `submuxd` classify scenario & complexity, score probed `(model, reasoningEffort)` pairs via capability priors + local telemetry calibration, and enforce permission ceilings automatically.
+- `concurrency`, `routing`, & `enabledProfiles`: Pick the matching Profile in `profile` mode, or omit `profile` in `auto` mode.
 
 ## 2. Dispatching & Waiting Cleanly
 

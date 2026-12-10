@@ -131,7 +131,7 @@ async function setupMcpHarness(options: {
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
-  it("exposes exact 5 model-visible tools, 10 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
+  it("exposes exact 5 model-visible tools, 13 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
     const customUiDir = makeTempDir();
     const customHtml = path.join(customUiDir, "app.html");
     fs.writeFileSync(customHtml, "<!doctype html><html><body>Submux App Bundle</body></html>", "utf8");
@@ -162,14 +162,17 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(appOnly.map((t) => t.name).sort()).toEqual([
       "app_cancel_run",
       "app_clear_finished",
+      "app_get_capabilities",
       "app_get_run_detail",
       "app_get_snapshot",
       "app_get_telemetry",
       "app_open_web_ui",
       "app_probe_backends",
+      "app_replay_routing",
       "app_reset_telemetry",
       "app_save_config",
-      "app_submit_feedback"
+      "app_submit_feedback",
+      "app_sync_benchmarks"
     ]);
 
     // Verify submux_open_ui entrypoints & empty `{}` invocation (Invariant 9).
@@ -486,6 +489,27 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     }>(await client.callTool({ name: "app_reset_telemetry", arguments: {} }));
     expect(resetTel.clearedEntries).toBeGreaterThanOrEqual(2);
     expect(resetTel.telemetry.totalRuns).toBe(0);
+
+    // app_get_capabilities & app_replay_routing work cleanly over MCP App transport.
+    const caps = parseToolJson<{ capabilities: { entries: Array<{ model: string }> } }>(
+      await client.callTool({ name: "app_get_capabilities", arguments: {} })
+    );
+    expect(caps.capabilities.entries.length).toBeGreaterThan(0);
+
+    const replay = parseToolJson<{
+      report: {
+        golden: {
+          totalCases: number;
+          before: { scenarioMatchRate: number };
+          after: { scenarioMatchRate: number; invalidModelRate: number };
+        };
+      };
+    }>(await client.callTool({ name: "app_replay_routing", arguments: { strategy: "balanced" } }));
+    expect(replay.report.golden.totalCases).toBe(16);
+    expect(replay.report.golden.after.scenarioMatchRate).toBeGreaterThan(
+      replay.report.golden.before.scenarioMatchRate
+    );
+    expect(replay.report.golden.after.invalidModelRate).toBe(0);
   });
 
   it("compacts oversized snapshots structurally below 512 KiB while preserving active runs and valid DaemonSnapshot shape", () => {

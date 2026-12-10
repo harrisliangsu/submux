@@ -4,7 +4,7 @@
 
 跨 Coding Agent 的本地子智能体路由与并发控制面（Antigravity 官方 MCP App 原生内嵌 + Localhost Web UI 双模）
 
-> Status: **v0.2.0 (Observability & Decision Telemetry)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
+> Status: **v0.3.0 (Observability, Telemetry & Smart Auto Routing)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
 
 ---
 
@@ -15,7 +15,10 @@ Modern AI coding workflows combine multiple agents and subscriptions (e.g. plann
 `submux` provides the shared local control plane that sits seamlessly across every host:
 - **Stay in your primary IDE/CLI**: Works across **Antigravity, Codex CLI, Claude Code, and Cursor** via standard MCP + universal `SKILL.md`.
 - **Single on-demand local daemon (`submuxd`)**: Unifies global & per-backend concurrency limits, FIFO queuing, head-of-line-free same-workspace write serialization (with `realpath` + `.git` root normalization and parent/child overlap detection), and atomic Stop/Cancel across all windows—then exits automatically after `idleExitMs`.
-- **Transparent trigger modes & single-abstraction `Profile` routing**: Switch between `explicit`, `profile` (default), and `auto` modes, bind built-in (`coding`, `review`, `research`, `testing`) or custom profiles to specific models, reasoning efforts, and permission ceilings—with **zero silent fallback**.
+- **Smart `auto` routing & quantifiable `(model, reasoningEffort)` capability matrix**:
+  - **Pluggable Decision Layer**: Built-in zero-latency bilingual deterministic classifier, plus optional external HTTP Decision Service (generic JSON or System One / `local-decision` `choice` format using env-var token references—zero plaintext secrets in config) or local CLI command hook (`shell: false`) with automatic transparent fallback.
+  - **Benchmark Capability Priors**: Built-in curated matrix + on-demand `submux sync-benchmarks` (SWE-bench leaderboard JSON or custom URL/file into `~/.submux/capabilities.json`) + automatic family/effort-curve fallback for unlisted models + per-model tuning overrides in the **Agents** tab.
+  - **Closed-Loop Empirical Calibration & Replay**: Continuously calibrates routing scores with Bayesian shrinkage from `~/.submux/telemetry.ndjson` outcomes & user feedback, and proves Before → After routing improvements via `submux replay` or one click in the Console.
 - **End-to-end observability & local telemetry ledger (`~/.submux/telemetry.ndjson`)**: Every run records structured routing decision provenance (source, caller overrides, permission clamping, candidate comparison), timing & activity breakdowns (queue wait, first-event latency, duration, tool calls, file changes, cache hit rate), and 1-click quality feedback—persisted anonymously without raw prompts or secrets, surviving `Clear Finished`, and surfaced per `(model, reasoningEffort)` in the **Agents** tab.
 - **One self-contained UI, two native surfaces (中文 / English)**:
   - **In Antigravity** (and SEP-1865 MCP App hosts): Opens natively in the **left sidebar** (`global`) and **right auxiliary pane** (`aux_pane`) via official MCP Apps (`ui://submux/app.html`, `text/html;profile=mcp-app`, zero external assets, strict `default-src 'none'` CSP safe), with 4 focused tabs (**Queue**, **Profiles**, **Agents**, **Settings**) and a one-click **Web UI ↗** button.
@@ -182,6 +185,8 @@ npx submux ui
 | `submux ui [--data-dir <dir>] [--no-open]` | Ensures `submuxd` is running and opens the Localhost Web UI |
 | `submux status [--data-dir <dir>]` | Prints current `submuxd` health and active concurrency status |
 | `submux doctor [--data-dir <dir>]` | Runs full environment, backend probe, UI bundle, and host installation diagnostics |
+| `submux sync-benchmarks [--preset swe-bench] [--url <url>] [--file <path>]` | Syncs public benchmark capability priors into `~/.submux/capabilities.json` |
+| `submux replay [--strategy balanced\|quality\|fast] [--no-empirical]` | Runs Before → After quantitative routing replay across golden cases and historical feedback |
 
 ---
 
@@ -199,7 +204,7 @@ npx submux ui
 
 ### App-Only Tools (`visibility: ["app"]`, hidden from LLMs)
 
-`app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`, `app_open_web_ui`, `app_submit_feedback`, `app_get_telemetry`, `app_reset_telemetry`.
+`app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`, `app_open_web_ui`, `app_submit_feedback`, `app_get_telemetry`, `app_reset_telemetry`, `app_get_capabilities`, `app_sync_benchmarks`, `app_replay_routing`.
 
 ---
 
@@ -244,7 +249,8 @@ After verifying changes locally:
 
 - **v0.1 (Done)**: Core Daemon & Scheduler (`M1`), `BackendAdapter` + `CodexCliAdapter` + Thin MCP Server (`M2`), Single-file Dual-Mode React UI (`M3`), Cross-Host `submux init` + `doctor` + Cross-Platform CI (`M4`), plus `v0.1.1` security & stability hardening.
 - **v0.2.0 (Done)**: Observability & Decision Telemetry foundation (`telemetry.ndjson`, routing decision provenance, timing/activity breakdown, 1-click feedback, per-`(model, reasoningEffort)` local empirical stats in `Agents`, and telemetry reset in `Settings`).
-- **v0.2.x / v0.3 (Next)**: Smart `auto` decision routing (pluggable deterministic/lightweight/external decision provider + curated benchmark capability matrix + historical replay calibration), `ClaudeCliAdapter`, `DirectApiAdapter`, project-level `.submux.json` overrides, and optional Git Worktree isolation.
+- **v0.3.0 (Done)**: Smart `auto` decision routing (pluggable deterministic rules / external HTTP / System One / CLI hook + curated & syncable SWE-bench capability matrix + family/effort-curve fallback + Bayesian telemetry calibration + Before → After replay evaluation & `Agents` capability tuning).
+- **v0.4 (Next)**: `ClaudeCliAdapter`, `DirectApiAdapter` (OpenAI / Anthropic / Gemini / Ollama), project-level `.submux.json` overrides, and optional Git Worktree isolation.
 
 ---
 

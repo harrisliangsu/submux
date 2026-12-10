@@ -1,8 +1,13 @@
 import { useMemo, useState } from "react";
 import type {
   BackendProbeResult,
+  CapabilityCatalogSnapshot,
+  ModelCapabilityEntry,
+  ModelCapabilityOverride,
   ModelPerformanceStats,
   SubmuxConfig,
+  SyncBenchmarksRequest,
+  TaskScenario,
   TelemetrySummary
 } from "../../../src/shared/types.js";
 import type { UiMessages } from "../i18n.js";
@@ -11,8 +16,26 @@ export interface AgentsViewProps {
   config: SubmuxConfig;
   backends: Record<string, BackendProbeResult>;
   telemetry?: TelemetrySummary;
+  capabilities?: CapabilityCatalogSnapshot;
   messages: UiMessages;
+  saving: boolean;
   onProbeBackends: (force: boolean) => Promise<void>;
+  onSyncBenchmarks: (req?: SyncBenchmarksRequest) => Promise<void>;
+  onSaveConfig: (next: SubmuxConfig) => Promise<void>;
+}
+
+const ALL_SCENARIOS: TaskScenario[] = ["coding", "review", "research", "testing"];
+
+interface ModelTuneDraft {
+  model: string;
+  coding: number;
+  review: number;
+  research: number;
+  testing: number;
+  speed: number;
+  recommendedScenarios: TaskScenario[];
+  disabledForAuto: boolean;
+  hasExistingOverride: boolean;
 }
 
 function formatPerfMs(ms: number): string {
@@ -26,11 +49,17 @@ export function AgentsView({
   config,
   backends,
   telemetry,
+  capabilities,
   messages,
-  onProbeBackends
+  saving,
+  onProbeBackends,
+  onSyncBenchmarks,
+  onSaveConfig
 }: AgentsViewProps) {
   const [probing, setProbing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [expandedBackends, setExpandedBackends] = useState<Record<string, boolean>>({});
+  const [tuneDraft, setTuneDraft] = useState<ModelTuneDraft | null>(null);
   const a = messages.agents;
 
   const handleProbe = async (): Promise<void> => {
@@ -40,6 +69,77 @@ export function AgentsView({
     } finally {
       setProbing(false);
     }
+  };
+
+  const handleSync = async (): Promise<void> => {
+    setSyncing(true);
+    try {
+      await onSyncBenchmarks({ preset: "swe-bench" });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const capabilityByModel = useMemo(() => {
+    const map = new Map<string, ModelCapabilityEntry>();
+    for (const entry of capabilities?.entries ?? []) {
+      map.set(entry.model.toLowerCase(), entry);
+    }
+    return map;
+  }, [capabilities]);
+
+  const openTuneModal = (modelSlug: string, cap?: ModelCapabilityEntry): void => {
+    const existingOverride = config.routing.modelOverrides[modelSlug];
+    setTuneDraft({
+      model: modelSlug,
+      coding: Math.round(cap?.scores.coding ?? 85),
+      review: Math.round(cap?.scores.review ?? 85),
+      research: Math.round(cap?.scores.research ?? 85),
+      testing: Math.round(cap?.scores.testing ?? 85),
+      speed: Math.round(cap?.scores.speed ?? 80),
+      recommendedScenarios: cap ? [...cap.recommendedScenarios] : ["coding"],
+      disabledForAuto: cap?.disabledForAuto ?? false,
+      hasExistingOverride: Boolean(existingOverride)
+    });
+  };
+
+  const saveTuneModal = async (): Promise<void> => {
+    if (!tuneDraft) return;
+    const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+    const override: ModelCapabilityOverride = {
+      coding: clamp(tuneDraft.coding),
+      review: clamp(tuneDraft.review),
+      research: clamp(tuneDraft.research),
+      testing: clamp(tuneDraft.testing),
+      speed: clamp(tuneDraft.speed),
+      recommendedScenarios: tuneDraft.recommendedScenarios,
+      disabledForAuto: tuneDraft.disabledForAuto
+    };
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        modelOverrides: {
+          ...config.routing.modelOverrides,
+          [tuneDraft.model]: override
+        }
+      }
+    });
+    setTuneDraft(null);
+  };
+
+  const resetTuneOverride = async (): Promise<void> => {
+    if (!tuneDraft) return;
+    const nextOverrides = { ...config.routing.modelOverrides };
+    delete nextOverrides[tuneDraft.model];
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        modelOverrides: nextOverrides
+      }
+    });
+    setTuneDraft(null);
   };
 
   const toggleBackendModels = (backendId: string): void => {
@@ -100,18 +200,36 @@ export function AgentsView({
       <section className="smx-panel">
         <div className="smx-section-head">
           <div>
-            <h2 className="smx-section-title">{a.title}</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <h2 className="smx-section-title">{a.title}</h2>
+              {capabilities?.syncSource && (
+                <span className="smx-badge smx-badge-info">
+                  {a.syncedBadge(capabilities.syncSource)}
+                </span>
+              )}
+            </div>
             <div className="smx-muted">{a.desc}</div>
           </div>
-          <button
-            type="button"
-            id="btn-probe-backends"
-            className="smx-btn"
-            disabled={probing}
-            onClick={() => void handleProbe()}
-          >
-            {probing ? a.probing : a.refreshProbe}
-          </button>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              id="btn-sync-benchmarks"
+              className="smx-btn"
+              disabled={syncing}
+              onClick={() => void handleSync()}
+            >
+              {syncing ? a.syncingBenchmarks : a.syncBenchmarks}
+            </button>
+            <button
+              type="button"
+              id="btn-probe-backends"
+              className="smx-btn"
+              disabled={probing}
+              onClick={() => void handleProbe()}
+            >
+              {probing ? a.probing : a.refreshProbe}
+            </button>
+          </div>
         </div>
 
         <div className="smx-agent-list">
@@ -215,10 +333,11 @@ export function AgentsView({
                       <div className="smx-model-table" role="table">
                         <div className="smx-model-table-head" role="row">
                           <span role="columnheader">{a.modelColHeader}</span>
-                          <span role="columnheader">{a.effortColHeader}</span>
+                          <span role="columnheader">{a.capabilityColHeader}</span>
                           <span role="columnheader">{a.perfColHeader}</span>
                         </div>
                         {probe.models.map((m) => {
+                          const cap = capabilityByModel.get(m.slug.toLowerCase());
                           const perfRows = statsByBackend.byModel.get(`${agent.id}\0${m.slug}`) ?? [];
                           const totalRuns = perfRows.reduce((sum, r) => sum + r.totalRuns, 0);
                           const completedRuns = perfRows.reduce(
@@ -229,33 +348,52 @@ export function AgentsView({
                             totalRuns > 0 ? Math.round((completedRuns / totalRuns) * 100) : 0;
 
                           return (
-                            <div key={m.slug} className="smx-model-table-row" role="row">
-                              <code className="smx-mono" role="cell">
-                                {m.slug}
-                              </code>
-                              <span className="smx-muted smx-mono" role="cell">
-                                {m.supportedReasoningEfforts.length > 0
-                                  ? m.supportedReasoningEfforts.join(" · ")
-                                  : "—"}
-                              </span>
-                              <div className="smx-model-perf" role="cell">
-                                {totalRuns > 0 ? (
+                            <div
+                              key={m.slug}
+                              className="smx-model-table-row"
+                              role="row"
+                              data-model-slug={m.slug}
+                            >
+                              <div className="smx-model-cell-stack" role="cell">
+                                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                  <code className="smx-mono">{m.slug}</code>
+                                  {cap?.disabledForAuto && (
+                                    <span className="smx-badge smx-badge-warning">
+                                      {a.autoExcludedBadge}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
+                                  {m.supportedReasoningEfforts.length > 0
+                                    ? m.supportedReasoningEfforts.join(" · ")
+                                    : "—"}
+                                </span>
+                              </div>
+
+                              <div className="smx-model-cell-stack" role="cell">
+                                {cap ? (
                                   <>
                                     <span className="smx-mono">
-                                      {a.perfRunsSummary(totalRuns, successPct)}
+                                      {a.scoreShort.coding} {Math.round(cap.scores.coding)} ·{" "}
+                                      {a.scoreShort.review} {Math.round(cap.scores.review)} ·{" "}
+                                      {a.scoreShort.research} {Math.round(cap.scores.research)} ·{" "}
+                                      {a.scoreShort.speed} {Math.round(cap.scores.speed)}
                                     </span>
-                                    <div className="smx-model-perf-sub smx-muted smx-mono">
-                                      {perfRows.map((row) => (
-                                        <span key={row.reasoningEffort}>
-                                          {row.reasoningEffort}: {row.totalRuns}x
-                                          {row.medianRunningMs !== undefined
-                                            ? ` ${formatPerfMs(row.medianRunningMs)}`
-                                            : ""}
-                                          {row.avgCacheHitRate !== undefined
-                                            ? ` (${a.perfCacheLabel(
-                                                Math.round(row.avgCacheHitRate * 100)
-                                              )})`
-                                            : ""}
+                                    <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center" }}>
+                                      <span
+                                        className={`smx-badge${
+                                          cap.source === "override"
+                                            ? " smx-badge-info"
+                                            : cap.source === "synced"
+                                              ? " smx-badge-success"
+                                              : ""
+                                        }`}
+                                      >
+                                        {a.capabilitySources[cap.source]}
+                                      </span>
+                                      {cap.recommendedScenarios.map((sc) => (
+                                        <span key={sc} className="smx-muted" style={{ fontSize: "11px" }}>
+                                          {a.scenarioLabels[sc]}
                                         </span>
                                       ))}
                                     </div>
@@ -263,6 +401,43 @@ export function AgentsView({
                                 ) : (
                                   <span className="smx-muted">—</span>
                                 )}
+                              </div>
+
+                              <div className="smx-model-perf-cell" role="cell">
+                                <div className="smx-model-perf">
+                                  {totalRuns > 0 ? (
+                                    <>
+                                      <span className="smx-mono">
+                                        {a.perfRunsSummary(totalRuns, successPct)}
+                                      </span>
+                                      <div className="smx-model-perf-sub smx-muted smx-mono">
+                                        {perfRows.map((row) => (
+                                          <span key={row.reasoningEffort}>
+                                            {row.reasoningEffort}: {row.totalRuns}x
+                                            {row.medianRunningMs !== undefined
+                                              ? ` ${formatPerfMs(row.medianRunningMs)}`
+                                              : ""}
+                                            {row.avgCacheHitRate !== undefined
+                                              ? ` (${a.perfCacheLabel(
+                                                  Math.round(row.avgCacheHitRate * 100)
+                                                )})`
+                                              : ""}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <span className="smx-muted">—</span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="smx-btn smx-btn-ghost"
+                                  data-action="tune-model"
+                                  onClick={() => openTuneModal(m.slug, cap)}
+                                >
+                                  {a.tuneButton}
+                                </button>
                               </div>
                             </div>
                           );
@@ -278,6 +453,122 @@ export function AgentsView({
           })}
         </div>
       </section>
+
+      {tuneDraft && (
+        <div className="smx-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="smx-modal" id="modal-tune-model">
+            <h3 className="smx-section-title">{a.tuneModalTitle(tuneDraft.model)}</h3>
+
+            <label className="smx-switch">
+              <input
+                id="toggle-tune-allow-auto"
+                type="checkbox"
+                checked={!tuneDraft.disabledForAuto}
+                onChange={(e) =>
+                  setTuneDraft({ ...tuneDraft, disabledForAuto: !e.target.checked })
+                }
+              />
+              <span className="smx-switch-track" />
+              <span>{a.tuneAllowAuto}</span>
+            </label>
+
+            <div>
+              <div className="smx-label" style={{ marginBottom: "6px" }}>
+                {a.tuneScenariosLabel}
+              </div>
+              <div className="smx-feedback-chips">
+                {ALL_SCENARIOS.map((sc) => {
+                  const selected = tuneDraft.recommendedScenarios.includes(sc);
+                  return (
+                    <button
+                      key={sc}
+                      type="button"
+                      className={`smx-chip${selected ? " is-selected" : ""}`}
+                      onClick={() => {
+                        const next = selected
+                          ? tuneDraft.recommendedScenarios.filter((x) => x !== sc)
+                          : [...tuneDraft.recommendedScenarios, sc];
+                        setTuneDraft({ ...tuneDraft, recommendedScenarios: next });
+                      }}
+                    >
+                      {a.scenarioLabels[sc]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="smx-label" style={{ marginBottom: "6px" }}>
+                {a.tuneScoresLabel}
+              </div>
+              <div className="smx-grid-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(90px, 1fr))" }}>
+                {(
+                  [
+                    ["coding", a.scenarioLabels.coding],
+                    ["review", a.scenarioLabels.review],
+                    ["research", a.scenarioLabels.research],
+                    ["testing", a.scenarioLabels.testing],
+                    ["speed", a.scoreShort.speed]
+                  ] as const
+                ).map(([field, label]) => (
+                  <label key={field} className="smx-label">
+                    {label}
+                    <input
+                      id={`input-tune-${field}`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      className="smx-input smx-mono"
+                      value={tuneDraft[field]}
+                      onChange={(e) =>
+                        setTuneDraft({
+                          ...tuneDraft,
+                          [field]: Number.parseInt(e.target.value, 10) || 0
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "4px", gap: "8px" }}>
+              <div>
+                {tuneDraft.hasExistingOverride && (
+                  <button
+                    type="button"
+                    id="btn-reset-model-override"
+                    className="smx-btn smx-btn-danger"
+                    disabled={saving}
+                    onClick={() => void resetTuneOverride()}
+                  >
+                    {a.tuneResetDefault}
+                  </button>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="smx-btn"
+                  onClick={() => setTuneDraft(null)}
+                >
+                  {messages.profiles.cancel}
+                </button>
+                <button
+                  type="button"
+                  id="btn-save-model-override"
+                  className="smx-btn smx-btn-primary"
+                  disabled={saving}
+                  onClick={() => void saveTuneModal()}
+                >
+                  {a.tuneSave}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

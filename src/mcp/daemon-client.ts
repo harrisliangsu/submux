@@ -9,15 +9,19 @@ import type { ClearFinishedResult } from "../daemon/store.js";
 import {
   SubmuxError,
   type BackendProbeResult,
+  type CapabilityCatalogSnapshot,
   type DaemonLock,
   type DaemonSnapshot,
   type EnqueueRunRequest,
+  type ReplayRoutingRequest,
+  type RoutingReplayReport,
   type RunRecord,
   type RunStreamEvent,
   type SessionRecord,
   type SubmitFeedbackRequest,
   type SubmuxConfig,
   type SubmuxErrorCode,
+  type SyncBenchmarksRequest,
   type TelemetryRecord,
   type TelemetrySummary,
   type WaitRunsRequest
@@ -326,5 +330,37 @@ export class DaemonClient {
       "/api/telemetry/reset",
       { retryOnConnectError: false }
     );
+  }
+
+  public async getCapabilities(): Promise<{ capabilities: CapabilityCatalogSnapshot }> {
+    return this.requestJson<{ capabilities: CapabilityCatalogSnapshot }>("GET", "/api/capabilities");
+  }
+
+  public async syncBenchmarks(
+    req: SyncBenchmarksRequest = {}
+  ): Promise<{
+    syncedCount: number;
+    syncedAt: string;
+    syncSource: string;
+    capabilities: CapabilityCatalogSnapshot;
+  }> {
+    return this.requestJson<{
+      syncedCount: number;
+      syncedAt: string;
+      syncSource: string;
+      capabilities: CapabilityCatalogSnapshot;
+    }>("POST", "/api/capabilities/sync", {
+      body: req,
+      retryOnConnectError: false
+    });
+  }
+
+  public async replayRouting(
+    req: ReplayRoutingRequest = {}
+  ): Promise<{ report: RoutingReplayReport }> {
+    return this.requestJson<{ report: RoutingReplayReport }>("POST", "/api/routing/replay", {
+      body: req,
+      retryOnConnectError: false
+    });
   }
 }

@@ -1,8 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
+  AutoRoutingStrategy,
   BackendProbeResult,
+  DecisionHttpFormat,
+  DecisionProviderMode,
   PermissionLevel,
   ProfileConfig,
+  ReplayRoutingRequest,
+  RoutingReplayReport,
   SubmuxConfig,
   TriggerMode
 } from "../../../src/shared/types.js";
@@ -15,6 +20,7 @@ export interface ProfilesViewProps {
   messages: UiMessages;
   saving: boolean;
   onSaveConfig: (next: SubmuxConfig) => Promise<void>;
+  onReplayRouting: (req?: ReplayRoutingRequest) => Promise<RoutingReplayReport>;
 }
 
 const PERMISSION_OPTIONS: PermissionLevel[] = [
@@ -25,6 +31,8 @@ const PERMISSION_OPTIONS: PermissionLevel[] = [
 ];
 
 const TRIGGER_MODES_ORDER: TriggerMode[] = ["explicit", "profile", "auto"];
+const STRATEGIES_ORDER: AutoRoutingStrategy[] = ["balanced", "quality", "fast"];
+const PROVIDER_MODES_ORDER: DecisionProviderMode[] = ["rules", "http", "command"];
 
 const FALLBACK_EFFORTS = ["minimal", "low", "medium", "high", "max"];
 
@@ -77,11 +85,93 @@ export function ProfilesView({
   backends,
   messages,
   saving,
-  onSaveConfig
+  onSaveConfig,
+  onReplayRouting
 }: ProfilesViewProps) {
   const pm = messages.profiles;
   const [editingProfile, setEditingProfile] = useState<ProfileConfig | null>(null);
   const [isNewProfile, setIsNewProfile] = useState(false);
+
+  const routing = config.routing;
+  const [providerDraft, setProviderDraft] = useState({
+    mode: routing.decisionProvider.mode,
+    endpointUrl: routing.decisionProvider.endpointUrl ?? "",
+    httpFormat: routing.decisionProvider.httpFormat,
+    tokenEnvVar: routing.decisionProvider.tokenEnvVar ?? "",
+    command: routing.decisionProvider.command ?? "",
+    argsText: routing.decisionProvider.args.join(" "),
+    timeoutMs: routing.decisionProvider.timeoutMs
+  });
+  const [replaying, setReplaying] = useState(false);
+  const [replayReport, setReplayReport] = useState<RoutingReplayReport | null>(null);
+
+  useEffect(() => {
+    setProviderDraft({
+      mode: routing.decisionProvider.mode,
+      endpointUrl: routing.decisionProvider.endpointUrl ?? "",
+      httpFormat: routing.decisionProvider.httpFormat,
+      tokenEnvVar: routing.decisionProvider.tokenEnvVar ?? "",
+      command: routing.decisionProvider.command ?? "",
+      argsText: routing.decisionProvider.args.join(" "),
+      timeoutMs: routing.decisionProvider.timeoutMs
+    });
+  }, [routing.decisionProvider]);
+
+  const updateStrategy = async (strategy: AutoRoutingStrategy): Promise<void> => {
+    if (routing.strategy === strategy) return;
+    await onSaveConfig({
+      ...config,
+      routing: { ...routing, strategy }
+    });
+  };
+
+  const updateEmpiricalCalibration = async (enabled: boolean): Promise<void> => {
+    await onSaveConfig({
+      ...config,
+      routing: { ...routing, enableEmpiricalCalibration: enabled }
+    });
+  };
+
+  const saveProviderConfig = async (modeOverride?: DecisionProviderMode): Promise<void> => {
+    const mode = modeOverride ?? providerDraft.mode;
+    const trimmedUrl = providerDraft.endpointUrl.trim();
+    const trimmedEnv = providerDraft.tokenEnvVar.trim();
+    const trimmedCmd = providerDraft.command.trim();
+    const parsedArgs = providerDraft.argsText
+      .split(/\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const timeoutMs = Math.max(100, Math.min(15_000, Number(providerDraft.timeoutMs) || 2_500));
+
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...routing,
+        decisionProvider: {
+          mode,
+          httpFormat: providerDraft.httpFormat,
+          args: mode === "command" ? parsedArgs : [],
+          timeoutMs,
+          ...(mode === "http" && trimmedUrl ? { endpointUrl: trimmedUrl } : {}),
+          ...(mode === "http" && trimmedEnv ? { tokenEnvVar: trimmedEnv } : {}),
+          ...(mode === "command" && trimmedCmd ? { command: trimmedCmd } : {})
+        }
+      }
+    });
+  };
+
+  const handleRunReplay = async (): Promise<void> => {
+    setReplaying(true);
+    try {
+      const report = await onReplayRouting({
+        strategy: routing.strategy,
+        useEmpiricalCalibration: routing.enableEmpiricalCalibration
+      });
+      setReplayReport(report);
+    } finally {
+      setReplaying(false);
+    }
+  };
 
   const updateTriggerMode = async (mode: TriggerMode): Promise<void> => {
     if (config.triggerMode === mode) return;
@@ -177,6 +267,256 @@ export function ProfilesView({
           })}
         </div>
       </section>
+
+      {config.triggerMode === "auto" && (
+        <section className="smx-panel" id="panel-auto-routing">
+          <div className="smx-section-head">
+            <div>
+              <h2 className="smx-section-title">{pm.autoTitle}</h2>
+              <div className="smx-muted">{pm.autoDesc}</div>
+            </div>
+            <button
+              type="button"
+              id="btn-run-replay"
+              className="smx-btn"
+              disabled={replaying}
+              onClick={() => void handleRunReplay()}
+            >
+              {replaying ? pm.replayingButton : pm.replayButton}
+            </button>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div>
+              <div className="smx-label" style={{ marginBottom: "6px" }}>
+                {pm.autoStrategyLabel}
+              </div>
+              <div className="smx-grid-3">
+                {STRATEGIES_ORDER.map((strat) => (
+                  <button
+                    key={strat}
+                    type="button"
+                    id={`auto-strategy-${strat}`}
+                    className={`smx-mode-card${routing.strategy === strat ? " is-selected" : ""}`}
+                    onClick={() => void updateStrategy(strat)}
+                  >
+                    <strong style={{ fontSize: "12px" }}>{pm.autoStrategies[strat].label}</strong>
+                    <span className="smx-muted">{pm.autoStrategies[strat].desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="smx-setting-row" style={{ paddingTop: "4px" }}>
+              <div className="smx-setting-info">
+                <strong>{pm.autoEmpiricalTitle}</strong>
+                <span className="smx-muted">{pm.autoEmpiricalDesc}</span>
+              </div>
+              <label className="smx-switch">
+                <input
+                  id="toggle-empirical-calibration"
+                  type="checkbox"
+                  checked={routing.enableEmpiricalCalibration}
+                  onChange={(e) => void updateEmpiricalCalibration(e.target.checked)}
+                />
+                <span className="smx-switch-track" />
+              </label>
+            </div>
+
+            <div className="smx-setting-row" style={{ paddingTop: "4px", borderBottom: "none", paddingBottom: 0 }}>
+              <div className="smx-setting-info">
+                <strong>{pm.autoProviderLabel}</strong>
+              </div>
+              <select
+                id="select-decision-provider"
+                className="smx-select"
+                style={{ width: "280px", maxWidth: "100%" }}
+                value={providerDraft.mode}
+                onChange={(e) => {
+                  const nextMode = e.target.value as DecisionProviderMode;
+                  setProviderDraft((prev) => ({ ...prev, mode: nextMode }));
+                  if (nextMode === "rules") {
+                    void saveProviderConfig("rules");
+                  }
+                }}
+              >
+                {PROVIDER_MODES_ORDER.map((m) => (
+                  <option key={m} value={m}>
+                    {pm.autoProviderModes[m]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {providerDraft.mode === "http" && (
+              <div className="smx-obs-box" id="decision-provider-http-fields">
+                <div className="smx-grid-2">
+                  <label className="smx-label">
+                    {pm.autoEndpointLabel}
+                    <input
+                      id="input-decision-endpoint"
+                      className="smx-input smx-mono"
+                      value={providerDraft.endpointUrl}
+                      placeholder={pm.autoEndpointPlaceholder}
+                      onChange={(e) =>
+                        setProviderDraft((prev) => ({ ...prev, endpointUrl: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="smx-label">
+                    {pm.autoHttpFormatLabel}
+                    <select
+                      id="select-decision-http-format"
+                      className="smx-select"
+                      value={providerDraft.httpFormat}
+                      onChange={(e) =>
+                        setProviderDraft((prev) => ({
+                          ...prev,
+                          httpFormat: e.target.value as DecisionHttpFormat
+                        }))
+                      }
+                    >
+                      <option value="generic">{pm.autoHttpFormats.generic}</option>
+                      <option value="local-decision">{pm.autoHttpFormats["local-decision"]}</option>
+                    </select>
+                  </label>
+                  <label className="smx-label">
+                    {pm.autoTokenEnvLabel}
+                    <input
+                      id="input-decision-token-env"
+                      className="smx-input smx-mono"
+                      value={providerDraft.tokenEnvVar}
+                      placeholder={pm.autoTokenEnvPlaceholder}
+                      onChange={(e) =>
+                        setProviderDraft((prev) => ({ ...prev, tokenEnvVar: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="smx-label">
+                    {pm.autoTimeoutLabel}
+                    <input
+                      id="input-decision-timeout"
+                      type="number"
+                      min={100}
+                      max={15000}
+                      className="smx-input smx-mono"
+                      value={providerDraft.timeoutMs}
+                      onChange={(e) =>
+                        setProviderDraft((prev) => ({
+                          ...prev,
+                          timeoutMs: Number.parseInt(e.target.value, 10) || 2500
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    id="btn-save-decision-provider"
+                    className="smx-btn smx-btn-primary"
+                    disabled={saving || !providerDraft.endpointUrl.trim()}
+                    onClick={() => void saveProviderConfig("http")}
+                  >
+                    {pm.autoSaveProvider}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {providerDraft.mode === "command" && (
+              <div className="smx-obs-box" id="decision-provider-command-fields">
+                <div className="smx-grid-2">
+                  <label className="smx-label">
+                    {pm.autoCommandLabel}
+                    <input
+                      id="input-decision-command"
+                      className="smx-input smx-mono"
+                      value={providerDraft.command}
+                      placeholder={pm.autoCommandPlaceholder}
+                      onChange={(e) =>
+                        setProviderDraft((prev) => ({ ...prev, command: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="smx-label">
+                    {pm.autoArgsLabel}
+                    <input
+                      id="input-decision-args"
+                      className="smx-input smx-mono"
+                      value={providerDraft.argsText}
+                      placeholder={pm.autoArgsPlaceholder}
+                      onChange={(e) =>
+                        setProviderDraft((prev) => ({ ...prev, argsText: e.target.value }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    id="btn-save-decision-provider"
+                    className="smx-btn smx-btn-primary"
+                    disabled={saving || !providerDraft.command.trim()}
+                    onClick={() => void saveProviderConfig("command")}
+                  >
+                    {pm.autoSaveProvider}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {replayReport && (
+              <div className="smx-obs-box" id="smx-replay-report">
+                <strong style={{ fontSize: "12px" }}>
+                  {pm.replayHeading(replayReport.golden.totalCases)}
+                </strong>
+                <div className="smx-metrics-strip smx-mono">
+                  <span className="smx-metric-pill">
+                    {pm.replayMatchRate(
+                      Math.round(replayReport.golden.before.scenarioMatchRate * 100),
+                      Math.round(replayReport.golden.after.scenarioMatchRate * 100)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayOverthinkRate(
+                      Math.round(replayReport.golden.before.overthinkingWasteRate * 100),
+                      Math.round(replayReport.golden.after.overthinkingWasteRate * 100)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayUnderProvisionRate(
+                      Math.round(replayReport.golden.before.underProvisionRate * 100),
+                      Math.round(replayReport.golden.after.underProvisionRate * 100)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayRelLatency(
+                      replayReport.golden.before.estimatedRelativeLatency.toFixed(2),
+                      replayReport.golden.after.estimatedRelativeLatency.toFixed(2)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayInvalidRate(
+                      Math.round(replayReport.golden.after.invalidModelRate * 100)
+                    )}
+                  </span>
+                </div>
+                {replayReport.historical.totalFeedbackRuns > 0 && (
+                  <div className="smx-muted smx-mono">
+                    {pm.replayHistorical(
+                      replayReport.historical.negativeRerouted,
+                      replayReport.historical.negativeRuns,
+                      replayReport.historical.positivePreserved,
+                      replayReport.historical.positiveRuns
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="smx-panel">
         <div className="smx-section-head">

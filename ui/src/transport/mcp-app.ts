@@ -7,10 +7,14 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import type {
   BackendProbeResult,
+  CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  ReplayRoutingRequest,
+  RoutingReplayReport,
   RunRecord,
   SubmitFeedbackRequest,
   SubmuxConfig,
+  SyncBenchmarksRequest,
   TelemetrySummary
 } from "../../../src/shared/types.js";
 import type {
@@ -78,7 +82,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.2.0" },
+      { name: "submux", version: "0.3.0" },
       {},
       { autoResize: true }
     );
@@ -261,6 +265,26 @@ export class McpAppTransport implements TransportAdapter {
       "app_reset_telemetry",
       {}
     );
+  }
+
+  public async syncBenchmarks(req: SyncBenchmarksRequest = {}): Promise<{
+    syncedCount: number;
+    syncedAt: string;
+    syncSource: string;
+    capabilities: CapabilityCatalogSnapshot;
+  }> {
+    return this.callTool<{
+      syncedCount: number;
+      syncedAt: string;
+      syncSource: string;
+      capabilities: CapabilityCatalogSnapshot;
+    }>("app_sync_benchmarks", { ...req });
+  }
+
+  public async replayRouting(
+    req: ReplayRoutingRequest = {}
+  ): Promise<{ report: RoutingReplayReport }> {
+    return this.callTool<{ report: RoutingReplayReport }>("app_replay_routing", { ...req });
   }
 
   public async openWebUi(): Promise<{ url: string; opened: boolean }> {

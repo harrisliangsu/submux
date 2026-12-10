@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   BackendProbeResult,
   DaemonSnapshot,
+  ReplayRoutingRequest,
+  RoutingReplayReport,
   SubmitFeedbackRequest,
-  SubmuxConfig
+  SubmuxConfig,
+  SyncBenchmarksRequest
 } from "../../src/shared/types.js";
 import { getUiMessages, resolveUiLocale } from "./i18n.js";
 import {
@@ -290,6 +293,35 @@ export function App() {
     }
   }, [showNotice, t.app]);
 
+  const handleSyncBenchmarks = useCallback(
+    async (req?: SyncBenchmarksRequest) => {
+      const transport = transportRef.current;
+      if (!transport) return;
+      setError(null);
+      try {
+        const res = await transport.syncBenchmarks(req);
+        setSnapshot((prev) => (prev ? { ...prev, capabilities: res.capabilities } : prev));
+        showNotice(t.app.noticeBenchmarksSynced(res.syncedCount, res.syncSource));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showNotice, t.app]
+  );
+
+  const handleReplayRouting = useCallback(
+    async (req?: ReplayRoutingRequest): Promise<RoutingReplayReport> => {
+      const transport = transportRef.current;
+      if (!transport) {
+        throw new Error(t.app.transportDisconnected);
+      }
+      setError(null);
+      const res = await transport.replayRouting(req);
+      return res.report;
+    },
+    [t.app.transportDisconnected]
+  );
+
   if (mode === "http-daemon" && !authToken) {
     return (
       <main className="smx-shell" style={{ maxWidth: "460px", justifyContent: "center" }}>
@@ -492,6 +524,7 @@ export function App() {
               messages={t}
               saving={saving}
               onSaveConfig={handleSaveConfig}
+              onReplayRouting={handleReplayRouting}
             />
           )}
           {activeView === "agents" && (
@@ -499,8 +532,12 @@ export function App() {
               config={snapshot.config}
               backends={backends}
               telemetry={snapshot.telemetry}
+              capabilities={snapshot.capabilities}
               messages={t}
+              saving={saving}
               onProbeBackends={handleProbeBackends}
+              onSyncBenchmarks={handleSyncBenchmarks}
+              onSaveConfig={handleSaveConfig}
             />
           )}
           {activeView === "settings" && (
