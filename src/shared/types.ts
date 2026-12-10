@@ -13,7 +13,9 @@ import {
   type DecisionHttpFormatSchema,
   type DecisionProviderConfigSchema,
   type DecisionProviderModeSchema,
+  type DecisionToolKindSchema,
   type DefaultsConfigSchema,
+  type DiscoveredDecisionToolSchema,
   type EnqueueRunRequestSchema,
   type FeedbackRatingSchema,
   type FeedbackTagSchema,
@@ -57,6 +59,8 @@ export type TaskScenario = z.infer<typeof TaskScenarioSchema>;
 export type AutoRoutingStrategy = z.infer<typeof AutoRoutingStrategySchema>;
 export type DecisionProviderMode = z.infer<typeof DecisionProviderModeSchema>;
 export type DecisionHttpFormat = z.infer<typeof DecisionHttpFormatSchema>;
+export type DecisionToolKind = z.infer<typeof DecisionToolKindSchema>;
+export type DiscoveredDecisionTool = z.infer<typeof DiscoveredDecisionToolSchema>;
 export type CapabilitySource = z.infer<typeof CapabilitySourceSchema>;
 export type UiLocale = z.infer<typeof UiLocaleSchema>;
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;
@@ -267,4 +271,5 @@ export interface DaemonSnapshot {
   backends?: Record<string, BackendProbeResult>;
   telemetry?: TelemetrySummary;
   capabilities?: CapabilityCatalogSnapshot;
+  decisionTools?: DiscoveredDecisionTool[];
 }

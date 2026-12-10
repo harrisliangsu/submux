@@ -1,22 +1,21 @@
-import {
-  applyReasoningEffortCurve,
-  getReasoningEffortRank,
-  type CapabilityCatalog
-} from "./capability-catalog.js";
+import type { CapabilityCatalog } from "./capability-catalog.js";
 import { classifyTask, type TaskClassificationResult } from "./decision-engine.js";
 import { clampPermission, resolveRunPolicy, type ResolvedRunPolicy } from "./policy.js";
+import {
+  buildEmpiricalIndex,
+  getReasoningEffortRank,
+  scoreCandidateCombination,
+  type EmpiricalLookup
+} from "../shared/routing-score.js";
 import { DEFAULT_LAUNCH_PERMISSION, PERMISSION_LEVELS } from "../shared/schema.js";
 import {
   SubmuxError,
-  type AutoRoutingStrategy,
   type BackendProbeResult,
   type EnqueueRunRequest,
-  type ModelPerformanceStats,
   type PermissionLevel,
   type RoutingDecision,
   type RoutingDecisionCandidate,
   type SubmuxConfig,
-  type TaskComplexity,
   type TaskScenario,
   type TelemetryRecord,
   type TelemetrySummary
@@ -29,48 +28,6 @@ const PERMISSION_RANK: Record<PermissionLevel, number> = {
   "full-access": 3
 };
 
-const STRATEGY_WEIGHTS: Record<
-  AutoRoutingStrategy,
-  { capability: number; effortFit: number; speed: number; cost: number }
-> = {
-  balanced: { capability: 0.46, effortFit: 0.28, speed: 0.18, cost: 0.08 },
-  quality: { capability: 0.62, effortFit: 0.26, speed: 0.08, cost: 0.04 },
-  fast: { capability: 0.28, effortFit: 0.22, speed: 0.36, cost: 0.14 }
-};
-
-function targetEffortRankFor(scenario: TaskScenario, complexity: TaskComplexity): number {
-  if (complexity === "low") {
-    return scenario === "research" ? 1 : 1.3; // low..medium
-  }
-  if (complexity === "medium") {
-    if (scenario === "research") return 1.5;
-    if (scenario === "review") return 2.8;
-    return 2.2; // medium..high
-  }
-  if (complexity === "high") {
-    if (scenario === "review") return 4.2; // xhigh..max
-    if (scenario === "research") return 2.5;
-    return 3.2; // high
-  }
-  // extreme
-  if (scenario === "review") return 5.0; // max
-  if (scenario === "research") return 3.2; // high
-  return 4.3; // xhigh..max
-}
-
-function computeEffortFit(
-  effort: string,
-  scenario: TaskScenario,
-  complexity: TaskComplexity
-): number {
-  const rank = getReasoningEffortRank(effort);
-  const target = targetEffortRankFor(scenario, complexity);
-  const dist = Math.abs(rank - target);
-  // Penalize overthinking on low complexity more strongly than under-stepping by 1 notch.
-  const asymmetry = complexity === "low" && rank > target ? 1.35 : 1.0;
-  return Math.max(0.15, Number((1 - Math.min(0.85, dist * 0.24 * asymmetry)).toFixed(4)));
-}
-
 function defaultPermissionForScenario(scenario: TaskScenario): PermissionLevel {
   switch (scenario) {
     case "review":
@@ -82,92 +39,6 @@ function defaultPermissionForScenario(scenario: TaskScenario): PermissionLevel {
     default:
       return "workspace-write";
   }
-}
-
-interface EmpiricalLookup {
-  stats?: ModelPerformanceStats;
-  tooSlowCount: number;
-  overthinkingCount: number;
-  lowQualityCount: number;
-  wrongModelCount: number;
-}
-
-function buildEmpiricalIndex(
-  summary?: TelemetrySummary,
-  recentRecords?: readonly TelemetryRecord[]
-): Map<string, EmpiricalLookup> {
-  const map = new Map<string, EmpiricalLookup>();
-  for (const stat of summary?.byModelEffort ?? []) {
-    const key = `${stat.backend}\0${stat.model}\0${stat.reasoningEffort}`;
-    map.set(key, {
-      stats: stat,
-      tooSlowCount: 0,
-      overthinkingCount: 0,
-      lowQualityCount: 0,
-      wrongModelCount: 0
-    });
-  }
-
-  for (const rec of recentRecords ?? []) {
-    if (!rec.feedback) continue;
-    const key = `${rec.backend}\0${rec.model}\0${rec.reasoningEffort}`;
-    const entry = map.get(key) ?? {
-      tooSlowCount: 0,
-      overthinkingCount: 0,
-      lowQualityCount: 0,
-      wrongModelCount: 0
-    };
-    for (const tag of rec.feedback.tags) {
-      if (tag === "too_slow") entry.tooSlowCount += 1;
-      else if (tag === "overthinking") entry.overthinkingCount += 1;
-      else if (tag === "low_quality") entry.lowQualityCount += 1;
-      else if (tag === "wrong_model") entry.wrongModelCount += 1;
-    }
-    map.set(key, entry);
-  }
-
-  return map;
-}
-
-/**
- * Bounded Bayesian shrinkage calibration in [-0.22, +0.16] derived from local telemetry & feedback.
- */
-function computeEmpiricalDelta(
-  lookup: EmpiricalLookup | undefined,
-  minSamples: number,
-  strategy: AutoRoutingStrategy
-): { delta: number; note?: string } {
-  if (!lookup?.stats || lookup.stats.totalRuns < minSamples) {
-    return { delta: 0 };
-  }
-  const s = lookup.stats;
-  const shrinkage = s.totalRuns / (s.totalRuns + 4);
-
-  // Success rate delta relative to 0.85 baseline.
-  const successTerm = (s.successRate - 0.85) * 0.25;
-
-  // Explicit user feedback polarity.
-  const totalFb = s.positiveFeedback + s.negativeFeedback;
-  const feedbackTerm =
-    totalFb > 0 ? ((s.positiveFeedback - s.negativeFeedback) / (totalFb + 1.5)) * 0.16 : 0;
-
-  // Tag-specific penalties so "too_slow" / "overthinking" / "low_quality" actively steer away.
-  const speedPenaltyWeight = strategy === "fast" ? 0.08 : strategy === "balanced" ? 0.055 : 0.025;
-  const qualityPenaltyWeight = strategy === "quality" ? 0.09 : 0.065;
-  const tagPenalty =
-    (lookup.tooSlowCount + lookup.overthinkingCount) * speedPenaltyWeight +
-    (lookup.lowQualityCount + lookup.wrongModelCount) * qualityPenaltyWeight;
-
-  const raw = shrinkage * (successTerm + feedbackTerm) - Math.min(0.18, tagPenalty);
-  const clamped = Math.max(-0.22, Math.min(0.16, Number(raw.toFixed(4))));
-
-  if (Math.abs(clamped) < 0.005) {
-    return { delta: 0 };
-  }
-  return {
-    delta: clamped,
-    note: `emp=${clamped >= 0 ? "+" : ""}${clamped.toFixed(2)}`
-  };
 }
 
 export interface RouteAutoTaskInput {
@@ -283,54 +154,30 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
   const empiricalIndex = routingCfg.enableEmpiricalCalibration
     ? buildEmpiricalIndex(input.telemetrySummary, input.telemetryRecords)
     : new Map<string, EmpiricalLookup>();
-  const weights = STRATEGY_WEIGHTS[routingCfg.strategy];
 
   const scored: ScoredCandidate[] = [];
   for (const spec of candidateModelSpecs) {
     const cap = catalog.resolveModel(spec.slug, routingCfg.modelOverrides);
-    const scenarioBonus = cap.recommendedScenarios.includes(classification.scenario) ? 0.035 : 0;
 
-    // Evaluate all supported efforts for this model; pick each (model, effort) score cleanly.
     for (const effort of spec.efforts) {
-      const effScores = applyReasoningEffortCurve(cap.scores, effort);
-      const scenarioRaw = effScores[classification.scenario];
-      const capNorm = scenarioRaw / 100;
-      const speedNorm = effScores.speed / 100;
-      const costNorm = effScores.costEfficiency / 100;
-      const effortFit = computeEffortFit(effort, classification.scenario, classification.complexity);
-
-      const emp = routingCfg.enableEmpiricalCalibration
-        ? computeEmpiricalDelta(
-            empiricalIndex.get(`${backend}\0${spec.slug}\0${effort}`),
-            routingCfg.empiricalMinSamples,
-            routingCfg.strategy
-          )
-        : { delta: 0 };
-
-      const totalScore = Number(
-        (
-          capNorm * weights.capability +
-          effortFit * weights.effortFit +
-          speedNorm * weights.speed +
-          costNorm * weights.cost +
-          scenarioBonus +
-          emp.delta
-        ).toFixed(4)
-      );
-
-      const parts = [
-        `prior=${Math.round(scenarioRaw)}`,
-        `fit=${effortFit.toFixed(2)}`,
-        `spd=${Math.round(effScores.speed)}`
-      ];
-      if (emp.note) parts.push(emp.note);
+      const breakdown = scoreCandidateCombination({
+        backend,
+        capability: cap,
+        effort,
+        scenario: classification.scenario,
+        complexity: classification.complexity,
+        strategy: routingCfg.strategy,
+        enableEmpiricalCalibration: routingCfg.enableEmpiricalCalibration,
+        empiricalMinSamples: routingCfg.empiricalMinSamples,
+        empiricalLookup: empiricalIndex.get(`${backend}\0${spec.slug}\0${effort}`)
+      });
 
       scored.push({
         backend,
-        model: spec.slug,
-        reasoningEffort: effort,
-        score: totalScore,
-        reason: parts.join(" ")
+        model: breakdown.model,
+        reasoningEffort: breakdown.reasoningEffort,
+        score: breakdown.score,
+        reason: breakdown.reason
       });
     }
   }

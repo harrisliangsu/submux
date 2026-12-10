@@ -1,14 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  STRATEGY_WEIGHTS,
+  buildEmpiricalIndex,
+  getReasoningEffortRank,
+  scoreCandidateCombination,
+  type CandidateScoreBreakdown
+} from "../../../src/shared/routing-score.js";
 import type {
   AutoRoutingStrategy,
   BackendProbeResult,
+  CapabilityCatalogSnapshot,
   DecisionHttpFormat,
+  DecisionProviderConfig,
   DecisionProviderMode,
+  DiscoveredDecisionTool,
+  ModelCapabilityEntry,
   PermissionLevel,
   ProfileConfig,
   ReplayRoutingRequest,
   RoutingReplayReport,
   SubmuxConfig,
+  SyncBenchmarksRequest,
+  TaskComplexity,
+  TaskScenario,
+  TelemetrySummary,
   TriggerMode
 } from "../../../src/shared/types.js";
 
@@ -17,10 +32,16 @@ import type { UiMessages } from "../i18n.js";
 export interface ProfilesViewProps {
   config: SubmuxConfig;
   backends: Record<string, BackendProbeResult>;
+  capabilities?: CapabilityCatalogSnapshot;
+  telemetry?: TelemetrySummary;
+  decisionTools: DiscoveredDecisionTool[];
   messages: UiMessages;
   saving: boolean;
   onSaveConfig: (next: SubmuxConfig) => Promise<void>;
   onReplayRouting: (req?: ReplayRoutingRequest) => Promise<RoutingReplayReport>;
+  onSyncBenchmarks: (req?: SyncBenchmarksRequest) => Promise<void>;
+  onRefreshSnapshot: () => Promise<void>;
+  onOpenAgentsTab: () => void;
 }
 
 const PERMISSION_OPTIONS: PermissionLevel[] = [
@@ -32,7 +53,37 @@ const PERMISSION_OPTIONS: PermissionLevel[] = [
 
 const TRIGGER_MODES_ORDER: TriggerMode[] = ["explicit", "profile", "auto"];
 const STRATEGIES_ORDER: AutoRoutingStrategy[] = ["balanced", "quality", "fast"];
-const PROVIDER_MODES_ORDER: DecisionProviderMode[] = ["rules", "http", "command"];
+const PROVIDER_MODES_ORDER: DecisionProviderMode[] = ["rules", "skill", "http", "command"];
+const SCENARIOS_ORDER: TaskScenario[] = ["coding", "review", "research", "testing"];
+const COMPLEXITIES_ORDER: TaskComplexity[] = ["low", "medium", "high", "extreme"];
+
+function buildProviderDraft(dp: DecisionProviderConfig) {
+  return {
+    mode: dp.mode,
+    skillName: dp.skillName ?? "",
+    skillPath: dp.skillPath ?? "",
+    endpointUrl: dp.endpointUrl ?? "",
+    httpFormat: dp.httpFormat,
+    tokenEnvVar: dp.tokenEnvVar ?? "",
+    command: dp.command ?? "",
+    argsText: dp.args.join(" "),
+    timeoutMs: dp.timeoutMs
+  };
+}
+
+function formatSyncDate(iso?: string): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch {
+    return iso.slice(0, 16);
+  }
+}
 
 const FALLBACK_EFFORTS = ["minimal", "low", "medium", "high", "max"];
 
@@ -83,39 +134,66 @@ function generateProfileId(name: string, existingProfiles: ProfileConfig[]): str
 export function ProfilesView({
   config,
   backends,
+  capabilities,
+  telemetry,
+  decisionTools,
   messages,
   saving,
   onSaveConfig,
-  onReplayRouting
+  onReplayRouting,
+  onSyncBenchmarks,
+  onRefreshSnapshot,
+  onOpenAgentsTab
 }: ProfilesViewProps) {
   const pm = messages.profiles;
   const [editingProfile, setEditingProfile] = useState<ProfileConfig | null>(null);
   const [isNewProfile, setIsNewProfile] = useState(false);
 
   const routing = config.routing;
-  const [providerDraft, setProviderDraft] = useState({
-    mode: routing.decisionProvider.mode,
-    endpointUrl: routing.decisionProvider.endpointUrl ?? "",
-    httpFormat: routing.decisionProvider.httpFormat,
-    tokenEnvVar: routing.decisionProvider.tokenEnvVar ?? "",
-    command: routing.decisionProvider.command ?? "",
-    argsText: routing.decisionProvider.args.join(" "),
-    timeoutMs: routing.decisionProvider.timeoutMs
-  });
-  const [replaying, setReplaying] = useState(false);
-  const [replayReport, setReplayReport] = useState<RoutingReplayReport | null>(null);
+  const savedProviderKey = JSON.stringify(routing.decisionProvider);
+  const lastSavedProviderKeyRef = useRef(savedProviderKey);
 
+  const [providerDraft, setProviderDraft] = useState(() =>
+    buildProviderDraft(routing.decisionProvider)
+  );
+  const [providerDirty, setProviderDirty] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  const [syncingBench, setSyncingBench] = useState(false);
+  const [replayReport, setReplayReport] = useState<RoutingReplayReport | null>(null);
+  const [previewScenario, setPreviewScenario] = useState<TaskScenario>("coding");
+  const [previewComplexity, setPreviewComplexity] = useState<TaskComplexity>("medium");
+
+  // Only resync draft when the persisted daemon config ACTUALLY changes — never on 2.5s poll ticks!
   useEffect(() => {
-    setProviderDraft({
-      mode: routing.decisionProvider.mode,
-      endpointUrl: routing.decisionProvider.endpointUrl ?? "",
-      httpFormat: routing.decisionProvider.httpFormat,
-      tokenEnvVar: routing.decisionProvider.tokenEnvVar ?? "",
-      command: routing.decisionProvider.command ?? "",
-      argsText: routing.decisionProvider.args.join(" "),
-      timeoutMs: routing.decisionProvider.timeoutMs
-    });
-  }, [routing.decisionProvider]);
+    if (savedProviderKey !== lastSavedProviderKeyRef.current) {
+      lastSavedProviderKeyRef.current = savedProviderKey;
+      setProviderDraft(buildProviderDraft(routing.decisionProvider));
+      setProviderDirty(false);
+    }
+  }, [savedProviderKey, routing.decisionProvider]);
+
+  const updateDraft = (patch: Partial<typeof providerDraft>): void => {
+    setProviderDraft((prev) => ({ ...prev, ...patch }));
+    setProviderDirty(true);
+  };
+
+  const resetProviderDraft = (): void => {
+    setProviderDraft(buildProviderDraft(routing.decisionProvider));
+    setProviderDirty(false);
+  };
+
+  const selectSkillTool = (tool: DiscoveredDecisionTool): void => {
+    setProviderDraft((prev) => ({
+      ...prev,
+      mode: "skill",
+      skillName: tool.name,
+      skillPath: tool.skillDir,
+      endpointUrl: tool.defaultEndpointUrl ?? "",
+      tokenEnvVar: tool.defaultTokenEnvVar ?? "",
+      timeoutMs: prev.timeoutMs < 2000 ? 5_000 : prev.timeoutMs
+    }));
+    setProviderDirty(true);
+  };
 
   const updateStrategy = async (strategy: AutoRoutingStrategy): Promise<void> => {
     if (routing.strategy === strategy) return;
@@ -134,6 +212,8 @@ export function ProfilesView({
 
   const saveProviderConfig = async (modeOverride?: DecisionProviderMode): Promise<void> => {
     const mode = modeOverride ?? providerDraft.mode;
+    const trimmedSkillName = providerDraft.skillName.trim();
+    const trimmedSkillPath = providerDraft.skillPath.trim();
     const trimmedUrl = providerDraft.endpointUrl.trim();
     const trimmedEnv = providerDraft.tokenEnvVar.trim();
     const trimmedCmd = providerDraft.command.trim();
@@ -141,23 +221,28 @@ export function ProfilesView({
       .split(/\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const timeoutMs = Math.max(100, Math.min(15_000, Number(providerDraft.timeoutMs) || 2_500));
+    const timeoutMs = Math.max(100, Math.min(30_000, Number(providerDraft.timeoutMs) || 5_000));
+
+    const nextProvider: DecisionProviderConfig = {
+      mode,
+      httpFormat: providerDraft.httpFormat,
+      args: mode === "command" ? parsedArgs : [],
+      timeoutMs,
+      ...(mode === "skill" && trimmedSkillName ? { skillName: trimmedSkillName } : {}),
+      ...(mode === "skill" && trimmedSkillPath ? { skillPath: trimmedSkillPath } : {}),
+      ...((mode === "http" || mode === "skill") && trimmedUrl ? { endpointUrl: trimmedUrl } : {}),
+      ...((mode === "http" || mode === "skill") && trimmedEnv ? { tokenEnvVar: trimmedEnv } : {}),
+      ...(mode === "command" && trimmedCmd ? { command: trimmedCmd } : {})
+    };
 
     await onSaveConfig({
       ...config,
       routing: {
         ...routing,
-        decisionProvider: {
-          mode,
-          httpFormat: providerDraft.httpFormat,
-          args: mode === "command" ? parsedArgs : [],
-          timeoutMs,
-          ...(mode === "http" && trimmedUrl ? { endpointUrl: trimmedUrl } : {}),
-          ...(mode === "http" && trimmedEnv ? { tokenEnvVar: trimmedEnv } : {}),
-          ...(mode === "command" && trimmedCmd ? { command: trimmedCmd } : {})
-        }
+        decisionProvider: nextProvider
       }
     });
+    setProviderDirty(false);
   };
 
   const handleRunReplay = async (): Promise<void> => {
@@ -172,6 +257,87 @@ export function ProfilesView({
       setReplaying(false);
     }
   };
+
+  const handleInlineSyncBenchmarks = async (): Promise<void> => {
+    setSyncingBench(true);
+    try {
+      await onSyncBenchmarks({ preset: "swe-bench" });
+    } finally {
+      setSyncingBench(false);
+    }
+  };
+
+  // Transparent live ranking board using the EXACT same scorer as AutoRouter!
+  const transparentRankings = useMemo<CandidateScoreBreakdown[]>(() => {
+    const backendId = config.defaults.backend;
+    const probe = backends[backendId];
+    const capMap = new Map<string, ModelCapabilityEntry>();
+    for (const entry of capabilities?.entries ?? []) {
+      capMap.set(entry.model.toLowerCase(), entry);
+    }
+
+    const empiricalIndex = routing.enableEmpiricalCalibration
+      ? buildEmpiricalIndex(telemetry)
+      : new Map();
+
+    const modelSpecs =
+      probe && probe.models.length > 0
+        ? probe.models.map((m) => ({
+            slug: m.slug,
+            efforts:
+              m.supportedReasoningEfforts.length > 0
+                ? m.supportedReasoningEfforts
+                : [config.defaults.reasoningEffort]
+          }))
+        : [];
+
+    const bestPerModel: CandidateScoreBreakdown[] = [];
+    for (const spec of modelSpecs) {
+      const cap = capMap.get(spec.slug.toLowerCase());
+      if (!cap || cap.disabledForAuto) continue;
+
+      let best: CandidateScoreBreakdown | undefined;
+      for (const effort of spec.efforts) {
+        const candidate = scoreCandidateCombination({
+          backend: backendId,
+          capability: cap,
+          effort,
+          scenario: previewScenario,
+          complexity: previewComplexity,
+          strategy: routing.strategy,
+          enableEmpiricalCalibration: routing.enableEmpiricalCalibration,
+          empiricalMinSamples: routing.empiricalMinSamples,
+          empiricalLookup: empiricalIndex.get(`${backendId}\0${spec.slug}\0${effort}`)
+        });
+        if (
+          !best ||
+          candidate.score > best.score ||
+          (candidate.score === best.score &&
+            getReasoningEffortRank(candidate.reasoningEffort) <
+              getReasoningEffortRank(best.reasoningEffort))
+        ) {
+          best = candidate;
+        }
+      }
+      if (best) bestPerModel.push(best);
+    }
+
+    bestPerModel.sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));
+    return bestPerModel.slice(0, 6);
+  }, [
+    backends,
+    capabilities,
+    config.defaults.backend,
+    config.defaults.reasoningEffort,
+    previewComplexity,
+    previewScenario,
+    routing.enableEmpiricalCalibration,
+    routing.empiricalMinSamples,
+    routing.strategy,
+    telemetry
+  ]);
+
+  const activeWeights = STRATEGY_WEIGHTS[routing.strategy];
 
   const updateTriggerMode = async (mode: TriggerMode): Promise<void> => {
     if (config.triggerMode === mode) return;
@@ -330,14 +496,22 @@ export function ProfilesView({
               <select
                 id="select-decision-provider"
                 className="smx-select"
-                style={{ width: "280px", maxWidth: "100%" }}
+                style={{ width: "300px", maxWidth: "100%" }}
                 value={providerDraft.mode}
                 onChange={(e) => {
                   const nextMode = e.target.value as DecisionProviderMode;
-                  setProviderDraft((prev) => ({ ...prev, mode: nextMode }));
                   if (nextMode === "rules") {
+                    setProviderDraft((prev) => ({ ...prev, mode: "rules" }));
+                    setProviderDirty(false);
                     void saveProviderConfig("rules");
+                    return;
                   }
+                  if (nextMode === "skill" && !providerDraft.skillName && decisionTools.length > 0) {
+                    const first = decisionTools.find((t) => t.available) ?? decisionTools[0]!;
+                    selectSkillTool(first);
+                    return;
+                  }
+                  updateDraft({ mode: nextMode });
                 }}
               >
                 {PROVIDER_MODES_ORDER.map((m) => (
@@ -347,6 +521,113 @@ export function ProfilesView({
                 ))}
               </select>
             </div>
+
+            {providerDraft.mode === "skill" && (
+              <div className="smx-obs-box" id="decision-provider-skill-fields">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span className="smx-label">{pm.autoSkillSelectLabel}</span>
+                  <button
+                    type="button"
+                    id="btn-refresh-decision-tools"
+                    className="smx-btn smx-btn-ghost"
+                    onClick={() => void onRefreshSnapshot()}
+                  >
+                    {pm.autoSkillRefresh}
+                  </button>
+                </div>
+
+                {decisionTools.length > 0 ? (
+                  <div className="smx-skill-grid">
+                    {decisionTools.map((tool) => {
+                      const selected = providerDraft.skillName === tool.name;
+                      return (
+                        <button
+                          key={tool.id}
+                          type="button"
+                          className={`smx-mode-card${selected ? " is-selected" : ""}`}
+                          data-decision-skill={tool.name}
+                          onClick={() => selectSkillTool(tool)}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: "12px" }}>{tool.displayName}</strong>
+                            <span
+                              className={`smx-badge ${
+                                tool.available ? "smx-badge-success" : "smx-badge-warning"
+                              }`}
+                            >
+                              {tool.available ? pm.autoSkillReadyBadge : pm.autoSkillNeedsScriptBadge}
+                            </span>
+                            {tool.credentialReady ? (
+                              <span className="smx-badge smx-badge-info">
+                                {pm.autoSkillCredReadyBadge}
+                              </span>
+                            ) : tool.defaultTokenEnvVar ? (
+                              <span className="smx-badge smx-badge-warning smx-mono">
+                                {pm.autoSkillCredEnvHint(tool.defaultTokenEnvVar)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="smx-muted" style={{ fontSize: "11.5px" }}>
+                            {tool.description}
+                          </span>
+                          <div className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
+                            {tool.hosts.join(" · ")}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="smx-muted">{pm.autoSkillEmpty}</div>
+                )}
+
+                {providerDraft.skillName && (
+                  <div className="smx-grid-2" style={{ marginTop: "4px" }}>
+                    <label className="smx-label">
+                      {pm.autoSkillEndpointLabel}
+                      <input
+                        id="input-skill-endpoint"
+                        className="smx-input smx-mono"
+                        value={providerDraft.endpointUrl}
+                        placeholder={pm.autoSkillEndpointPlaceholder}
+                        onChange={(e) => updateDraft({ endpointUrl: e.target.value })}
+                      />
+                    </label>
+                    <label className="smx-label">
+                      {pm.autoTokenEnvLabel}
+                      <input
+                        id="input-skill-token-env"
+                        className="smx-input smx-mono"
+                        value={providerDraft.tokenEnvVar}
+                        placeholder={pm.autoTokenEnvPlaceholder}
+                        onChange={(e) => updateDraft({ tokenEnvVar: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                  {providerDirty && (
+                    <button
+                      type="button"
+                      className="smx-btn"
+                      onClick={resetProviderDraft}
+                    >
+                      {pm.autoCancelDraft}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    id="btn-save-decision-provider"
+                    className="smx-btn smx-btn-primary"
+                    disabled={saving || !providerDraft.skillName.trim()}
+                    onClick={() => void saveProviderConfig("skill")}
+                  >
+                    {pm.autoSaveProvider}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {providerDraft.mode === "http" && (
               <div className="smx-obs-box" id="decision-provider-http-fields">
@@ -358,9 +639,7 @@ export function ProfilesView({
                       className="smx-input smx-mono"
                       value={providerDraft.endpointUrl}
                       placeholder={pm.autoEndpointPlaceholder}
-                      onChange={(e) =>
-                        setProviderDraft((prev) => ({ ...prev, endpointUrl: e.target.value }))
-                      }
+                      onChange={(e) => updateDraft({ endpointUrl: e.target.value })}
                     />
                   </label>
                   <label className="smx-label">
@@ -370,14 +649,12 @@ export function ProfilesView({
                       className="smx-select"
                       value={providerDraft.httpFormat}
                       onChange={(e) =>
-                        setProviderDraft((prev) => ({
-                          ...prev,
-                          httpFormat: e.target.value as DecisionHttpFormat
-                        }))
+                        updateDraft({ httpFormat: e.target.value as DecisionHttpFormat })
                       }
                     >
                       <option value="generic">{pm.autoHttpFormats.generic}</option>
                       <option value="servo-decision">{pm.autoHttpFormats["servo-decision"]}</option>
+                      <option value="typesafe-ai">{pm.autoHttpFormats["typesafe-ai"]}</option>
                     </select>
                   </label>
                   <label className="smx-label">
@@ -387,9 +664,7 @@ export function ProfilesView({
                       className="smx-input smx-mono"
                       value={providerDraft.tokenEnvVar}
                       placeholder={pm.autoTokenEnvPlaceholder}
-                      onChange={(e) =>
-                        setProviderDraft((prev) => ({ ...prev, tokenEnvVar: e.target.value }))
-                      }
+                      onChange={(e) => updateDraft({ tokenEnvVar: e.target.value })}
                     />
                   </label>
                   <label className="smx-label">
@@ -398,19 +673,21 @@ export function ProfilesView({
                       id="input-decision-timeout"
                       type="number"
                       min={100}
-                      max={15000}
+                      max={30000}
                       className="smx-input smx-mono"
                       value={providerDraft.timeoutMs}
                       onChange={(e) =>
-                        setProviderDraft((prev) => ({
-                          ...prev,
-                          timeoutMs: Number.parseInt(e.target.value, 10) || 2500
-                        }))
+                        updateDraft({ timeoutMs: Number.parseInt(e.target.value, 10) || 5000 })
                       }
                     />
                   </label>
                 </div>
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                  {providerDirty && (
+                    <button type="button" className="smx-btn" onClick={resetProviderDraft}>
+                      {pm.autoCancelDraft}
+                    </button>
+                  )}
                   <button
                     type="button"
                     id="btn-save-decision-provider"
@@ -434,9 +711,7 @@ export function ProfilesView({
                       className="smx-input smx-mono"
                       value={providerDraft.command}
                       placeholder={pm.autoCommandPlaceholder}
-                      onChange={(e) =>
-                        setProviderDraft((prev) => ({ ...prev, command: e.target.value }))
-                      }
+                      onChange={(e) => updateDraft({ command: e.target.value })}
                     />
                   </label>
                   <label className="smx-label">
@@ -446,13 +721,16 @@ export function ProfilesView({
                       className="smx-input smx-mono"
                       value={providerDraft.argsText}
                       placeholder={pm.autoArgsPlaceholder}
-                      onChange={(e) =>
-                        setProviderDraft((prev) => ({ ...prev, argsText: e.target.value }))
-                      }
+                      onChange={(e) => updateDraft({ argsText: e.target.value })}
                     />
                   </label>
                 </div>
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                  {providerDirty && (
+                    <button type="button" className="smx-btn" onClick={resetProviderDraft}>
+                      {pm.autoCancelDraft}
+                    </button>
+                  )}
                   <button
                     type="button"
                     id="btn-save-decision-provider"
@@ -465,6 +743,175 @@ export function ProfilesView({
                 </div>
               </div>
             )}
+
+            {/* Transparent Model Ranking & Data Provenance Panel */}
+            <div className="smx-obs-box" id="smx-auto-transparency">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <strong style={{ fontSize: "12px" }}>{pm.transparencyTitle}</strong>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    id="btn-auto-sync-benchmarks"
+                    className="smx-btn"
+                    disabled={syncingBench}
+                    onClick={() => void handleInlineSyncBenchmarks()}
+                  >
+                    {syncingBench ? messages.agents.syncingBenchmarks : pm.transparencySyncNow}
+                  </button>
+                  <button
+                    type="button"
+                    className="smx-btn smx-btn-ghost"
+                    onClick={onOpenAgentsTab}
+                  >
+                    {pm.transparencyTuneAgents}
+                  </button>
+                </div>
+              </div>
+
+              {/* Transparent Data Sources & Formula */}
+              <div className="smx-provenance-meta">
+                <div className="smx-muted">
+                  {capabilities?.syncSource ? (
+                    <>
+                      {pm.transparencySourceBenchmarkSynced(
+                        capabilities.syncSource,
+                        capabilities.syncedModelCount,
+                        formatSyncDate(capabilities.syncedAt)
+                      )}
+                      {capabilities.syncSourceUrl && (
+                        <>
+                          {" "}
+                          <code className="smx-inline-code" title={capabilities.syncSourceUrl}>
+                            {capabilities.syncSourceUrl.replace(/^https?:\/\//, "").slice(0, 62)}
+                          </code>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    pm.transparencySourceBenchmarkUnsynced
+                  )}
+                </div>
+                <div className="smx-muted">
+                  {(telemetry?.totalRuns ?? 0) >= routing.empiricalMinSamples
+                    ? pm.transparencySourceTelemetryActive(telemetry?.totalRuns ?? 0)
+                    : pm.transparencySourceTelemetryWarmup(
+                        telemetry?.totalRuns ?? 0,
+                        routing.empiricalMinSamples
+                      )}
+                </div>
+                <div className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
+                  {pm.transparencyFormula(
+                    Math.round(activeWeights.capability * 100),
+                    Math.round(activeWeights.effortFit * 100),
+                    Math.round(activeWeights.speed * 100),
+                    Math.round(activeWeights.cost * 100)
+                  )}
+                </div>
+              </div>
+
+              {/* Interactive Scenario & Complexity selectors */}
+              <div className="smx-ranking-controls">
+                <div className="smx-ranking-group">
+                  <span className="smx-muted">{pm.transparencyScenarioLabel}:</span>
+                  {SCENARIOS_ORDER.map((sc) => (
+                    <button
+                      key={sc}
+                      type="button"
+                      data-rank-scenario={sc}
+                      className={`smx-chip${previewScenario === sc ? " is-selected" : ""}`}
+                      onClick={() => setPreviewScenario(sc)}
+                    >
+                      {messages.agents.scenarioLabels[sc]}
+                    </button>
+                  ))}
+                </div>
+                <div className="smx-ranking-group">
+                  <span className="smx-muted">{pm.transparencyComplexityLabel}:</span>
+                  {COMPLEXITIES_ORDER.map((cx) => (
+                    <button
+                      key={cx}
+                      type="button"
+                      data-rank-complexity={cx}
+                      className={`smx-chip${previewComplexity === cx ? " is-selected" : ""}`}
+                      onClick={() => setPreviewComplexity(cx)}
+                    >
+                      {messages.queue.complexityLabels[cx]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Ranked Top-6 models table */}
+              {transparentRankings.length > 0 ? (
+                <div className="smx-ranking-table" id="smx-auto-ranking" role="table">
+                  <div className="smx-ranking-head" role="row">
+                    <span role="columnheader">{pm.transparencyColModel}</span>
+                    <span role="columnheader">{pm.transparencyColScore}</span>
+                    <span role="columnheader">{pm.transparencyColProvenance}</span>
+                    <span role="columnheader">{pm.transparencyColEmpirical}</span>
+                  </div>
+                  {transparentRankings.map((item, idx) => (
+                    <div
+                      key={`${item.model}-${item.reasoningEffort}`}
+                      className={`smx-ranking-row${idx === 0 ? " is-top" : ""}`}
+                      role="row"
+                    >
+                      <div className="smx-model-cell-stack" role="cell">
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <span className={`smx-badge smx-mono${idx === 0 ? " smx-badge-info" : ""}`}>
+                            #{idx + 1}
+                          </span>
+                          <code className="smx-mono">{item.model}</code>
+                        </div>
+                        <span className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
+                          {item.reasoningEffort}
+                        </span>
+                      </div>
+
+                      <div className="smx-model-cell-stack smx-mono" role="cell">
+                        <strong>{item.score.toFixed(2)}</strong>
+                        <span className="smx-muted" style={{ fontSize: "11px" }}>
+                          {item.reason}
+                        </span>
+                      </div>
+
+                      <div className="smx-model-cell-stack" role="cell">
+                        <span
+                          className={`smx-badge ${
+                            item.capability.source === "synced"
+                              ? "smx-badge-success"
+                              : item.capability.source === "override"
+                                ? "smx-badge-info"
+                                : item.capability.source === "inferred"
+                                  ? "smx-badge-warning"
+                                  : ""
+                          }`}
+                          style={{ width: "fit-content" }}
+                        >
+                          {pm.transparencyCredibility[item.capability.source]}
+                        </span>
+                        {item.capability.benchmarkRefs.length > 0 && (
+                          <span className="smx-muted smx-mono" style={{ fontSize: "10.5px" }}>
+                            {item.capability.benchmarkRefs[0]}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="smx-muted smx-mono" role="cell">
+                        {item.sampleRuns > 0
+                          ? pm.transparencyLocalRuns(
+                              item.sampleRuns,
+                              Math.round((item.successRate ?? 0) * 100)
+                            )
+                          : pm.transparencyNoLocalRuns}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="smx-muted">{pm.transparencyNoProbedModels}</div>
+              )}
+            </div>
 
             {replayReport && (
               <div className="smx-obs-box" id="smx-replay-report">

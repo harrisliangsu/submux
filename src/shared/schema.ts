@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.3.0";
+export const SUBMUX_VERSION = "0.3.1";
 
 export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);
@@ -12,11 +12,18 @@ export const TaskScenarioSchema = z.enum(TASK_SCENARIOS);
 export const AUTO_ROUTING_STRATEGIES = ["balanced", "quality", "fast"] as const;
 export const AutoRoutingStrategySchema = z.enum(AUTO_ROUTING_STRATEGIES);
 
-export const DECISION_PROVIDER_MODES = ["rules", "http", "command"] as const;
+export const DECISION_PROVIDER_MODES = ["rules", "skill", "http", "command"] as const;
 export const DecisionProviderModeSchema = z.enum(DECISION_PROVIDER_MODES);
 
-export const DECISION_HTTP_FORMATS = ["generic", "servo-decision"] as const;
+export const DECISION_HTTP_FORMATS = ["generic", "servo-decision", "typesafe-ai"] as const;
 export const DecisionHttpFormatSchema = z.enum(DECISION_HTTP_FORMATS);
+
+export const DECISION_TOOL_KINDS = [
+  "servo-decision-skill",
+  "typesafe-ai-skill",
+  "custom-skill"
+] as const;
+export const DecisionToolKindSchema = z.enum(DECISION_TOOL_KINDS);
 
 export const CAPABILITY_SOURCES = ["curated", "synced", "inferred", "override"] as const;
 export const CapabilitySourceSchema = z.enum(CAPABILITY_SOURCES);
@@ -178,6 +185,8 @@ export const ModelCapabilityOverrideSchema = z.strictObject({
 
 export const DecisionProviderConfigSchema = z.strictObject({
   mode: DecisionProviderModeSchema.default("rules"),
+  skillName: NonEmptyTrimmedString.max(120).optional(),
+  skillPath: NonEmptyTrimmedString.max(500).optional(),
   endpointUrl: z
     .string()
     .trim()
@@ -198,7 +207,22 @@ export const DecisionProviderConfigSchema = z.strictObject({
     .optional(),
   command: NonEmptyTrimmedString.max(260).optional(),
   args: z.array(z.string().max(200)).max(20).default([]),
-  timeoutMs: z.number().int().min(100).max(15_000).default(2_500)
+  timeoutMs: z.number().int().min(100).max(30_000).default(5_000)
+});
+
+export const DiscoveredDecisionToolSchema = z.object({
+  id: NonEmptyTrimmedString,
+  name: NonEmptyTrimmedString,
+  displayName: NonEmptyTrimmedString,
+  kind: DecisionToolKindSchema,
+  description: z.string(),
+  hosts: z.array(z.string()).default([]),
+  skillDir: NonEmptyTrimmedString,
+  scriptPath: z.string().optional(),
+  defaultEndpointUrl: z.string().optional(),
+  defaultTokenEnvVar: z.string().optional(),
+  available: z.boolean(),
+  credentialReady: z.boolean()
 });
 
 export const DEFAULT_DECISION_PROVIDER_CONFIG = DecisionProviderConfigSchema.parse({});
@@ -244,6 +268,8 @@ export const ModelCapabilityEntrySchema = z.object({
 export const CapabilityCatalogSnapshotSchema = z.object({
   syncedAt: z.string().optional(),
   syncSource: z.string().optional(),
+  syncSourceUrl: z.string().optional(),
+  syncedModelCount: z.number().int().nonnegative().default(0),
   entries: z.array(ModelCapabilityEntrySchema)
 });
 

@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { discoverLocalDecisionTools } from "./decision-tools.js";
 import { TaskComplexitySchema, TaskScenarioSchema } from "../shared/schema.js";
 import type {
   DecisionProviderConfig,
@@ -161,6 +164,67 @@ export function classifyPromptByRules(
   };
 }
 
+const SCORE_INDEX_TO_COMPLEXITY: readonly TaskComplexity[] = [
+  "low",
+  "medium",
+  "high",
+  "extreme"
+];
+
+/**
+ * Builds a System One bundled typed-question payload aligned with both
+ * `/servo-decision` (`POST /api/openapi/decision/systemone`, never passing `model`)
+ * and `/typesafe-ai` (TypeSafe Jev System One primitives: choice + score + companion noul).
+ */
+export function buildSystemOneDecisionPayload(
+  prompt: string,
+  requestedPermission?: PermissionLevel
+): Record<string, unknown> {
+  return {
+    state: {
+      task_prompt: prompt.slice(0, 4000),
+      requested_permission: requestedPermission ?? "omitted"
+    },
+    questions: {
+      scenario: {
+        type: "choice",
+        instructions:
+          "Which primary software engineering activity is requested in `task_prompt`?",
+        criteria: {
+          coding:
+            "Implementing new code, editing source files, refactoring modules, or fixing bugs.",
+          review:
+            "Reviewing code or PR diffs, auditing security/concurrency/edge-case risks, or giving a second opinion without modifying files.",
+          research:
+            "Exploring a codebase, tracing call chains, inspecting logs, or answering architecture questions read-only.",
+          testing:
+            "Writing or executing unit/integration tests, reproducing failures, or validating fixes."
+        }
+      },
+      complexity: {
+        type: "score",
+        instructions:
+          "Rate the reasoning depth and engineering complexity required by `task_prompt`.",
+        criteria: [
+          "Trivial one-line edit, typo/copy fix, or quick single-location lookup.",
+          "Scoped single-module task with clear requirements and standard logic.",
+          "Multi-file change, nuanced debugging, or thorough PR/edge-case review.",
+          "Cross-module architecture, concurrency/deadlock/security audit, or complex state-machine design."
+        ]
+      },
+      is_clear_task: {
+        type: "noul",
+        instructions:
+          "Does `task_prompt` clearly describe a concrete software engineering task?",
+        criteria: {
+          true: "The prompt asks for a concrete coding, review, research, or testing action.",
+          false: "The prompt is empty, ambiguous, or unrelated to software engineering."
+        }
+      }
+    }
+  };
+}
+
 function parseDecisionPayload(raw: unknown): {
   scenario: TaskScenario;
   complexity: TaskComplexity;
@@ -172,7 +236,47 @@ function parseDecisionPayload(raw: unknown): {
   }
   const obj = raw as Record<string, unknown>;
 
-  // Support both direct `{ scenario, complexity }` and nested `{ choice: "review:high" }` / `{ result: { choice } }`.
+  // Format 1: Official System One response `{ model?, answers: { scenario, complexity, is_clear_task? } }`.
+  const answers =
+    obj.answers && typeof obj.answers === "object"
+      ? (obj.answers as Record<string, unknown>)
+      : undefined;
+  if (answers && answers.scenario && answers.complexity) {
+    const clearObj =
+      answers.is_clear_task && typeof answers.is_clear_task === "object"
+        ? (answers.is_clear_task as Record<string, unknown>)
+        : undefined;
+    if (clearObj && typeof clearObj.noul === "number" && clearObj.noul < 0.35) {
+      throw new Error(
+        `System One clarity noul too low (${clearObj.noul.toFixed(2)}); deferring to rules.`
+      );
+    }
+
+    const scObj = answers.scenario as Record<string, unknown>;
+    const cxObj = answers.complexity as Record<string, unknown>;
+
+    const scenario = TaskScenarioSchema.parse(scObj.choice ?? scObj.value);
+    let complexity: TaskComplexity;
+    if (typeof cxObj.score === "number" && Number.isFinite(cxObj.score)) {
+      const idx = Math.max(0, Math.min(3, Math.round(cxObj.score)));
+      complexity = SCORE_INDEX_TO_COMPLEXITY[idx]!;
+    } else {
+      complexity = TaskComplexitySchema.parse(cxObj.choice ?? cxObj.complexity);
+    }
+
+    const scConf = typeof scObj.confidence === "number" ? scObj.confidence : 0.85;
+    const cxConf = typeof cxObj.confidence === "number" ? cxObj.confidence : 0.85;
+    const confidence = Number(Math.max(0, Math.min(1, (scConf + cxConf) / 2)).toFixed(2));
+    const modelTag = typeof obj.model === "string" ? ` (${obj.model})` : "";
+    return {
+      scenario,
+      complexity,
+      confidence,
+      reason: `System One${modelTag}: scenario=${scenario} (conf=${scConf.toFixed(2)}), complexity=${complexity} (conf=${cxConf.toFixed(2)})`
+    };
+  }
+
+  // Format 2: Generic JSON `{ scenario, complexity }` or nested `{ result: { choice: "review:high" } }`.
   const nested =
     obj.result && typeof obj.result === "object"
       ? (obj.result as Record<string, unknown>)
@@ -222,7 +326,11 @@ function parseDecisionPayload(raw: unknown): {
 export async function callHttpDecisionProvider(
   provider: DecisionProviderConfig,
   prompt: string,
-  opts: { env?: NodeJS.ProcessEnv; fetchFn?: typeof fetch } = {}
+  opts: {
+    requestedPermission?: PermissionLevel;
+    env?: NodeJS.ProcessEnv;
+    fetchFn?: typeof fetch;
+  } = {}
 ): Promise<TaskClassificationResult> {
   const startMs = Date.now();
   if (!provider.endpointUrl) {
@@ -241,31 +349,8 @@ export async function callHttpDecisionProvider(
   }
 
   const body =
-    provider.httpFormat === "servo-decision"
-      ? {
-          mode: "choice",
-          question:
-            "Classify this coding subagent task into <scenario>:<complexity> where scenario is coding|review|research|testing and complexity is low|medium|high|extreme.",
-          choices: [
-            "coding:low",
-            "coding:medium",
-            "coding:high",
-            "coding:extreme",
-            "review:low",
-            "review:medium",
-            "review:high",
-            "review:extreme",
-            "research:low",
-            "research:medium",
-            "research:high",
-            "research:extreme",
-            "testing:low",
-            "testing:medium",
-            "testing:high",
-            "testing:extreme"
-          ],
-          context: { prompt: prompt.slice(0, 4000) }
-        }
+    provider.httpFormat === "servo-decision" || provider.httpFormat === "typesafe-ai"
+      ? buildSystemOneDecisionPayload(prompt, opts.requestedPermission)
       : {
           prompt: prompt.slice(0, 4000),
           scenarios: ["coding", "review", "research", "testing"],
@@ -299,20 +384,18 @@ export async function callHttpDecisionProvider(
   };
 }
 
-export async function callCommandDecisionProvider(
-  provider: DecisionProviderConfig,
-  prompt: string
-): Promise<TaskClassificationResult> {
-  const startMs = Date.now();
-  if (!provider.command) {
-    throw new Error("Command decision provider requires command.");
-  }
-
-  const stdout = await new Promise<string>((resolve, reject) => {
+function runSpawnedJsonCommand(
+  command: string,
+  args: string[],
+  timeoutMs: number,
+  opts: { stdinPayload?: string; env?: NodeJS.ProcessEnv } = {}
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     // Invariant 8: strictly shell: false.
-    const child = spawn(provider.command!, provider.args, {
+    const child = spawn(command, args, {
       shell: false,
-      stdio: ["pipe", "pipe", "pipe"]
+      stdio: ["pipe", "pipe", "pipe"],
+      ...(opts.env ? { env: opts.env } : {})
     });
 
     const outChunks: Buffer[] = [];
@@ -323,9 +406,9 @@ export async function callCommandDecisionProvider(
       if (!settled) {
         settled = true;
         child.kill("SIGTERM");
-        reject(new Error(`Decision command timed out after ${provider.timeoutMs}ms.`));
+        reject(new Error(`Decision command timed out after ${timeoutMs}ms.`));
       }
-    }, provider.timeoutMs);
+    }, timeoutMs);
 
     child.stdout.on("data", (chunk: Buffer) => outChunks.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk));
@@ -349,15 +432,34 @@ export async function callCommandDecisionProvider(
       }
     });
 
-    child.stdin.write(
-      JSON.stringify({
+    if (opts.stdinPayload !== undefined) {
+      child.stdin.write(opts.stdinPayload);
+    }
+    child.stdin.end();
+  });
+}
+
+export async function callCommandDecisionProvider(
+  provider: DecisionProviderConfig,
+  prompt: string
+): Promise<TaskClassificationResult> {
+  const startMs = Date.now();
+  if (!provider.command) {
+    throw new Error("Command decision provider requires command.");
+  }
+
+  const stdout = await runSpawnedJsonCommand(
+    provider.command,
+    provider.args,
+    provider.timeoutMs,
+    {
+      stdinPayload: JSON.stringify({
         prompt: prompt.slice(0, 4000),
         scenarios: ["coding", "review", "research", "testing"],
         complexities: ["low", "medium", "high", "extreme"]
       })
-    );
-    child.stdin.end();
-  });
+    }
+  );
 
   const parsed = parseDecisionPayload(JSON.parse(stdout) as unknown);
   return {
@@ -371,9 +473,130 @@ export async function callCommandDecisionProvider(
   };
 }
 
+export async function callSkillDecisionProvider(
+  provider: DecisionProviderConfig,
+  prompt: string,
+  opts: {
+    requestedPermission?: PermissionLevel;
+    env?: NodeJS.ProcessEnv;
+    fetchFn?: typeof fetch;
+    homeDir?: string;
+  } = {}
+): Promise<TaskClassificationResult> {
+  const startMs = Date.now();
+  const env = opts.env ?? process.env;
+  const skillName = provider.skillName?.trim();
+  if (!skillName) {
+    throw new Error("Skill decision provider requires skillName.");
+  }
+
+  // Resolve skill directory from explicit skillPath or local discovery.
+  let skillDir = provider.skillPath?.trim();
+  let discoveredScript: string | undefined;
+  if (!skillDir || !fs.existsSync(skillDir)) {
+    const discovered = discoverLocalDecisionTools({
+      ...(opts.homeDir ? { homeDir: opts.homeDir } : {}),
+      env
+    }).find((t) => t.name === skillName || t.id === skillName);
+    if (discovered) {
+      skillDir = discovered.skillDir;
+      discoveredScript = discovered.scriptPath;
+    }
+  }
+
+  if (skillName === "servo-decision") {
+    const apiScript =
+      discoveredScript ??
+      (skillDir ? path.join(skillDir, "scripts", "servo_decision_api.py") : undefined);
+    if (!apiScript || !fs.existsSync(apiScript)) {
+      throw new Error("Local /servo-decision script (scripts/servo_decision_api.py) not found.");
+    }
+    const baseUrl = provider.endpointUrl?.trim() || "https://hmba-claw.alibaba-inc.com";
+    const payload = buildSystemOneDecisionPayload(prompt, opts.requestedPermission);
+
+    // Map configured tokenEnvVar (or HMBA_PROD_TOKEN) -> HMBA_API_TOKEN only in child env.
+    const childEnv: NodeJS.ProcessEnv = { ...env };
+    const envVarName = provider.tokenEnvVar?.trim() || (env.HMBA_PROD_TOKEN ? "HMBA_PROD_TOKEN" : undefined);
+    if (envVarName && env[envVarName]?.trim()) {
+      childEnv.HMBA_API_TOKEN = env[envVarName]!.trim();
+    }
+
+    const stdout = await runSpawnedJsonCommand(
+      "python3",
+      [apiScript, "systemone", "--prod", "--base-url", baseUrl, JSON.stringify(payload)],
+      provider.timeoutMs,
+      { env: childEnv }
+    );
+    const parsed = parseDecisionPayload(JSON.parse(stdout) as unknown);
+    return {
+      scenario: parsed.scenario,
+      complexity: parsed.complexity,
+      confidence: parsed.confidence,
+      source: "auto_decision",
+      signals: ["skill:servo-decision"],
+      reason: parsed.reason ?? `Skill /servo-decision classified as ${parsed.scenario}/${parsed.complexity}`,
+      decisionMs: Math.max(0, Date.now() - startMs)
+    };
+  }
+
+  if (skillName === "typesafe-ai") {
+    const endpointUrl = provider.endpointUrl?.trim() || "https://api.typesafe.ai/v1/ask";
+    const tokenEnvVar = provider.tokenEnvVar?.trim() || "TYPESAFE_API_KEY";
+    if (!env[tokenEnvVar]?.trim()) {
+      throw new Error(`Environment variable '${tokenEnvVar}' is not set for /typesafe-ai.`);
+    }
+    const httpRes = await callHttpDecisionProvider(
+      {
+        ...provider,
+        mode: "http",
+        endpointUrl,
+        httpFormat: "typesafe-ai",
+        tokenEnvVar
+      },
+      prompt,
+      opts
+    );
+    return {
+      ...httpRes,
+      signals: ["skill:typesafe-ai"],
+      reason: `Skill /typesafe-ai · ${httpRes.reason}`
+    };
+  }
+
+  // Generic local Agent skill with executable script.
+  const scriptPath = discoveredScript ?? (provider.command ? provider.command : undefined);
+  if (!scriptPath || !fs.existsSync(scriptPath)) {
+    throw new Error(`Skill '/${skillName}' has no executable classifier script.`);
+  }
+  const ext = path.extname(scriptPath).toLowerCase();
+  const runtimeCmd =
+    ext === ".py" ? "python3" : ext === ".js" || ext === ".mjs" ? process.execPath : scriptPath;
+  const runtimeArgs =
+    runtimeCmd === scriptPath ? [...provider.args] : [scriptPath, ...provider.args];
+
+  const stdout = await runSpawnedJsonCommand(runtimeCmd, runtimeArgs, provider.timeoutMs, {
+    stdinPayload: JSON.stringify({
+      prompt: prompt.slice(0, 4000),
+      scenarios: ["coding", "review", "research", "testing"],
+      complexities: ["low", "medium", "high", "extreme"]
+    }),
+    env
+  });
+  const parsed = parseDecisionPayload(JSON.parse(stdout) as unknown);
+  return {
+    scenario: parsed.scenario,
+    complexity: parsed.complexity,
+    confidence: parsed.confidence,
+    source: "auto_decision",
+    signals: [`skill:${skillName}`],
+    reason: parsed.reason ?? `Skill /${skillName} classified as ${parsed.scenario}/${parsed.complexity}`,
+    decisionMs: Math.max(0, Date.now() - startMs)
+  };
+}
+
 /**
  * Classifies a prompt using the configured pluggable DecisionProvider.
- * Any external HTTP/command failure degrades cleanly to deterministic rules
+ * Any external skill/HTTP/command failure degrades cleanly to deterministic rules
  * with explicit `source: "fallback"` and `fallbackReason`.
  */
 export async function classifyTask(
@@ -383,6 +606,7 @@ export async function classifyTask(
     requestedPermission?: PermissionLevel;
     env?: NodeJS.ProcessEnv;
     fetchFn?: typeof fetch;
+    homeDir?: string;
   } = {}
 ): Promise<TaskClassificationResult> {
   if (provider.mode === "rules") {
@@ -391,6 +615,9 @@ export async function classifyTask(
 
   const startMs = Date.now();
   try {
+    if (provider.mode === "skill") {
+      return await callSkillDecisionProvider(provider, prompt, opts);
+    }
     if (provider.mode === "http") {
       return await callHttpDecisionProvider(provider, prompt, opts);
     }
@@ -398,11 +625,12 @@ export async function classifyTask(
   } catch (err) {
     const fallbackReason = err instanceof Error ? err.message : String(err);
     const rules = classifyPromptByRules(prompt, opts.requestedPermission);
+    const label = provider.mode === "skill" && provider.skillName ? `/${provider.skillName}` : provider.mode;
     return {
       ...rules,
       source: "fallback",
-      fallbackReason: `${provider.mode} decision failed: ${fallbackReason}`.slice(0, 240),
-      reason: `${rules.reason} (fallback after ${provider.mode} provider error)`,
+      fallbackReason: `${label} failed: ${fallbackReason}`.slice(0, 240),
+      reason: `${rules.reason} (fallback after ${label} error)`,
       decisionMs: Math.max(0, Date.now() - startMs)
     };
   }
