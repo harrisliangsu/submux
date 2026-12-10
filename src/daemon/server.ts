@@ -201,7 +201,15 @@ export class DaemonServer {
     });
 
     this.server = http.createServer((req, res) => {
-      void this.handleRequest(req, res);
+      void this.handleRequest(req, res).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : "Unexpected daemon error.";
+        sendJson(res, 500, {
+          error: {
+            code: "INTERNAL_ERROR",
+            message
+          }
+        });
+      });
     });
   }
 
@@ -298,10 +306,15 @@ export class DaemonServer {
     res: http.ServerResponse
   ): Promise<void> {
     const method = (req.method ?? "GET").toUpperCase();
-    const url = new URL(req.url ?? "/", `http://${this.host}`);
-    const pathname = url.pathname;
 
     try {
+      let url: URL;
+      try {
+        url = new URL(req.url ?? "/", `http://${this.host}`);
+      } catch {
+        throw new SubmuxError("INVALID_REQUEST", "Malformed request URL.", 400);
+      }
+      const pathname = url.pathname;
       if (method === "GET" && pathname === "/favicon.ico") {
         res.writeHead(204, { "Cache-Control": "public, max-age=3600" });
         res.end();
@@ -441,16 +454,32 @@ export class DaemonServer {
           inheritedProfileId = session.profileId;
         }
 
-        const currentConfig = this.scheduler.getConfig();
+        let currentConfig = this.scheduler.getConfig();
         let probeLookup = this.getBackendProbe;
         if (!probeLookup && this.adapters) {
-          const targetProfileId = parsed.profile ?? inheritedProfileId;
-          const targetProfile = targetProfileId
-            ? currentConfig.profiles.find((p) => p.id === targetProfileId)
-            : undefined;
-          const targetBackend = targetProfile?.backend ?? currentConfig.defaults.backend;
-          const probed = await this.adapters.probe(targetBackend);
-          probeLookup = (id) => (id === targetBackend ? probed : this.adapters?.getCachedProbe(id));
+          const probedByBackend = new Map<string, BackendProbeResult>();
+          // Re-read live config after awaiting probe() so policy/permission tightening
+          // saved concurrently cannot be bypassed by a stale config snapshot.
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const targetProfileId = parsed.profile ?? inheritedProfileId;
+            const targetProfile = targetProfileId
+              ? currentConfig.profiles.find((p) => p.id === targetProfileId)
+              : undefined;
+            const targetBackend = targetProfile?.backend ?? currentConfig.defaults.backend;
+            if (!probedByBackend.has(targetBackend)) {
+              probedByBackend.set(targetBackend, await this.adapters.probe(targetBackend));
+            }
+            const refreshedConfig = this.scheduler.getConfig();
+            const refreshedProfile = targetProfileId
+              ? refreshedConfig.profiles.find((p) => p.id === targetProfileId)
+              : undefined;
+            const refreshedBackend = refreshedProfile?.backend ?? refreshedConfig.defaults.backend;
+            currentConfig = refreshedConfig;
+            if (probedByBackend.has(refreshedBackend)) {
+              break;
+            }
+          }
+          probeLookup = (id) => probedByBackend.get(id) ?? this.adapters?.getCachedProbe(id);
         }
 
         const resolvedPolicy = resolveRunPolicy(currentConfig, parsed, {

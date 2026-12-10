@@ -172,8 +172,13 @@ async function runStatusCommand(args: string[]): Promise<void> {
 
 async function main(): Promise<void> {
   const [, , command = "help", ...rest] = process.argv;
+  const versionHeader = `submux v${SUBMUX_VERSION}`;
 
   switch (command) {
+    case "--version":
+    case "-v":
+      console.log(versionHeader);
+      return;
     case "daemon":
       await runDaemonCommand(rest);
       return;
@@ -195,8 +200,9 @@ async function main(): Promise<void> {
     default:
       console.log(
         [
-          `submux v${SUBMUX_VERSION}`,
+          versionHeader,
           "Usage:",
+          "  submux --version | -v",
           "  submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]",
           "  submux mcp [--data-dir <dir>]",
           "  submux ui [--data-dir <dir>] [--no-open]",

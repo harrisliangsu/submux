@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { AdapterRegistry } from "../src/adapters/types.js";
 import {
   ensureDaemonRunning,
   getDaemonLockPath,
@@ -552,5 +554,92 @@ describe("DaemonServer security, API, SSE, and lifecycle", () => {
     expect(cleared2.removedRunIds.sort()).toEqual(
       [r1.run.runId, r2.run.runId, resumed.run.runId].sort()
     );
+  });
+
+  it("returns 400 on malformed request URLs without crashing daemon and re-reads config after slow adapter probe", async () => {
+    const dataDir = makeTempDir();
+    const probeStarted = createDeferred<void>();
+    const probeRelease = createDeferred<void>();
+
+    const registry = new AdapterRegistry();
+    registry.register({
+      id: "codex",
+      supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+      async probe() {
+        probeStarted.resolve();
+        await probeRelease.promise;
+        return {
+          backend: "codex",
+          available: true,
+          binaryPath: "/mock/codex",
+          version: "0.175.0-mock",
+          supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+          models: [{ slug: "gpt-6.2-sol", supportedReasoningEfforts: ["low", "medium", "high"] }],
+          probedAt: new Date().toISOString()
+        };
+      },
+      async run(req) {
+        return { resultText: `ran:${req.permission}` };
+      }
+    });
+
+    const daemon = createDaemonServer({
+      dataDir,
+      adapters: registry,
+      idleExitMsOverride: 60_000
+    });
+    activeServers.push(daemon);
+    const lock = await daemon.start();
+
+    // 1. Send a malformed request target (`http://[bad`) directly over TCP; daemon must answer 400 and stay alive.
+    const rawResponse = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(lock.port, "127.0.0.1", () => {
+        socket.write("GET http://[bad HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+      });
+      let data = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk) => {
+        data += chunk;
+      });
+      socket.once("end", () => resolve(data));
+      socket.once("error", reject);
+    });
+    expect(rawResponse).toContain("400");
+    expect(await probeDaemonHealth(lock)).toBeDefined();
+
+    // 2. Start POST /api/runs while permissionCeiling is workspace-write, then tighten to read-only during probe().
+    const headers = {
+      Authorization: `Bearer ${lock.token}`,
+      "Content-Type": "application/json"
+    };
+    const inFlightRunPromise = fetch(`http://127.0.0.1:${lock.port}/api/runs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        prompt: "write task during config tightening",
+        cwd: dataDir,
+        profile: "coding",
+        waitMs: 2_000
+      })
+    });
+
+    await probeStarted.promise;
+
+    const tightened = createDefaultConfig();
+    tightened.defaults.permissionCeiling = "read-only";
+    const putRes = await fetch(`http://127.0.0.1:${lock.port}/api/config`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(tightened)
+    });
+    expect(putRes.status).toBe(200);
+
+    probeRelease.resolve();
+
+    const runRes = await inFlightRunPromise;
+    expect(runRes.status).toBe(201);
+    const body = (await runRes.json()) as { run: { permission: string; resultText?: string } };
+    expect(body.run.permission).toBe("read-only");
+    expect(body.run.resultText).toBe("ran:read-only");
   });
 });

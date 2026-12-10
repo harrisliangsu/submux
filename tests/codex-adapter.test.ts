@@ -299,6 +299,24 @@ describe("CodexCliAdapter runtime", () => {
     ]);
   });
 
+  it("canonicalizes relative binaryPath overrides to absolute paths so req.cwd cannot hijack execution", async () => {
+    const dir = makeTempDir();
+    const fakeBin = createFakeCodexBinary(dir);
+    const relativeBin = path.relative(process.cwd(), fakeBin);
+    expect(path.isAbsolute(relativeBin)).toBe(false);
+
+    const adapter = new CodexCliAdapter({
+      binaryPath: relativeBin,
+      codexHome: path.join(dir, "empty-home"),
+      enableLoginShellFallback: false
+    });
+
+    const probe = await adapter.probe({ force: true });
+    expect(probe.available).toBe(true);
+    expect(path.isAbsolute(probe.binaryPath!)).toBe(true);
+    expect(probe.binaryPath).toBe(fs.realpathSync(fakeBin));
+  });
+
   it("executes fresh & resumed turns with NDJSON streaming and aborts cleanly", async () => {
     const dir = makeTempDir();
     const fakeBin = createFakeCodexBinary(dir);

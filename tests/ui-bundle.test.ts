@@ -224,4 +224,46 @@ describe("Single-file UI bundle & HttpDaemonTransport E2E (Invariant 9)", () => 
       transport.disconnect();
     }
   });
+
+  it("tears down McpAppTransport cleanly when disconnect() is called mid-handshake", async () => {
+    const listeners = new Set<(...args: unknown[]) => void>();
+    const posted: unknown[] = [];
+    const fakeWindow = {
+      parent: {
+        postMessage(msg: unknown) {
+          posted.push(msg);
+        }
+      },
+      addEventListener(type: string, fn: (...args: unknown[]) => void) {
+        if (type === "message") listeners.add(fn);
+      },
+      removeEventListener(type: string, fn: (...args: unknown[]) => void) {
+        if (type === "message") listeners.delete(fn);
+      }
+    };
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = fakeWindow;
+    try {
+      const mcpTransportModulePath = "../ui/src/transport/mcp-app.js";
+      const { McpAppTransport } = (await import(mcpTransportModulePath)) as {
+        McpAppTransport: new () => { connect(): Promise<void>; disconnect(): void };
+      };
+      const transport = new McpAppTransport();
+      const connectPromise = transport.connect().catch(() => {});
+      await sleep(10);
+      expect(listeners.size).toBeGreaterThan(0);
+
+      // Disconnect while ui/initialize handshake is still pending.
+      transport.disconnect();
+      await connectPromise;
+      expect(listeners.size).toBe(0);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
 });

@@ -814,8 +814,20 @@ export class CodexCliAdapter implements BackendAdapter {
   }
 
   private async resolveCodexBinary(): Promise<string | undefined> {
+    const canonicalizeExecutable = (candidate: string): string | undefined => {
+      const resolved = path.resolve(candidate);
+      if (!isExecutableFile(resolved)) {
+        return undefined;
+      }
+      try {
+        return fs.realpathSync(resolved);
+      } catch {
+        return resolved;
+      }
+    };
+
     if (this.binaryPathOverride) {
-      return isExecutableFile(this.binaryPathOverride) ? this.binaryPathOverride : undefined;
+      return canonicalizeExecutable(this.binaryPathOverride);
     }
 
     const pathEnv = this.env.PATH ?? "";
@@ -827,16 +839,17 @@ export class CodexCliAdapter implements BackendAdapter {
     for (const dir of pathEnv.split(path.delimiter)) {
       if (!dir) continue;
       for (const name of candidates) {
-        const full = path.join(dir, name);
-        if (isExecutableFile(full)) {
-          return full;
+        const resolved = canonicalizeExecutable(path.join(dir, name));
+        if (resolved) {
+          return resolved;
         }
       }
     }
 
     for (const common of getCommonCodexPaths(this.env)) {
-      if (isExecutableFile(common)) {
-        return common;
+      const resolved = canonicalizeExecutable(common);
+      if (resolved) {
+        return resolved;
       }
     }
 
@@ -852,8 +865,11 @@ export class CodexCliAdapter implements BackendAdapter {
           .map((l) => l.trim())
           .filter(Boolean)
           .pop();
-        if (res.code === 0 && discovered && isExecutableFile(discovered)) {
-          return discovered;
+        if (res.code === 0 && discovered) {
+          const resolved = canonicalizeExecutable(discovered);
+          if (resolved) {
+            return resolved;
+          }
         }
       }
     }
