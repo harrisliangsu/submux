@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "submux": {
+      "command": "npx",
+      "args": ["-y", "submux", "mcp"]
+    }
+  }
+}
