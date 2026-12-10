@@ -1,0 +1,31 @@
+# Docs
+
+Maintained documentation map for **submux**. Update the topic document that owns a behaviour in the same patch as the code. [CLAUDE.md](../CLAUDE.md) and [AGENTS.md](../AGENTS.md) are the short AI entries; [CONTRIBUTING.md](../CONTRIBUTING.md) describes the human contribution process.
+
+`docs/` is the single technical documentation tree. Historical rationale and past benchmark measurements live under [decisions/](decisions/README.md) rather than being duplicated into current topic docs.
+
+## Topic Docs
+
+| Document | Owns |
+|---|---|
+| [features.md](features.md) | Complete feature specification: orthogonal policies, 3-layer Candidate Pool, 5-tier quantitative engine, concurrency locks, observability, and dual-mode UI |
+| [supported-agents.md](supported-agents.md) | All 9 Agent CLI backends: binary detection, 3-tier auth readiness, permission isolation honesty, model catalog probing, and streaming parsers |
+| [host-setup.md](host-setup.md) | Multi-host integration guide for Antigravity, Codex CLI, Claude Code, Cursor, OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi, and generic stdio MCP clients |
+| [reference.md](reference.md) | CLI commands, MCP model-visible & app-only tool contracts, `~/.submux/config.json` schema, and loopback HTTP/SSE endpoints |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Deep technical design, process topology, scheduler state machine, and security boundary architecture |
+| [development.md](development.md) | Local development workflow, test suite layout, single-file UI bundling, localization (`ui/src/i18n.ts`), and verification standards |
+| [releasing.md](releasing.md) | Version bumping, bilingual changelogs, automated GitHub Releases, npm packaging, and local plugin synchronization |
+
+## Folders
+
+| Folder | Holds |
+|---|---|
+| [decisions/](decisions/README.md) | Architecture Decision Records (ADRs): *why* a boundary exists, what failed before, and historical measurements |
+| [images/](images/) | Anonymized screenshots embedded in the multi-language product READMEs |
+
+## Outside This Folder
+
+- **Product landing pages (keep all 6 in parity)**: [../README.md](../README.md) · [简体中文](../README.zh-CN.md) · [繁體中文](../README.zh-Hant.md) · [日本語](../README.ja.md) · [한국어](../README.ko.md) · [Русский](../README.ru.md)
+- **Release notes (keep bilingual parity)**: [../CHANGELOG.md](../CHANGELOG.md) · [../CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md)
+- **Governance & security**: [../CONTRIBUTING.md](../CONTRIBUTING.md) · [../SECURITY.md](../SECURITY.md) · [../CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md)
+- **AI coding entries**: [../AGENTS.md](../AGENTS.md) · [../CLAUDE.md](../CLAUDE.md)

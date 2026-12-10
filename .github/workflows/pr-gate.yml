@@ -1,0 +1,58 @@
+name: PR guidance
+
+# Advisory only: all contributions may be submitted directly.
+# Never checks out or executes contributor code; reads PR metadata only.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+  issues: read
+
+concurrency:
+  group: pr-guidance-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  guidance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const exempt = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            if (exempt.includes(pr.author_association) || pr.user.type === 'Bot') return;
+
+            const { owner, repo } = context.repo;
+            const chinese = /\p{Script=Han}/u.test(pr.body || '');
+            const open = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100
+            });
+            if (open.filter((p) => p.user.login === pr.user.login).length <= 2) return;
+
+            const marker = '<!-- submux-pr-guidance -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: pr.number,
+              per_page: 100
+            });
+            if (comments.some((c) => c.user.type === 'Bot' && (c.body || '').includes(marker))) {
+              return;
+            }
+
+            const reminder = chinese
+              ? '你当前已有超过两个待审 PR，建议等现有 PR 审完再提交更多，方便维护者逐个处理。本 PR 会保持开放。'
+              : 'You currently have more than two open PRs awaiting review. Please consider waiting for existing reviews before opening more so maintainers can work through them promptly. This PR stays open.';
+            const guide = `https://github.com/${owner}/${repo}/blob/main/CONTRIBUTING.md#pull-requests`;
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body: [marker, reminder, guide].join('\n\n')
+            });

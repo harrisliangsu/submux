@@ -1,0 +1,96 @@
+name: Bug report · 问题报告
+description: Something is broken or behaving wrongly. 功能异常或行为不符合预期。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "English or 中文, whichever you prefer. 中英文都可以。"
+
+  - type: markdown
+    attributes:
+      value: >
+        **Write a descriptive title after `[Bug]`.** Issues whose title is only
+        the prefix are closed automatically (for example: `[Bug] Codex probe marks signed-in CLI as unauthenticated`).
+        标题请在 `[Bug]` 后写清具体问题，只有前缀的 issue 会被自动关闭（例如：`[Bug] Codex 已登录却被探测为未登录`）。
+
+  - type: dropdown
+    id: host
+    attributes:
+      label: Host Agent / 宿主客户端
+      options:
+        - Antigravity (MCP App)
+        - Codex CLI
+        - Claude Code
+        - Cursor
+        - OpenCode
+        - Pi / OMP
+        - Browser Web UI (`submux ui`)
+        - CLI only (`submux ...`)
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Execution Backend / 执行后端
+      options:
+        - Codex CLI (`codex`)
+        - Claude Code (`claude`)
+        - Pi (`pi`)
+        - OMP (`omp`)
+        - OpenCode (`opencode`)
+        - Gemini CLI (`gemini`)
+        - Kimi Code (`kimi`)
+        - Qwen Code (`qwen`)
+        - Qoder CLI (`qoder`)
+        - Daemon / Scheduler / Console UI itself · 守护进程 / 调度器 / 控制台本身
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 发生了什么
+      description: >
+        Include the exact error code/message, what you expected, and a screenshot if visual.
+        请写明具体错误码或现象、你的期望结果；UI 问题请附截图。
+      placeholder: |
+        Actual:
+        Expected:
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: false
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment & `submux doctor` / 环境信息
+      description: >
+        Run `submux --version`, `node -v`, and (optionally) `submux doctor` with personal paths redacted.
+        请提供 `submux --version`、`node -v`、操作系统，以及脱敏后的 `submux doctor` 关键片段。
+      placeholder: |
+        submux version: 0.6.0
+        Node.js: v22.x
+        OS: macOS / Linux / Windows
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before posting / 发布前确认
+      options:
+        - label: No API key, Bearer token, cookie, or personal secret is included in my report or screenshots. 内容与截图中不含 API Key、Bearer Token、Cookie 或私人密钥。
+          required: true

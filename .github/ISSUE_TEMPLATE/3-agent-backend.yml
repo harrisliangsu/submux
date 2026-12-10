@@ -1,0 +1,68 @@
+name: New Agent Backend · 新增执行后端
+description: Request a new local Agent CLI execution adapter. 请求接入新的本地 Agent CLI 后端。
+title: "[Backend] "
+labels: ["backend"]
+body:
+  - type: markdown
+    attributes:
+      value: "English or 中文, whichever you prefer. 中英文都可以。"
+
+  - type: markdown
+    attributes:
+      value: >
+        **Write the CLI name after `[Backend]`.** Example: `[Backend] Add Aider CLI adapter`.
+        标题请在 `[Backend]` 后写明 CLI 名称，例如：`[Backend] 接入 Aider CLI`。
+
+  - type: input
+    id: cli_name
+    attributes:
+      label: Agent CLI name & homepage / Agent CLI 名称与主页
+      placeholder: "e.g. Aider — https://aider.chat"
+    validations:
+      required: true
+
+  - type: textarea
+    id: headless_cmd
+    attributes:
+      label: Non-interactive / JSON streaming command / 非交互与流式输出命令
+      description: >
+        How can the CLI run a single prompt non-interactively (preferably with structured JSON/NDJSON events and session resume)?
+        该 CLI 如何以非交互模式运行单次任务（优先支持 JSON/NDJSON 流式输出及会话恢复）？
+      placeholder: |
+        Run once:
+        Resume session:
+        List models:
+    validations:
+      required: true
+
+  - type: textarea
+    id: auth_probe
+    attributes:
+      label: How to detect sign-in status / 如何判断已登录状态
+      description: >
+        submux verifies real authentication before marking a backend Ready. Which status command, config file, or env var indicates a valid login?
+        submux 需要真实校验登录态才会标记为「已就绪」。可通过哪条状态命令、配置文件或环境变量判断已登录？
+    validations:
+      required: true
+
+  - type: dropdown
+    id: readonly_support
+    attributes:
+      label: Does the CLI enforce a strict read-only sandbox? / 是否支持 CLI 级严格只读沙箱
+      description: >
+        submux enforces strict permission honesty and only advertises `read-only` when the CLI itself blocks file writes and shell mutations.
+        submux 遵循严格权限诚实原则：仅当 CLI 自身能硬隔离写文件与命令变更时才声明 `read-only`。
+      options:
+        - Yes, has a CLI flag enforcing read-only · 支持，有硬只读参数
+        - No, writes cannot be disabled by CLI flags · 不支持，无法由参数禁用写入
+        - Not sure · 不确定
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before posting / 发布前确认
+      options:
+        - label: No API key, token, or personal credential is included. 不含任何 API Key、令牌或个人凭证。
+          required: true
