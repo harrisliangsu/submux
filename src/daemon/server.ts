@@ -282,6 +282,13 @@ export class DaemonServer {
     this.lock = writeDaemonLock(this.dataDir, lock);
     this.idleMonitor.evaluate();
 
+    // Warm backend probes in the background so UI/MCP snapshot reads are immediate.
+    if (this.adapters) {
+      void this.adapters.probeAll({ force: false }).catch(() => {
+        // Probe failures are captured inside each BackendProbeResult.
+      });
+    }
+
     return { ...this.lock };
   }
 
@@ -321,11 +328,20 @@ export class DaemonServer {
     return this.stopPromise;
   }
 
+  private async ensureAllBackendsProbed(): Promise<Record<string, BackendProbeResult>> {
+    if (!this.adapters) return {};
+    if (this.adapters.hasCachedAll()) {
+      return this.adapters.getAllCachedProbes();
+    }
+    return this.adapters.probeAll({ force: false });
+  }
+
   private getCapabilitiesSnapshot(config: SubmuxConfig): CapabilityCatalogSnapshot {
     const probedModels: BackendModelInfo[] = [];
     const seen = new Set<string>();
     const cachedProbes = this.adapters ? this.adapters.getAllCachedProbes() : {};
     for (const probe of Object.values(cachedProbes)) {
+      if (!probe.available) continue;
       for (const m of probe.models) {
         if (!seen.has(m.slug)) {
           seen.add(m.slug);
@@ -411,7 +427,7 @@ export class DaemonServer {
       if (method === "GET" && pathname === "/api/snapshot") {
         const snapshot = this.scheduler.getSnapshot();
         if (this.adapters) {
-          snapshot.backends = this.adapters.getAllCachedProbes();
+          snapshot.backends = await this.ensureAllBackendsProbed();
         }
         snapshot.capabilities = this.getCapabilitiesSnapshot(snapshot.config);
         snapshot.decisionTools = discoverLocalDecisionTools();
@@ -450,19 +466,18 @@ export class DaemonServer {
         const raw = await readJsonBody(req);
         const parsed = PreviewRoutingRequestSchema.parse(raw);
         const cfg = this.scheduler.getConfig();
-        let probe: BackendProbeResult | undefined;
-        if (this.getBackendProbe) {
-          probe = this.getBackendProbe(cfg.defaults.backend);
-        } else if (this.adapters) {
-          probe =
-            this.adapters.getCachedProbe(cfg.defaults.backend) ??
-            (await this.adapters.probe(cfg.defaults.backend));
+        let probeLookup = this.getBackendProbe;
+        let allProbes: Record<string, BackendProbeResult> | undefined;
+        if (!probeLookup && this.adapters) {
+          allProbes = await this.ensureAllBackendsProbed();
+          probeLookup = (id) => allProbes?.[id];
         }
         const preview = await previewAutoRoute({
           config: cfg,
           request: parsed,
           catalog: this.capabilities,
-          ...(probe ? { getBackendProbe: () => probe } : {}),
+          ...(probeLookup ? { getBackendProbe: probeLookup } : {}),
+          ...(allProbes ? { getAllBackendProbes: () => allProbes! } : {}),
           telemetrySummary: this.telemetry.getSummary(),
           telemetryRecords: this.telemetry.listRecent(200)
         });
@@ -475,17 +490,18 @@ export class DaemonServer {
         const parsed = ReplayRoutingRequestSchema.parse(raw);
         const cfg = this.scheduler.getConfig();
         let probe: BackendProbeResult | undefined;
+        let allProbes: Record<string, BackendProbeResult> | undefined;
         if (this.getBackendProbe) {
           probe = this.getBackendProbe(cfg.defaults.backend);
         } else if (this.adapters) {
-          probe =
-            this.adapters.getCachedProbe(cfg.defaults.backend) ??
-            (await this.adapters.probe(cfg.defaults.backend));
+          allProbes = await this.ensureAllBackendsProbed();
+          probe = allProbes[cfg.defaults.backend];
         }
         const report = await runRoutingReplay({
           config: cfg,
           catalog: this.capabilities,
           ...(probe ? { probe } : {}),
+          ...(allProbes ? { allProbes } : {}),
           telemetrySummary: this.telemetry.getSummary(),
           telemetryRecords: this.telemetry.listRecent(200),
           ...(parsed.strategy ? { strategy: parsed.strategy } : {}),
@@ -577,30 +593,42 @@ export class DaemonServer {
 
         let currentConfig = this.scheduler.getConfig();
         let probeLookup = this.getBackendProbe;
+        let allProbes: Record<string, BackendProbeResult> | undefined;
         if (!probeLookup && this.adapters) {
-          const probedByBackend = new Map<string, BackendProbeResult>();
-          // Re-read live config after awaiting probe() so policy/permission tightening
-          // saved concurrently cannot be bypassed by a stale config snapshot.
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const targetProfileId = parsed.profile ?? inheritedProfileId;
-            const targetProfile = targetProfileId
-              ? currentConfig.profiles.find((p) => p.id === targetProfileId)
-              : undefined;
-            const targetBackend = targetProfile?.backend ?? currentConfig.defaults.backend;
-            if (!probedByBackend.has(targetBackend)) {
-              probedByBackend.set(targetBackend, await this.adapters.probe(targetBackend));
+          const isAutoRun =
+            currentConfig.triggerMode === "auto" &&
+            inheritedProfileId === undefined &&
+            (parsed.profile === undefined || parsed.profile === "auto");
+
+          if (isAutoRun) {
+            allProbes = await this.ensureAllBackendsProbed();
+            currentConfig = this.scheduler.getConfig();
+            probeLookup = (id) => allProbes?.[id] ?? this.adapters?.getCachedProbe(id);
+          } else {
+            const probedByBackend = new Map<string, BackendProbeResult>();
+            // Re-read live config after awaiting probe() so policy/permission tightening
+            // saved concurrently cannot be bypassed by a stale config snapshot.
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const targetProfileId = parsed.profile ?? inheritedProfileId;
+              const targetProfile = targetProfileId
+                ? currentConfig.profiles.find((p) => p.id === targetProfileId)
+                : undefined;
+              const targetBackend = targetProfile?.backend ?? currentConfig.defaults.backend;
+              if (!probedByBackend.has(targetBackend)) {
+                probedByBackend.set(targetBackend, await this.adapters.probe(targetBackend));
+              }
+              const refreshedConfig = this.scheduler.getConfig();
+              const refreshedProfile = targetProfileId
+                ? refreshedConfig.profiles.find((p) => p.id === targetProfileId)
+                : undefined;
+              const refreshedBackend = refreshedProfile?.backend ?? refreshedConfig.defaults.backend;
+              currentConfig = refreshedConfig;
+              if (probedByBackend.has(refreshedBackend)) {
+                break;
+              }
             }
-            const refreshedConfig = this.scheduler.getConfig();
-            const refreshedProfile = targetProfileId
-              ? refreshedConfig.profiles.find((p) => p.id === targetProfileId)
-              : undefined;
-            const refreshedBackend = refreshedProfile?.backend ?? refreshedConfig.defaults.backend;
-            currentConfig = refreshedConfig;
-            if (probedByBackend.has(refreshedBackend)) {
-              break;
-            }
+            probeLookup = (id) => probedByBackend.get(id) ?? this.adapters?.getCachedProbe(id);
           }
-          probeLookup = (id) => probedByBackend.get(id) ?? this.adapters?.getCachedProbe(id);
         }
 
         const resolvedPolicy = await routeAutoTask({
@@ -608,6 +636,7 @@ export class DaemonServer {
           request: parsed,
           catalog: this.capabilities,
           ...(probeLookup ? { getBackendProbe: probeLookup } : {}),
+          ...(allProbes ? { getAllBackendProbes: () => allProbes! } : {}),
           telemetrySummary: this.telemetry.getSummary(),
           telemetryRecords: this.telemetry.listRecent(200),
           ...(inheritedProfileId ? { inheritedProfileId } : {})

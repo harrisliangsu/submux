@@ -126,6 +126,7 @@ export interface RouteAutoTaskInput {
   request: EnqueueRunRequest;
   catalog: CapabilityCatalog;
   getBackendProbe?: (backendId: string) => BackendProbeResult | undefined;
+  getAllBackendProbes?: () => Record<string, BackendProbeResult>;
   telemetrySummary?: TelemetrySummary;
   telemetryRecords?: readonly TelemetryRecord[];
   inheritedProfileId?: string;
@@ -186,28 +187,87 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       fetchFn: input.fetchFn
     }));
 
-  const backend = config.defaults.backend;
-  const probe = getBackendProbe?.(backend);
-  if (getBackendProbe && (!probe || !probe.available)) {
-    throw new SubmuxError(
-      "BACKEND_UNAVAILABLE",
-      probe?.error
-        ? `Backend '${backend}' is unavailable: ${probe.error}`
-        : `Backend '${backend}' is unavailable.`,
-      503,
-      { backend }
-    );
-  }
+  // Match an enabled built-in/custom profile if one shares the classified scenario ID.
+  const matchedProfile = config.profiles.find(
+    (p) => p.enabled && p.id === classification.scenario
+  );
+  const scenarioPermission = matchedProfile
+    ? matchedProfile.permission
+    : defaultPermissionForScenario(classification.scenario);
+  const launchPermission = request.permission ?? DEFAULT_LAUNCH_PERMISSION;
+  const maxAllowedPermRank = Math.min(
+    PERMISSION_RANK[launchPermission],
+    PERMISSION_RANK[scenarioPermission],
+    PERMISSION_RANK[config.defaults.permissionCeiling]
+  );
 
-  // Build candidate pool strictly from available probed models (Invariant 6: zero unprobed/unavailable models).
-  const candidateModelSpecs: Array<{ slug: string; efforts: string[] }> = [];
-  if (getBackendProbe) {
-    if (!probe || probe.models.length === 0) {
+  // Collect eligible backends: when multi-backend probes are provided, consider ALL ready backends
+  // whose supportedPermissions can satisfy the task's permission ceiling (e.g. read-only isolation).
+  const allProbesRecord = input.getAllBackendProbes?.();
+  const candidateModelSpecs: Array<{
+    backend: string;
+    slug: string;
+    efforts: string[];
+    probe?: BackendProbeResult;
+  }> = [];
+
+  if (allProbesRecord) {
+    const allProbes = Object.values(allProbesRecord);
+    const readyProbes = allProbes.filter((p) => p.available && p.models.length > 0);
+    if (readyProbes.length === 0) {
+      const unauth = allProbes
+        .filter((p) => p.status === "unauthenticated")
+        .map((p) => (p.authHint ? `${p.backend} (${p.authHint})` : p.backend));
+      throw new SubmuxError(
+        "BACKEND_UNAVAILABLE",
+        unauth.length > 0
+          ? `No authenticated Agent CLI backend is ready. Sign in first: ${unauth.join(", ")}.`
+          : "No Agent CLI backend is currently available.",
+        503
+      );
+    }
+
+    const permissionEligible = readyProbes.filter((p) =>
+      p.supportedPermissions.some((perm) => PERMISSION_RANK[perm] <= maxAllowedPermRank)
+    );
+    if (permissionEligible.length === 0) {
+      throw new SubmuxError(
+        "PERMISSION_DENIED",
+        `No ready Agent CLI backend supports permission at or below '${PERMISSION_LEVELS[maxAllowedPermRank] ?? "read-only"}'.`,
+        403
+      );
+    }
+
+    for (const p of permissionEligible) {
+      for (const m of p.models) {
+        const cap = catalog.resolveModel(m.slug, routingCfg.modelOverrides);
+        if (cap.disabledForAuto) continue;
+        const efforts =
+          m.supportedReasoningEfforts.length > 0
+            ? m.supportedReasoningEfforts
+            : [config.defaults.reasoningEffort];
+        candidateModelSpecs.push({ backend: p.backend, slug: m.slug, efforts, probe: p });
+      }
+    }
+  } else if (getBackendProbe) {
+    const defaultBackend = config.defaults.backend;
+    const probe = getBackendProbe(defaultBackend);
+    if (!probe || !probe.available) {
+      throw new SubmuxError(
+        "BACKEND_UNAVAILABLE",
+        probe?.error
+          ? `Backend '${defaultBackend}' is unavailable: ${probe.error}`
+          : `Backend '${defaultBackend}' is unavailable.`,
+        503,
+        { backend: defaultBackend }
+      );
+    }
+    if (probe.models.length === 0) {
       throw new SubmuxError(
         "INVALID_MODEL",
-        `Backend '${backend}' reported an empty model catalog; refresh backend probe first.`,
+        `Backend '${defaultBackend}' reported an empty model catalog; refresh backend probe first.`,
         400,
-        { backend }
+        { backend: defaultBackend }
       );
     }
     for (const m of probe.models) {
@@ -217,10 +277,11 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
         m.supportedReasoningEfforts.length > 0
           ? m.supportedReasoningEfforts
           : [config.defaults.reasoningEffort];
-      candidateModelSpecs.push({ slug: m.slug, efforts });
+      candidateModelSpecs.push({ backend: defaultBackend, slug: m.slug, efforts, probe });
     }
   } else {
-    // Fallback strictly when unit tests omit getBackendProbe altogether.
+    // Fallback strictly when unit tests omit both getAllBackendProbes and getBackendProbe.
+    const defaultBackend = config.defaults.backend;
     const seen = new Map<string, Set<string>>();
     const add = (slug: string, effort: string): void => {
       const cap = catalog.resolveModel(slug, routingCfg.modelOverrides);
@@ -231,21 +292,20 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
     };
     add(config.defaults.model, config.defaults.reasoningEffort);
     for (const p of config.profiles) {
-      if (p.enabled && p.backend === backend) {
+      if (p.enabled && p.backend === defaultBackend) {
         add(p.model, p.reasoningEffort);
       }
     }
     for (const [slug, efforts] of seen.entries()) {
-      candidateModelSpecs.push({ slug, efforts: Array.from(efforts) });
+      candidateModelSpecs.push({ backend: defaultBackend, slug, efforts: Array.from(efforts) });
     }
   }
 
   if (candidateModelSpecs.length === 0) {
     throw new SubmuxError(
       "INVALID_MODEL",
-      `No eligible models available for auto routing on backend '${backend}'.`,
-      400,
-      { backend }
+      "No eligible models available for auto routing across ready backends.",
+      400
     );
   }
 
@@ -259,7 +319,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
 
     for (const effort of spec.efforts) {
       const breakdown = scoreCandidateCombination({
-        backend,
+        backend: spec.backend,
         capability: cap,
         effort,
         scenario: classification.scenario,
@@ -268,11 +328,11 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
         hostRole: routingCfg.hostRole,
         enableEmpiricalCalibration: routingCfg.enableEmpiricalCalibration,
         empiricalMinSamples: routingCfg.empiricalMinSamples,
-        empiricalLookup: empiricalIndex.get(`${backend}\0${spec.slug}\0${effort}`)
+        empiricalLookup: empiricalIndex.get(`${spec.backend}\0${spec.slug}\0${effort}`)
       });
 
       scored.push({
-        backend,
+        backend: spec.backend,
         model: breakdown.model,
         reasoningEffort: breakdown.reasoningEffort,
         score: breakdown.score,
@@ -284,11 +344,16 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
   scored.sort(
     (a, b) =>
       b.score - a.score ||
+      Number(b.backend === config.defaults.backend) -
+        Number(a.backend === config.defaults.backend) ||
+      a.backend.localeCompare(b.backend) ||
       a.model.localeCompare(b.model) ||
       getReasoningEffortRank(a.reasoningEffort) - getReasoningEffortRank(b.reasoningEffort)
   );
 
   const winner = scored[0]!;
+  const backend = winner.backend;
+  const probe = allProbesRecord?.[backend] ?? getBackendProbe?.(backend);
   let selectedModel = winner.model;
   let selectedEffort = winner.reasoningEffort;
 
@@ -342,14 +407,6 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
     }
   }
 
-  // Match an enabled built-in/custom profile if one shares the classified scenario ID.
-  const matchedProfile = config.profiles.find(
-    (p) => p.enabled && p.id === classification.scenario
-  );
-  const scenarioPermission = matchedProfile
-    ? matchedProfile.permission
-    : defaultPermissionForScenario(classification.scenario);
-
   const supportedPermissions: readonly PermissionLevel[] = probe
     ? probe.supportedPermissions
     : PERMISSION_LEVELS;
@@ -381,7 +438,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
   const seenCandidateKeys = new Set<string>();
 
   const pushCandidate = (cand: ScoredCandidate, selected: boolean): void => {
-    const key = `${cand.model}\0${cand.reasoningEffort}`;
+    const key = `${cand.backend}\0${cand.model}\0${cand.reasoningEffort}`;
     if (seenCandidateKeys.has(key)) return;
     seenCandidateKeys.add(key);
     topCandidates.push({
@@ -404,16 +461,17 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       selected: true,
       reason: "caller_override"
     });
-    seenCandidateKeys.add(`${selectedModel}\0${selectedEffort}`);
+    seenCandidateKeys.add(`${backend}\0${selectedModel}\0${selectedEffort}`);
   } else {
     pushCandidate(winner, true);
   }
 
-  const representedModels = new Set<string>([selectedModel]);
+  const representedModels = new Set<string>([`${backend}\0${selectedModel}`]);
   for (const cand of scored) {
     if (topCandidates.length >= 4) break;
-    if (!representedModels.has(cand.model)) {
-      representedModels.add(cand.model);
+    const modelKey = `${cand.backend}\0${cand.model}`;
+    if (!representedModels.has(modelKey)) {
+      representedModels.add(modelKey);
       pushCandidate(cand, false);
     }
   }
@@ -468,12 +526,13 @@ export async function previewAutoRoute(input: {
   request: PreviewRoutingRequest;
   catalog: CapabilityCatalog;
   getBackendProbe?: (backendId: string) => BackendProbeResult | undefined;
+  getAllBackendProbes?: () => Record<string, BackendProbeResult>;
   telemetrySummary?: TelemetrySummary;
   telemetryRecords?: readonly TelemetryRecord[];
   env?: NodeJS.ProcessEnv;
   fetchFn?: typeof fetch;
 }): Promise<RoutingPreviewResult> {
-  const { config, request, catalog, getBackendProbe } = input;
+  const { config, request, catalog, getBackendProbe, getAllBackendProbes } = input;
   const simConfig: SubmuxConfig = {
     ...config,
     enabled: true,
@@ -506,6 +565,7 @@ export async function previewAutoRoute(input: {
     },
     catalog,
     ...(getBackendProbe ? { getBackendProbe } : {}),
+    ...(getAllBackendProbes ? { getAllBackendProbes } : {}),
     ...(input.telemetrySummary ? { telemetrySummary: input.telemetrySummary } : {}),
     ...(input.telemetryRecords ? { telemetryRecords: input.telemetryRecords } : {}),
     classificationOverride: classification

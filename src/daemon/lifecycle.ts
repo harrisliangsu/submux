@@ -239,9 +239,30 @@ function spawnDetachedDaemonProcess(
   child.unref();
 }
 
+function parseSemverTuple(raw: string): [number, number, number] | undefined {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(raw.trim());
+  if (!m) return undefined;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
 /**
- * Ensures a single local `submuxd` instance matching `version` is running on
- * `127.0.0.1`, spawning on demand or gracefully hot-swapping on version mismatch.
+ * Returns true when the running daemon's version satisfies `expectedVersion`:
+ * exact match OR a newer semver release (prevents older in-memory MCP processes
+ * from repeatedly killing/downgrading a freshly upgraded daemon).
+ */
+export function isDaemonVersionCompatible(runningVersion: string, expectedVersion: string): boolean {
+  if (runningVersion === expectedVersion) return true;
+  const runVer = parseSemverTuple(runningVersion);
+  const expVer = parseSemverTuple(expectedVersion);
+  if (!runVer || !expVer) return false;
+  if (runVer[0] !== expVer[0]) return runVer[0] > expVer[0];
+  if (runVer[1] !== expVer[1]) return runVer[1] > expVer[1];
+  return runVer[2] >= expVer[2];
+}
+
+/**
+ * Ensures a single local `submuxd` instance matching `version` (or newer) is running on
+ * `127.0.0.1`, spawning on demand or gracefully hot-swapping upward on older versions.
  */
 export async function ensureDaemonRunning(
   options: EnsureDaemonRunningOptions = {}
@@ -257,7 +278,7 @@ export async function ensureDaemonRunning(
   if (existingLock) {
     const health = await probeDaemonHealth(existingLock);
     if (health) {
-      if (health.version === expectedVersion) {
+      if (isDaemonVersionCompatible(health.version, expectedVersion)) {
         return { lock: existingLock, health, spawned: false, hotSwapped: false };
       }
       await requestDaemonShutdown(existingLock);
@@ -278,7 +299,7 @@ export async function ensureDaemonRunning(
       const racedLock = readDaemonLock(dataDir);
       if (racedLock) {
         const racedHealth = await probeDaemonHealth(racedLock);
-        if (racedHealth && racedHealth.version === expectedVersion) {
+        if (racedHealth && isDaemonVersionCompatible(racedHealth.version, expectedVersion)) {
           return { lock: racedLock, health: racedHealth, spawned: false, hotSwapped };
         }
       }
@@ -296,7 +317,7 @@ export async function ensureDaemonRunning(
         const lock = readDaemonLock(dataDir);
         if (lock) {
           const health = await probeDaemonHealth(lock, 500);
-          if (health && health.version === expectedVersion) {
+          if (health && isDaemonVersionCompatible(health.version, expectedVersion)) {
             return { lock, health, spawned: true, hotSwapped };
           }
         }
@@ -314,7 +335,7 @@ export async function ensureDaemonRunning(
     const lock = readDaemonLock(dataDir);
     if (lock) {
       const health = await probeDaemonHealth(lock, 500);
-      if (health && health.version === expectedVersion) {
+      if (health && isDaemonVersionCompatible(health.version, expectedVersion)) {
         return { lock, health, spawned: false, hotSwapped };
       }
     }

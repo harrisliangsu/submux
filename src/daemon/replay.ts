@@ -232,6 +232,7 @@ export interface RunRoutingReplayInput {
   config: SubmuxConfig;
   catalog: CapabilityCatalog;
   probe?: BackendProbeResult;
+  allProbes?: Record<string, BackendProbeResult>;
   telemetrySummary?: TelemetrySummary;
   telemetryRecords?: readonly TelemetryRecord[];
   strategy?: AutoRoutingStrategy;
@@ -260,9 +261,15 @@ export async function runRoutingReplay(
     }
   };
 
-  const getBackendProbe = input.probe ? () => input.probe : undefined;
-  const supportedPermissions: readonly PermissionLevel[] = input.probe
-    ? input.probe.supportedPermissions
+  const getBackendProbe = input.allProbes
+    ? (id: string) => input.allProbes?.[id]
+    : input.probe
+      ? () => input.probe
+      : undefined;
+  const getAllBackendProbes = input.allProbes ? () => input.allProbes! : undefined;
+  const baselineProbe = input.allProbes?.[evalConfig.defaults.backend] ?? input.probe;
+  const supportedPermissions: readonly PermissionLevel[] = baselineProbe
+    ? baselineProbe.supportedPermissions
     : PERMISSION_LEVELS;
 
   const beforeLatencies: number[] = [];
@@ -291,7 +298,7 @@ export async function runRoutingReplay(
     });
     const baseMatch = isCaseMatched(c, baseEffort, basePerm);
     if (baseMatch) beforeMatched++;
-    if (!isValidForProbe(baseModel, baseEffort, input.probe)) beforeInvalid++;
+    if (!isValidForProbe(baseModel, baseEffort, baselineProbe)) beforeInvalid++;
 
     const baseLat = estimateRelativeLatency(
       baseModel,
@@ -307,13 +314,15 @@ export async function runRoutingReplay(
       request: { prompt: c.prompt, cwd: "/tmp/replay" },
       catalog: input.catalog,
       ...(getBackendProbe ? { getBackendProbe } : {}),
+      ...(getAllBackendProbes ? { getAllBackendProbes } : {}),
       ...(useEmpirical && input.telemetrySummary ? { telemetrySummary: input.telemetrySummary } : {}),
       ...(useEmpirical && input.telemetryRecords ? { telemetryRecords: input.telemetryRecords } : {})
     });
 
     const afterMatch = isCaseMatched(c, routed.reasoningEffort, routed.permission);
     if (afterMatch) afterMatched++;
-    if (!isValidForProbe(routed.model, routed.reasoningEffort, input.probe)) afterInvalid++;
+    const routedProbe = input.allProbes?.[routed.backend] ?? input.probe;
+    if (!isValidForProbe(routed.model, routed.reasoningEffort, routedProbe)) afterInvalid++;
 
     const afterLat = estimateRelativeLatency(
       routed.model,
@@ -409,6 +418,7 @@ export async function runRoutingReplay(
       request: { prompt: `historical:${rec.runId}`, cwd: "/tmp/replay" },
       catalog: input.catalog,
       ...(getBackendProbe ? { getBackendProbe } : {}),
+      ...(getAllBackendProbes ? { getAllBackendProbes } : {}),
       ...(useEmpirical && input.telemetrySummary ? { telemetrySummary: input.telemetrySummary } : {}),
       ...(useEmpirical && input.telemetryRecords ? { telemetryRecords: input.telemetryRecords } : {}),
       classificationOverride: syntheticClassification

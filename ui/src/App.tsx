@@ -542,7 +542,8 @@ export function App() {
       )}
 
       {notice && (
-        <div className="smx-banner smx-banner-ok" role="status">
+        <div className="smx-toast" role="status" aria-live="polite">
+          <span className="smx-toast-check" aria-hidden="true">✓</span>
           <span>{notice}</span>
         </div>
       )}

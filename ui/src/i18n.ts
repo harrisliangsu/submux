@@ -212,12 +212,20 @@ export interface UiMessages {
     autoArgsPlaceholder: string;
     autoTimeoutLabel: string;
     autoSaveProvider: string;
+    autoSavingProvider: string;
+    autoSavedProvider: string;
     autoCancelDraft: string;
+    autoProviderStatusActive: string;
+    autoProviderStatusJustSaved: string;
+    autoProviderStatusPending: string;
     autoSkillSearchPlaceholder: string;
     autoSkillRefresh: string;
     autoSkillEmpty: string;
     autoSkillRecommendedBadge: string;
     autoSkillHostDelegatedBadge: string;
+    autoSkillActiveBadge: string;
+    autoSkillPendingBadge: string;
+    autoSkillHostNote: string;
     autoSkillUseCustom: (name: string) => string;
     autoSkillSelectedSummary: (name: string) => string;
     previewTitle: string;
@@ -233,6 +241,7 @@ export interface UiMessages {
     rankingCustomUrlPlaceholder: string;
     rankingScopeInstalled: (count: number) => string;
     rankingScopeFull: (count: number) => string;
+    rankingAllAgentsOption: string;
     rankingSortOverall: string;
     rankingSyncedChip: (source: string, count: number, dateStr: string) => string;
     rankingUnsyncedChip: string;
@@ -270,6 +279,11 @@ export interface UiMessages {
     syncedBadge: (source: string) => string;
     available: string;
     unavailable: string;
+    unauthenticated: string;
+    notInstalled: string;
+    errorStatus: string;
+    readyCountBadge: (ready: number, total: number) => string;
+    loginHintPrefix: string;
     plannedBadge: string;
     notProbed: string;
     modelCountSummary: (count: number) => string;
@@ -579,14 +593,22 @@ const ZH_CN: UiMessages = {
     autoArgsPlaceholder: "/path/to/classifier.mjs",
     autoTimeoutLabel: "超时 (ms)",
     autoSaveProvider: "保存",
+    autoSavingProvider: "保存中...",
+    autoSavedProvider: "已保存",
     autoCancelDraft: "取消",
+    autoProviderStatusActive: "当前生效",
+    autoProviderStatusJustSaved: "已保存生效",
+    autoProviderStatusPending: "待保存",
     autoSkillSearchPlaceholder: "搜索本机已安装技能，或输入自定义技能名...",
     autoSkillRefresh: "刷新",
     autoSkillEmpty: "未找到匹配的本机技能。",
     autoSkillRecommendedBadge: "推荐",
     autoSkillHostDelegatedBadge: "宿主调用",
+    autoSkillActiveBadge: "当前生效",
+    autoSkillPendingBadge: "已选 · 待保存",
+    autoSkillHostNote: "由宿主 Agent 按其 SKILL.md 调用执行",
     autoSkillUseCustom: (name) => `使用自定义技能 /${name}`,
-    autoSkillSelectedSummary: (name) => `已选 /${name}（由宿主 Agent 按其 SKILL.md 执行）`,
+    autoSkillSelectedSummary: (name) => `/${name}`,
     previewTitle: "路由试测",
     previewPlaceholder: "输入一段提示词或需求，测试打标与模型分配（不实际执行）...",
     previewRunButton: "试测",
@@ -600,6 +622,7 @@ const ZH_CN: UiMessages = {
     rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
     rankingScopeInstalled: (count) => `仅已接入 (${count})`,
     rankingScopeFull: (count) => `完整榜单 (${count})`,
+    rankingAllAgentsOption: "全部已接入 Agent",
     rankingSortOverall: "综合",
     rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} 条 · ${dateStr}`,
     rankingUnsyncedChip: "内置先验",
@@ -648,6 +671,11 @@ const ZH_CN: UiMessages = {
     syncedBadge: (source) => source,
     available: "已就绪",
     unavailable: "不可用",
+    unauthenticated: "未登录供应商",
+    notInstalled: "未安装",
+    errorStatus: "运行异常",
+    readyCountBadge: (ready, total) => `已就绪 ${ready} / ${total}`,
+    loginHintPrefix: "登录命令",
     plannedBadge: "规划中",
     notProbed: "未探测",
     modelCountSummary: (count) => `${count} 个模型`,
@@ -966,14 +994,22 @@ const EN: UiMessages = {
     autoArgsPlaceholder: "/path/to/classifier.mjs",
     autoTimeoutLabel: "Timeout (ms)",
     autoSaveProvider: "Save",
+    autoSavingProvider: "Saving...",
+    autoSavedProvider: "Saved",
     autoCancelDraft: "Cancel",
+    autoProviderStatusActive: "Active",
+    autoProviderStatusJustSaved: "Saved & Active",
+    autoProviderStatusPending: "Unsaved",
     autoSkillSearchPlaceholder: "Search installed skills or enter a custom name...",
     autoSkillRefresh: "Refresh",
     autoSkillEmpty: "No matching local skills.",
     autoSkillRecommendedBadge: "Recommended",
     autoSkillHostDelegatedBadge: "Host Skill",
+    autoSkillActiveBadge: "Active",
+    autoSkillPendingBadge: "Selected · Unsaved",
+    autoSkillHostNote: "Invoked by host Agent per SKILL.md",
     autoSkillUseCustom: (name) => `Use custom skill /${name}`,
-    autoSkillSelectedSummary: (name) => `Selected /${name} (invoked by host Agent per SKILL.md)`,
+    autoSkillSelectedSummary: (name) => `/${name}`,
     previewTitle: "Route Simulator",
     previewPlaceholder: "Type any prompt or task to test tagging and model assignment (dry-run)...",
     previewRunButton: "Test",
@@ -987,6 +1023,7 @@ const EN: UiMessages = {
     rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
     rankingScopeInstalled: (count) => `Installed (${count})`,
     rankingScopeFull: (count) => `Full Board (${count})`,
+    rankingAllAgentsOption: "All Ready Agents",
     rankingSortOverall: "Overall",
     rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} · ${dateStr}`,
     rankingUnsyncedChip: "Built-in Prior",
@@ -1035,6 +1072,11 @@ const EN: UiMessages = {
     syncedBadge: (source) => source,
     available: "Ready",
     unavailable: "Unavailable",
+    unauthenticated: "Not Signed In",
+    notInstalled: "Not Installed",
+    errorStatus: "Error",
+    readyCountBadge: (ready, total) => `${ready} / ${total} Ready`,
+    loginHintPrefix: "Sign in",
     plannedBadge: "Planned",
     notProbed: "Not probed",
     modelCountSummary: (count) => `${count} models`,

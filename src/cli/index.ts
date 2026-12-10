@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
-import { CodexCliAdapter } from "../adapters/codex-cli.js";
-import { AdapterRegistry } from "../adapters/types.js";
+import { createDefaultAdapterRegistry } from "../adapters/registry.js";
 import { previewAutoRoute } from "../daemon/auto-router.js";
 import { CapabilityCatalog } from "../daemon/capability-catalog.js";
 import {
@@ -49,8 +48,7 @@ async function runDaemonCommand(args: string[]): Promise<void> {
   const idleExitMsOverride =
     idleRaw !== undefined ? Number.parseInt(idleRaw, 10) : undefined;
 
-  const adapters = new AdapterRegistry();
-  adapters.register(new CodexCliAdapter());
+  const adapters = createDefaultAdapterRegistry();
 
   const daemon = createDaemonServer({
     dataDir,
@@ -136,8 +134,8 @@ async function runDoctorCommand(args: string[]): Promise<void> {
   const lock = readDaemonLock(dataDir);
   const health = lock ? await probeDaemonHealth(lock) : undefined;
 
-  const codex = new CodexCliAdapter();
-  const codexProbe = await codex.probe({ force: true });
+  const adapters = createDefaultAdapterRegistry();
+  const backends = await adapters.probeAll({ force: true });
 
   const hosts = inspectHostInstallations(homeDir);
 
@@ -156,9 +154,7 @@ async function runDoctorCommand(args: string[]): Promise<void> {
         daemon: health
           ? { running: true, pid: health.pid, port: health.port, version: health.version }
           : { running: false, staleLock: Boolean(lock) },
-        backends: {
-          codex: codexProbe
-        },
+        backends,
         hosts
       },
       null,
@@ -273,14 +269,15 @@ async function runPreviewCommand(args: string[]): Promise<void> {
   const config = store.loadOrCreateConfig();
   const catalog = new CapabilityCatalog(dataDir);
   const telemetry = new TelemetryLedger(dataDir);
-  const codex = new CodexCliAdapter();
-  const probe = await codex.probe({ force: false });
+  const adapters = createDefaultAdapterRegistry();
+  const allProbes = await adapters.probeAll({ force: false });
 
   const preview = await previewAutoRoute({
     config,
     request: req,
     catalog,
-    getBackendProbe: () => probe,
+    getBackendProbe: (id) => allProbes[id],
+    getAllBackendProbes: () => allProbes,
     telemetrySummary: telemetry.getSummary(),
     telemetryRecords: telemetry.listRecent(200)
   });
@@ -297,13 +294,13 @@ async function runReplayCommand(args: string[]): Promise<void> {
   const config = store.loadOrCreateConfig();
   const catalog = new CapabilityCatalog(dataDir);
   const telemetry = new TelemetryLedger(dataDir);
-  const codex = new CodexCliAdapter();
-  const probe = await codex.probe({ force: false }).catch(() => undefined);
+  const adapters = createDefaultAdapterRegistry();
+  const allProbes = await adapters.probeAll({ force: false }).catch(() => ({}));
 
   const report = await runRoutingReplay({
     config,
     catalog,
-    ...(probe?.available ? { probe } : {}),
+    ...(Object.keys(allProbes).length > 0 ? { allProbes } : {}),
     telemetrySummary: telemetry.getSummary(),
     telemetryRecords: telemetry.listRecent(200),
     ...(strategy ? { strategy } : {}),

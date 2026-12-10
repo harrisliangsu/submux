@@ -1,7 +1,34 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.3.2";
+export const SUBMUX_VERSION = "0.4.0";
+
+export const BACKEND_STATUSES = [
+  "ready",
+  "unauthenticated",
+  "not_installed",
+  "error"
+] as const;
+export const BackendStatusSchema = z.enum(BACKEND_STATUSES);
+
+export interface KnownBackendMeta {
+  id: string;
+  name: string;
+  defaultBinary: string;
+  loginHint: string;
+}
+
+export const KNOWN_BACKENDS: readonly KnownBackendMeta[] = [
+  { id: "codex", name: "Codex CLI", defaultBinary: "codex", loginHint: "codex login" },
+  { id: "claude", name: "Claude Code", defaultBinary: "claude", loginHint: "claude auth login" },
+  { id: "pi", name: "Pi", defaultBinary: "pi", loginHint: "pi auth login <provider>" },
+  { id: "omp", name: "OMP", defaultBinary: "omp", loginHint: "omp login" },
+  { id: "opencode", name: "OpenCode", defaultBinary: "opencode", loginHint: "opencode auth login" },
+  { id: "gemini", name: "Gemini CLI", defaultBinary: "gemini", loginHint: "gemini" },
+  { id: "kimi", name: "Kimi Code", defaultBinary: "kimi", loginHint: "kimi login" },
+  { id: "qwen", name: "Qwen Code", defaultBinary: "qwen", loginHint: "qwen" },
+  { id: "qoder", name: "Qoder CLI", defaultBinary: "qoder", loginHint: "qoder login" }
+] as const;
 
 export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);
@@ -746,6 +773,9 @@ export const BackendModelInfoSchema = z.object({
 export const BackendProbeResultSchema = z.object({
   backend: NonEmptyTrimmedString,
   available: z.boolean(),
+  status: BackendStatusSchema.optional(),
+  configuredProviders: z.array(NonEmptyTrimmedString).optional(),
+  authHint: z.string().optional(),
   binaryPath: z.string().optional(),
   version: z.string().optional(),
   supportedPermissions: z.array(PermissionLevelSchema),
