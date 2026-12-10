@@ -101,7 +101,8 @@ export function resolveRunPolicy(
     );
   }
 
-  const requestedProfileId = request.profile ?? options.inheritedProfileId;
+  const rawRequestedProfile = request.profile === "auto" ? undefined : request.profile;
+  const requestedProfileId = rawRequestedProfile ?? options.inheritedProfileId;
   let profile: ProfileConfig | undefined;
 
   if (requestedProfileId !== undefined) {
@@ -109,7 +110,7 @@ export function resolveRunPolicy(
     if (!profile) {
       throw new SubmuxError(
         "PROFILE_NOT_FOUND",
-        `Profile '${requestedProfileId}' does not exist.`,
+        `Routing rule '${requestedProfileId}' does not exist.`,
         404,
         { profileId: requestedProfileId }
       );
@@ -117,15 +118,15 @@ export function resolveRunPolicy(
     if (!profile.enabled) {
       throw new SubmuxError(
         "PROFILE_DISABLED",
-        `Profile '${profile.id}' is disabled.`,
+        `Routing rule '${profile.id}' is disabled.`,
         403,
         { profileId: profile.id }
       );
     }
-  } else if (config.triggerMode === "profile") {
+  } else if (config.routing.mode === "rules" && config.routing.unmatchedPolicy === "reject") {
     throw new SubmuxError(
       "PROFILE_NOT_FOUND",
-      "triggerMode is 'profile'; an enabled profile must be specified.",
+      "Routing mode is 'rules' with unmatchedPolicy='reject'; specify an enabled routing rule or handle directly.",
       400
     );
   }
@@ -228,7 +229,7 @@ export function resolveRunPolicy(
   });
 
   const source: RoutingDecisionSource =
-    request.profile !== undefined
+    rawRequestedProfile !== undefined
       ? "profile"
       : options.inheritedProfileId !== undefined
         ? "session_inherit"
@@ -275,14 +276,14 @@ export function resolveRunPolicy(
 
   const reasonParts: string[] = [];
   if (source === "profile" && profile) {
-    reasonParts.push(`Profile '${profile.id}' (${backend}/${model}, effort=${reasoningEffort})`);
+    reasonParts.push(`Rule '${profile.id}' (${backend}/${model}, effort=${reasoningEffort})`);
   } else if (source === "session_inherit" && profile) {
     reasonParts.push(
-      `Inherited profile '${profile.id}' from session (${backend}/${model}, effort=${reasoningEffort})`
+      `Inherited rule '${profile.id}' from session (${backend}/${model}, effort=${reasoningEffort})`
     );
   } else {
     reasonParts.push(
-      `Default policy under triggerMode='${config.triggerMode}' (${backend}/${model}, effort=${reasoningEffort})`
+      `Default fallback (${backend}/${model}, effort=${reasoningEffort})`
     );
   }
   if (callerOverrodeModel || callerOverrodeEffort) {
@@ -294,6 +295,7 @@ export function resolveRunPolicy(
 
   const decision: RoutingDecision = {
     triggerMode: config.triggerMode,
+    routingMode: config.routing.mode,
     source,
     decisionMs: Math.max(0, Date.now() - decisionStartMs),
     ...(profile ? { scenario: profile.id } : {}),

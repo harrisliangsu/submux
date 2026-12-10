@@ -12,7 +12,8 @@ import {
   SubmitFeedbackRequestSchema,
   SubmuxConfigSchema,
   SyncBenchmarksRequestSchema,
-  WaitRunsRequestSchema
+  WaitRunsRequestSchema,
+  migrateLegacySubmuxConfig
 } from "../shared/schema.js";
 import {
   SubmuxError,
@@ -24,7 +25,7 @@ import {
   type SchedulerNotification,
   type SubmuxConfig
 } from "../shared/types.js";
-import { defaultPermissionForScenario, previewAutoRoute, routeAutoTask } from "./auto-router.js";
+import { isSmartDispatchRequest, previewAutoRoute, routeAutoTask } from "./auto-router.js";
 import { CapabilityCatalog } from "./capability-catalog.js";
 import { discoverLocalDecisionTools } from "./decision-tools.js";
 import {
@@ -544,7 +545,7 @@ export class DaemonServer {
 
       if (method === "PUT" && pathname === "/api/config") {
         const raw = await readJsonBody(req);
-        const validated: SubmuxConfig = SubmuxConfigSchema.parse(raw);
+        const validated: SubmuxConfig = SubmuxConfigSchema.parse(migrateLegacySubmuxConfig(raw));
         const saved = this.store.saveConfig(validated);
         this.scheduler.updateConfig(saved);
         this.idleMonitor.touch();
@@ -595,12 +596,9 @@ export class DaemonServer {
         let probeLookup = this.getBackendProbe;
         let allProbes: Record<string, BackendProbeResult> | undefined;
         if (!probeLookup && this.adapters) {
-          const isAutoRun =
-            currentConfig.triggerMode === "auto" &&
-            inheritedProfileId === undefined &&
-            (parsed.profile === undefined || parsed.profile === "auto");
+          const isSmartRun = isSmartDispatchRequest(currentConfig, parsed, inheritedProfileId);
 
-          if (isAutoRun) {
+          if (isSmartRun) {
             allProbes = await this.ensureAllBackendsProbed();
             currentConfig = this.scheduler.getConfig();
             probeLookup = (id) => allProbes?.[id] ?? this.adapters?.getCachedProbe(id);
@@ -655,32 +653,15 @@ export class DaemonServer {
         let liveProfilePermission = resolvedPolicy.permission;
         if (resolvedPolicy.profileId) {
           const latestProfile = latestConfig.profiles.find((p) => p.id === resolvedPolicy.profileId);
-          const isExplicitProfileRun =
-            resolvedPolicy.decision.source === "profile" ||
-            resolvedPolicy.decision.source === "session_inherit";
           if (!latestProfile || !latestProfile.enabled) {
-            if (isExplicitProfileRun) {
-              throw new SubmuxError(
-                "PROFILE_DISABLED",
-                `Profile '${resolvedPolicy.profileId}' was disabled before enqueue.`,
-                403,
-                { profileId: resolvedPolicy.profileId }
-              );
-            }
-            // In auto mode, detach disabled profile and enforce scenario default permission.
-            delete resolvedPolicy.profileId;
-            const scenario = resolvedPolicy.decision.scenario;
-            if (
-              scenario === "coding" ||
-              scenario === "review" ||
-              scenario === "research" ||
-              scenario === "testing"
-            ) {
-              liveProfilePermission = defaultPermissionForScenario(scenario);
-            }
-          } else {
-            liveProfilePermission = latestProfile.permission;
+            throw new SubmuxError(
+              "PROFILE_DISABLED",
+              `Routing rule '${resolvedPolicy.profileId}' was disabled before enqueue.`,
+              403,
+              { profileId: resolvedPolicy.profileId }
+            );
           }
+          liveProfilePermission = latestProfile.permission;
         }
         const finalProbe = probeLookup?.(resolvedPolicy.backend);
         const finalPermission = clampPermission({

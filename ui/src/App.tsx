@@ -589,7 +589,6 @@ export function App() {
               messages={t}
               saving={saving}
               onProbeBackends={handleProbeBackends}
-              onSyncBenchmarks={handleSyncBenchmarks}
               onSaveConfig={handleSaveConfig}
             />
           )}

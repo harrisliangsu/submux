@@ -355,7 +355,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Status",
       description:
-        "Inspect submux enabled state, triggerMode, enabled profiles, backend model catalogs, concurrency usage, and active/queued runs.",
+        "Inspect submux enabled state, triggerMode (explicit/auto), routing policy (rules/smart, unmatchedPolicy, hostRole), enabled routing rules, backend model catalogs, concurrency usage, and active/queued runs.",
       inputSchema: {
         includeModels: z
           .boolean()
@@ -409,12 +409,19 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           enabled: snapshot.config.enabled,
           triggerMode: snapshot.config.triggerMode,
           routing: {
+            mode: snapshot.config.routing.mode,
+            unmatchedPolicy: snapshot.config.routing.unmatchedPolicy,
             strategy: snapshot.config.routing.strategy,
             hostRole: snapshot.config.routing.hostRole,
             benchmarkPreset: snapshot.config.routing.benchmarkPreset,
             enableEmpiricalCalibration: snapshot.config.routing.enableEmpiricalCalibration,
             decisionProviderMode: decisionProvider.mode,
             ...(preferredDecisionSkill ? { preferredDecisionSkill } : {})
+          },
+          defaults: {
+            backend: snapshot.config.defaults.backend,
+            model: snapshot.config.defaults.model,
+            reasoningEffort: snapshot.config.defaults.reasoningEffort
           },
           permissionCeiling: snapshot.config.defaults.permissionCeiling,
           allowCallerOverride: snapshot.config.defaults.allowCallerOverride,
@@ -444,7 +451,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         prompt: z.string().trim().min(1).describe("Task instruction for the subagent."),
         cwd: z.string().trim().min(1).describe("Working directory for execution."),
         profile: ProfileIdSchema.optional().describe(
-          "Profile ID (e.g. coding, review, research, testing). Required when triggerMode is 'profile'; omit or pass 'auto' in 'auto' mode for smart routing."
+          "Optional routing rule ID (e.g. coding, review, research, testing) when routing.mode is 'rules'. Omit (or pass 'auto') in 'smart' routing mode or to use unmatchedPolicy fallback."
         ),
         model: z
           .string()

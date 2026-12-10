@@ -80,37 +80,10 @@ export function SettingsView({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-      <section className="smx-panel">
+      <section className="smx-panel" id="panel-settings-scheduling">
         <div className="smx-section-head">
-          <h2 className="smx-section-title">{s.policyTitle}</h2>
+          <h2 className="smx-section-title">{s.schedulingTitle}</h2>
           {saving && <span className="smx-badge smx-badge-info">{s.saving}</span>}
-        </div>
-
-        <div className="smx-setting-row">
-          <div className="smx-setting-info">
-            <strong>{s.languageTitle}</strong>
-          </div>
-          <select
-            id="select-ui-locale"
-            className="smx-select"
-            style={{ width: "215px", maxWidth: "100%" }}
-            value={currentLocale}
-            onChange={(e) =>
-              void onSaveConfig({
-                ...config,
-                ui: {
-                  ...config.ui,
-                  locale: e.target.value as UiLocale
-                }
-              })
-            }
-          >
-            {LOCALE_OPTIONS.map((loc) => (
-              <option key={loc} value={loc}>
-                {s.languageOptions[loc]}
-              </option>
-            ))}
-          </select>
         </div>
 
         <div className="smx-setting-row">
@@ -213,6 +186,39 @@ export function SettingsView({
             />
             <span className="smx-switch-track" />
           </label>
+        </div>
+      </section>
+
+      <section className="smx-panel" id="panel-settings-preferences">
+        <div className="smx-section-head">
+          <h2 className="smx-section-title">{s.preferencesTitle}</h2>
+        </div>
+
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.languageTitle}</strong>
+          </div>
+          <select
+            id="select-ui-locale"
+            className="smx-select"
+            style={{ width: "215px", maxWidth: "100%" }}
+            value={currentLocale}
+            onChange={(e) =>
+              void onSaveConfig({
+                ...config,
+                ui: {
+                  ...config.ui,
+                  locale: e.target.value as UiLocale
+                }
+              })
+            }
+          >
+            {LOCALE_OPTIONS.map((loc) => (
+              <option key={loc} value={loc}>
+                {s.languageOptions[loc]}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="smx-setting-row">

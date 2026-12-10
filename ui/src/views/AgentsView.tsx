@@ -1,19 +1,13 @@
 import { useMemo, useState } from "react";
-import {
-  BENCHMARK_PRESETS,
-  BENCHMARK_PRESET_META,
-  KNOWN_BACKENDS
-} from "../../../src/shared/schema.js";
+import { KNOWN_BACKENDS } from "../../../src/shared/schema.js";
 import type {
   BackendProbeResult,
   BackendStatus,
-  BenchmarkPreset,
   CapabilityCatalogSnapshot,
   ModelCapabilityEntry,
   ModelCapabilityOverride,
   ModelPerformanceStats,
   SubmuxConfig,
-  SyncBenchmarksRequest,
   TaskScenario,
   TelemetrySummary
 } from "../../../src/shared/types.js";
@@ -27,11 +21,11 @@ export interface AgentsViewProps {
   messages: UiMessages;
   saving: boolean;
   onProbeBackends: (force: boolean) => Promise<void>;
-  onSyncBenchmarks: (req?: SyncBenchmarksRequest) => Promise<void>;
   onSaveConfig: (next: SubmuxConfig) => Promise<boolean>;
 }
 
 const ALL_SCENARIOS: TaskScenario[] = ["coding", "review", "research", "testing"];
+const AGENT_MODELS_PAGE_SIZE = 10;
 
 interface ModelTuneDraft {
   model: string;
@@ -60,14 +54,14 @@ export function AgentsView({
   messages,
   saving,
   onProbeBackends,
-  onSyncBenchmarks,
   onSaveConfig
 }: AgentsViewProps) {
   const [probing, setProbing] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [expandedBackends, setExpandedBackends] = useState<Record<string, boolean>>({});
+  const [modelPages, setModelPages] = useState<Record<string, number>>({});
   const [tuneDraft, setTuneDraft] = useState<ModelTuneDraft | null>(null);
   const a = messages.agents;
+  const pm = messages.profiles;
 
   const handleProbe = async (): Promise<void> => {
     setProbing(true);
@@ -75,19 +69,6 @@ export function AgentsView({
       await onProbeBackends(true);
     } finally {
       setProbing(false);
-    }
-  };
-
-  const handleSync = async (): Promise<void> => {
-    setSyncing(true);
-    try {
-      if (config.routing.benchmarkCustomUrl) {
-        await onSyncBenchmarks({ url: config.routing.benchmarkCustomUrl });
-      } else {
-        await onSyncBenchmarks({ preset: config.routing.benchmarkPreset });
-      }
-    } finally {
-      setSyncing(false);
     }
   };
 
@@ -240,44 +221,8 @@ export function AgentsView({
             >
               {a.readyCountBadge(readyAgentCount, agentRows.length)}
             </span>
-            {capabilities?.syncSourceLabel && (
-              <span className="smx-badge">
-                {a.syncedBadge(capabilities.syncSourceLabel)}
-              </span>
-            )}
           </div>
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              id="select-agents-benchmark-source"
-              className="smx-select"
-              style={{ width: "210px", maxWidth: "100%" }}
-              value={config.routing.benchmarkPreset}
-              onChange={(e) => {
-                const { benchmarkCustomUrl: _clearCustom, ...restRouting } = config.routing;
-                void onSaveConfig({
-                  ...config,
-                  routing: {
-                    ...restRouting,
-                    benchmarkPreset: e.target.value as BenchmarkPreset
-                  }
-                });
-              }}
-            >
-              {BENCHMARK_PRESETS.map((presetId) => (
-                <option key={presetId} value={presetId}>
-                  {BENCHMARK_PRESET_META[presetId].shortLabel}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              id="btn-sync-benchmarks"
-              className="smx-btn"
-              disabled={syncing}
-              onClick={() => void handleSync()}
-            >
-              {syncing ? a.syncingBenchmarks : a.syncBenchmarks}
-            </button>
             <button
               type="button"
               id="btn-probe-backends"
@@ -411,16 +356,28 @@ export function AgentsView({
                   )}
                 </div>
 
-                {expanded && probe?.available && (
+                {expanded && probe?.available && (() => {
+                  const totalModelPages = Math.max(
+                    1,
+                    Math.ceil(probe.models.length / AGENT_MODELS_PAGE_SIZE)
+                  );
+                  const currentModelPage = Math.min(modelPages[agent.id] ?? 1, totalModelPages);
+                  const modelStartIdx = (currentModelPage - 1) * AGENT_MODELS_PAGE_SIZE;
+                  const visibleModels = probe.models.slice(
+                    modelStartIdx,
+                    modelStartIdx + AGENT_MODELS_PAGE_SIZE
+                  );
+                  return (
                   <div className="smx-model-catalog" id={`model-catalog-${agent.id}`}>
                     {probe.models.length > 0 ? (
+                      <>
                       <div className="smx-model-table" role="table">
                         <div className="smx-model-table-head" role="row">
                           <span role="columnheader">{a.modelColHeader}</span>
                           <span role="columnheader">{a.capabilityColHeader}</span>
                           <span role="columnheader">{a.perfColHeader}</span>
                         </div>
-                        {probe.models.map((m) => {
+                        {visibleModels.map((m) => {
                           const cap = capabilityByModel.get(m.slug.toLowerCase());
                           const perfRows = statsByBackend.byModel.get(`${agent.id}\0${m.slug}`) ?? [];
                           const totalRuns = perfRows.reduce((sum, r) => sum + r.totalRuns, 0);
@@ -527,11 +484,55 @@ export function AgentsView({
                           );
                         })}
                       </div>
+                      {totalModelPages > 1 && (
+                        <div className="smx-pagination" id={`pagination-agent-models-${agent.id}`}>
+                          <span className="smx-muted smx-mono">
+                            {pm.paginationRange(
+                              modelStartIdx + 1,
+                              Math.min(modelStartIdx + AGENT_MODELS_PAGE_SIZE, probe.models.length),
+                              probe.models.length
+                            )}
+                          </span>
+                          <div className="smx-pagination-controls">
+                            <button
+                              type="button"
+                              className="smx-page-btn"
+                              disabled={currentModelPage <= 1}
+                              onClick={() =>
+                                setModelPages((prev) => ({
+                                  ...prev,
+                                  [agent.id]: Math.max(1, currentModelPage - 1)
+                                }))
+                              }
+                            >
+                              {pm.paginationPrev}
+                            </button>
+                            <span className="smx-muted smx-mono" style={{ fontSize: "11px", padding: "0 4px" }}>
+                              {currentModelPage} / {totalModelPages}
+                            </span>
+                            <button
+                              type="button"
+                              className="smx-page-btn"
+                              disabled={currentModelPage >= totalModelPages}
+                              onClick={() =>
+                                setModelPages((prev) => ({
+                                  ...prev,
+                                  [agent.id]: Math.min(totalModelPages, currentModelPage + 1)
+                                }))
+                              }
+                            >
+                              {pm.paginationNext}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      </>
                     ) : (
                       <div className="smx-muted">{a.noModelsCatalog}</div>
                     )}
                   </div>
-                )}
+                  );
+                })()}
               </div>
             );
           })}

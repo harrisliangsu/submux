@@ -252,6 +252,7 @@ export async function runRoutingReplay(
     triggerMode: "auto",
     routing: {
       ...structuredClone(input.config.routing),
+      mode: "smart",
       strategy,
       enableEmpiricalCalibration: useEmpirical,
       decisionProvider: {

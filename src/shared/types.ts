@@ -36,6 +36,7 @@ import {
   type RoutingDecisionCandidateSchema,
   type RoutingDecisionSchema,
   type RoutingDecisionSourceSchema,
+  type RoutingModeSchema,
   type RunActivitySummarySchema,
   type RunFeedbackSchema,
   type RunRecordSchema,
@@ -56,10 +57,13 @@ import {
   type TriggerModeSchema,
   type UiConfigSchema,
   type UiLocaleSchema,
+  type UnmatchedPolicySchema,
   type WaitRunsRequestSchema
 } from "./schema.js";
 
 export type TriggerMode = z.infer<typeof TriggerModeSchema>;
+export type RoutingMode = z.infer<typeof RoutingModeSchema>;
+export type UnmatchedPolicy = z.infer<typeof UnmatchedPolicySchema>;
 export type TaskScenario = z.infer<typeof TaskScenarioSchema>;
 export type AutoRoutingStrategy = z.infer<typeof AutoRoutingStrategySchema>;
 export type HostRole = z.infer<typeof HostRoleSchema>;

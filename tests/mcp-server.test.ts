@@ -228,12 +228,15 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     const status = parseToolJson<{
       enabled: boolean;
       triggerMode: string;
+      routing: { mode: string; unmatchedPolicy: string };
       enabledProfiles: Array<{ id: string }>;
       backends: Record<string, { available: boolean }>;
       workspace: { workspaceKey: string };
     }>(statusRes);
     expect(status.enabled).toBe(true);
-    expect(status.triggerMode).toBe("profile");
+    expect(status.triggerMode).toBe("auto");
+    expect(status.routing.mode).toBe("smart");
+    expect(status.routing.unmatchedPolicy).toBe("smart");
     expect(status.enabledProfiles.map((p) => p.id)).toContain("coding");
     expect(status.backends.codex?.available).toBe(true);
     expect(status.workspace.workspaceKey).toBe(fs.realpathSync(dataDir));
