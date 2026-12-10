@@ -54,7 +54,7 @@ describe("resolveWorkspaceKey", () => {
     fs.mkdirSync(subDir, { recursive: true });
 
     const symlinkPath = path.join(base, "repo-link");
-    fs.symlinkSync(subDir, symlinkPath);
+    fs.symlinkSync(subDir, symlinkPath, process.platform === "win32" ? "junction" : "dir");
 
     const realRepo = fs.realpathSync(repoDir);
     const resFromRepo = resolveWorkspaceKey(repoDir);
@@ -83,7 +83,7 @@ describe("resolveWorkspaceKey", () => {
     const target = path.join(base, "actual");
     fs.mkdirSync(target, { recursive: true });
     const link = path.join(base, "link");
-    fs.symlinkSync(target, link);
+    fs.symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
 
     const missingChild = path.join(link, "new-dir", "child");
     const res = resolveWorkspaceKey(missingChild);

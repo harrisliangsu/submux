@@ -79,8 +79,42 @@ function getCommonCodexPaths(env: NodeJS.ProcessEnv): string[] {
   ];
 }
 
+function resolveSpawnCommand(
+  binaryPath: string,
+  args: string[]
+): { command: string; args: string[] } {
+  const lower = binaryPath.toLowerCase();
+
+  // Direct Node scripts work cross-platform (including Windows without shell:true).
+  if (lower.endsWith(".mjs") || lower.endsWith(".cjs") || lower.endsWith(".js")) {
+    return { command: process.execPath, args: [binaryPath, ...args] };
+  }
+
+  // On Windows, resolve standard npm .cmd shims to their underlying Node JS entry
+  // so Node 22 never hits EINVAL on .cmd with shell: false.
+  if (process.platform === "win32" && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
+    try {
+      const content = fs.readFileSync(binaryPath, "utf8");
+      const shimDir = path.dirname(binaryPath);
+      const jsMatch = /"([^"\r\n]+\.(?:m?js|cjs))"/i.exec(content);
+      if (jsMatch?.[1]) {
+        const resolvedJs = jsMatch[1]
+          .replace(/%~dp0\\?/gi, `${shimDir}${path.sep}`)
+          .replace(/%dp0%\\?/gi, `${shimDir}${path.sep}`);
+        if (fs.existsSync(resolvedJs)) {
+          return { command: process.execPath, args: [resolvedJs, ...args] };
+        }
+      }
+    } catch {
+      // Fall back to direct invocation below.
+    }
+  }
+
+  return { command: binaryPath, args };
+}
+
 function runCommandCapture(
-  command: string,
+  binaryPath: string,
   args: string[],
   opts: { timeoutMs: number; env: NodeJS.ProcessEnv; cwd?: string }
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
@@ -89,8 +123,10 @@ function runCommandCapture(
     let stderr = "";
     let settled = false;
 
+    const invocation = resolveSpawnCommand(binaryPath, args);
+
     // Invariant 8: always spawn subprocesses with shell: false.
-    const child = spawn(command, args, {
+    const child = spawn(invocation.command, invocation.args, {
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
       env: opts.env,
@@ -619,10 +655,11 @@ export class CodexCliAdapter implements BackendAdapter {
 
     const args = buildCodexExecArgs(req);
     const binaryPath = probeResult.binaryPath;
+    const invocation = resolveSpawnCommand(binaryPath, args);
 
     return new Promise<AdapterRunResult>((resolve, reject) => {
       // Invariant 8: always spawn with shell: false.
-      const child = spawn(binaryPath, args, {
+      const child = spawn(invocation.command, invocation.args, {
         cwd: req.cwd,
         env: this.env,
         shell: false,
