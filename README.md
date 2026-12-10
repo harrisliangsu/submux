@@ -63,7 +63,7 @@ In Antigravity, open **Submux** directly from the left sidebar or ask the agent 
 
 | Command | Description |
 |---|---|
-| `submux init --target <antigravity\|codex\|claude\|cursor\|all> [--dry-run]` | Idempotently merges MCP config and installs `SKILL.md` without overwriting unrelated user entries |
+| `submux init --target <antigravity\|codex\|claude\|cursor\|all> [--local] [--dry-run]` | Idempotently merges MCP config and installs `SKILL.md` without overwriting unrelated user entries (`--local` points to local `dist/cli/index.js` for source development) |
 | `submux mcp [--data-dir <dir>]` | Starts the thin stdio MCP server proxy (auto-spawns/reuses `submuxd`) |
 | `submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]` | Runs the local loopback control plane daemon (`127.0.0.1` + `0600` Bearer token lockfile) |
 | `submux ui [--data-dir <dir>] [--no-open]` | Ensures `submuxd` is running and opens the Localhost Web UI |

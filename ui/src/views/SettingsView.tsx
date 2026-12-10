@@ -195,11 +195,7 @@ export function SettingsView({
             id="select-idle-exit"
             className="smx-select"
             style={{ width: "175px" }}
-            value={
-              IDLE_EXIT_OPTIONS.some((o) => o.ms === config.daemon.idleExitMs)
-                ? config.daemon.idleExitMs
-                : 600_000
-            }
+            value={config.daemon.idleExitMs}
             onChange={(e) =>
               void onSaveConfig({
                 ...config,
@@ -210,6 +206,11 @@ export function SettingsView({
               })
             }
           >
+            {!IDLE_EXIT_OPTIONS.some((o) => o.ms === config.daemon.idleExitMs) && (
+              <option value={config.daemon.idleExitMs}>
+                {Math.max(1, Math.round(config.daemon.idleExitMs / 1000))}s (Custom)
+              </option>
+            )}
             {IDLE_EXIT_OPTIONS.map((opt) => (
               <option key={opt.ms} value={opt.ms}>
                 {opt.label}

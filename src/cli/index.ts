@@ -107,6 +107,7 @@ async function runInitCommand(args: string[]): Promise<void> {
   const targetRaw = parseFlagValue(args, "--target") ?? "antigravity";
   const homeDir = parseFlagValue(args, "--home");
   const dryRun = args.includes("--dry-run");
+  const local = args.includes("--local");
 
   if (targetRaw !== "all" && !INIT_TARGETS.includes(targetRaw as InitTarget)) {
     throw new Error(
@@ -117,6 +118,7 @@ async function runInitCommand(args: string[]): Promise<void> {
   const results = runInit({
     target: targetRaw as InitTarget | "all",
     ...(homeDir ? { homeDir } : {}),
+    local,
     dryRun
   });
 
@@ -124,6 +126,7 @@ async function runInitCommand(args: string[]): Promise<void> {
     JSON.stringify(
       {
         dryRun,
+        local,
         results
       },
       null,
@@ -218,7 +221,7 @@ async function main(): Promise<void> {
           "  submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]",
           "  submux mcp [--data-dir <dir>]",
           "  submux ui [--data-dir <dir>] [--no-open]",
-          "  submux init --target <antigravity|codex|claude|cursor|all> [--dry-run]",
+          "  submux init --target <antigravity|codex|claude|cursor|all> [--local] [--dry-run]",
           "  submux status [--data-dir <dir>]",
           "  submux doctor [--data-dir <dir>]"
         ].join("\n")

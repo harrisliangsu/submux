@@ -91,6 +91,23 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
     expect(second[0]?.files.every((f) => f.action === "unchanged")).toBe(true);
   });
 
+  it("supports --local mode pointing mcp_config.json to local built dist/cli/index.js", () => {
+    const homeDir = makeTempHome();
+    const first = runInit({ target: "antigravity", homeDir, local: true });
+    expect(first[0]?.files.every((f) => f.action === "created")).toBe(true);
+
+    const mcpConfigPath = path.join(homeDir, ".gemini", "config", "plugins", "submux", "mcp_config.json");
+    const parsed = JSON.parse(fs.readFileSync(mcpConfigPath, "utf8")) as {
+      mcpServers: { submux: { command: string; args: string[] } };
+    };
+    expect(parsed.mcpServers.submux.command).toBe("node");
+    expect(parsed.mcpServers.submux.args[0]).toMatch(/dist[\\/]cli[\\/]index\.js$/);
+    expect(parsed.mcpServers.submux.args[1]).toBe("mcp");
+
+    const second = runInit({ target: "antigravity", homeDir, local: true });
+    expect(second[0]?.files.every((f) => f.action === "unchanged")).toBe(true);
+  });
+
   it("merges non-destructively into Codex, Claude Code, and Cursor configs and is idempotent on rerun", () => {
     const homeDir = makeTempHome();
 

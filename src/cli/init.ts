@@ -17,6 +17,7 @@ export interface InitTargetOptions {
   homeDir?: string;
   pluginTemplateDir?: string;
   mcpCommand?: McpCommandSpec;
+  local?: boolean;
   dryRun?: boolean;
 }
 
@@ -41,6 +42,27 @@ const DEFAULT_MCP_COMMAND: McpCommandSpec = {
   command: "npx",
   args: ["-y", "submux", "mcp"]
 };
+
+export function resolveLocalCliEntryPath(): string {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(currentDir, "index.js"),
+    path.resolve(currentDir, "../../dist/cli/index.js")
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[1]!;
+}
+
+export function createLocalMcpCommand(cliEntryPath = resolveLocalCliEntryPath()): McpCommandSpec {
+  return {
+    command: "node",
+    args: [path.resolve(cliEntryPath), "mcp"]
+  };
+}
 
 export function resolvePluginTemplateDir(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -276,7 +298,8 @@ function installCursor(
 export function runInit(options: InitTargetOptions): InitTargetResult[] {
   const homeDir = path.resolve(options.homeDir ?? os.homedir());
   const templateDir = path.resolve(options.pluginTemplateDir ?? resolvePluginTemplateDir());
-  const mcpCommand = options.mcpCommand ?? DEFAULT_MCP_COMMAND;
+  const mcpCommand =
+    options.mcpCommand ?? (options.local ? createLocalMcpCommand() : DEFAULT_MCP_COMMAND);
   const dryRun = options.dryRun ?? false;
 
   const targets: InitTarget[] =
