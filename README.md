@@ -16,9 +16,9 @@ Modern AI coding workflows combine multiple agents and subscriptions (e.g. plann
 - **Stay in your primary IDE/CLI**: Works across **Antigravity, Codex CLI, Claude Code, and Cursor** via standard MCP + universal `SKILL.md`.
 - **Single on-demand local daemon (`submuxd`)**: Unifies global & per-backend concurrency limits, FIFO queuing, head-of-line-free same-workspace write serialization (with `realpath` + `.git` root normalization and parent/child overlap detection), and atomic Stop/Cancel across all windows—then exits automatically after `idleExitMs`.
 - **Transparent trigger modes & single-abstraction `Profile` routing**: Switch between `explicit`, `profile` (default), and `auto` modes, bind built-in (`coding`, `review`, `research`, `testing`) or custom profiles to specific models, reasoning efforts, and permission ceilings—with **zero silent fallback**.
-- **One self-contained UI, two native surfaces**:
-  - **In Antigravity** (and SEP-1865 MCP App hosts): Opens natively in the **left sidebar** (`global`) and **right auxiliary pane** (`aux_pane`) via official MCP Apps (`ui://submux/app.html`, `text/html;profile=mcp-app`, zero external assets, strict `default-src 'none'` CSP safe).
-  - **In terminal hosts** (Codex CLI / Claude Code / Cursor): Serves the exact same single-file React console on `127.0.0.1` via `submux ui`.
+- **One self-contained UI, two native surfaces (中文 / English)**:
+  - **In Antigravity** (and SEP-1865 MCP App hosts): Opens natively in the **left sidebar** (`global`) and **right auxiliary pane** (`aux_pane`) via official MCP Apps (`ui://submux/app.html`, `text/html;profile=mcp-app`, zero external assets, strict `default-src 'none'` CSP safe), with 4 focused tabs (**Queue**, **Profiles**, **Agents**, **Settings**) and a one-click **Web UI ↗** button.
+  - **In terminal / non-MCP-App hosts** (Codex CLI / Claude Code / Cursor / generic MCP clients): Serves the exact same single-file React console on `127.0.0.1` via `submux ui`.
 
 ---
 
@@ -26,7 +26,7 @@ Modern AI coding workflows combine multiple agents and subscriptions (e.g. plann
 
 Requires **Node.js ≥ 22**.
 
-### 1. Install into your host(s) (idempotent & non-destructive)
+### 1. Install from npm (after package release)
 
 ```bash
 # Antigravity native plugin (~/.gemini/config/plugins/submux/)
@@ -45,7 +45,121 @@ npx submux init --target cursor
 npx submux init --target all
 ```
 
-### 2. Inspect environment & open the visual console
+### 2. Install from Local Source (Development / Pre-npm)
+
+```bash
+git clone https://github.com/harrisliangsu/submux.git
+cd submux
+npm ci
+npm run build
+
+# Preview what will be written without modifying any files
+node dist/cli/index.js init --target antigravity --local --dry-run
+
+# Write local `node <abs>/dist/cli/index.js mcp` into the target host
+node dist/cli/index.js init --target antigravity --local
+```
+
+Replace `antigravity` with `codex`, `claude`, `cursor`, or `all` whenever you want to connect additional hosts to your local build.
+
+---
+
+## Host Integration Guide（多宿主接入指南）
+
+Every host connects to the **same local `submuxd` daemon** (`~/.submux/`), sharing one concurrency pool, workspace write lock table, routing profiles, and run history.
+
+> **Important for terminal hosts (Codex CLI / Claude Code / Cursor)**: These hosts do not embed SEP-1865 MCP App iframes natively. Use MCP tools (`submux_status`, `submux_run`, `submux_wait`, `submux_cancel`) in chat and run **`submux ui`** (or `node dist/cli/index.js ui` from source) whenever you want the visual console in your browser.
+
+### Antigravity (Native MCP App + Skill)
+
+- **Automatic (recommended)**:
+  ```bash
+  npx submux init --target antigravity          # published npm
+  # or from local repo:
+  node dist/cli/index.js init --target antigravity --local
+  ```
+- **Files created**: `~/.gemini/config/plugins/submux/` (`plugin.json`, `mcp_config.json`, `assets/logo.svg`, `skills/submux/SKILL.md`).
+- **How to use**:
+  - Open **Submux** from the left sidebar (`Plugins → Submux`, full-page `global` view) or the right auxiliary pane (`Plugins >` / `+` menu, `aux_pane` view).
+  - Click **Web 版 ↗** in the top bar at any time to pop the exact same console out into your browser.
+  - Zero restart required (Antigravity auto-discovers `~/.gemini/config/plugins/submux/`).
+
+### Codex CLI
+
+- **Automatic (idempotent, preserves all existing TOML keys & comments)**:
+  ```bash
+  npx submux init --target codex                # published npm
+  # or from local repo:
+  node dist/cli/index.js init --target codex --local
+  ```
+- **Manual config** (`~/.codex/config.toml`):
+  ```toml
+  [mcp_servers.submux]
+  command = "npx"
+  args = ["-y", "submux", "mcp"]
+  # For local source builds, use:
+  # command = "node"
+  # args = ["/absolute/path/to/submux/dist/cli/index.js", "mcp"]
+  ```
+- **Skill**: Copy [`plugin/skills/submux/SKILL.md`](plugin/skills/submux/SKILL.md) to `~/.codex/skills/submux/SKILL.md`.
+- **Visual Console**: Run `npx submux ui` (or `node /absolute/path/to/submux/dist/cli/index.js ui`) to open the browser console.
+
+### Claude Code
+
+- **Automatic (idempotent JSON merge, preserves existing `mcpServers`)**:
+  ```bash
+  npx submux init --target claude               # published npm
+  # or from local repo:
+  node dist/cli/index.js init --target claude --local
+  ```
+- **Manual config** (`~/.claude.json`):
+  ```json
+  {
+    "mcpServers": {
+      "submux": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "submux", "mcp"]
+      }
+    }
+  }
+  ```
+  *(For local source builds, replace `"command"` / `"args"` with `"node"` and `["/absolute/path/to/submux/dist/cli/index.js", "mcp"]`.)*
+- **Skill**: Copy [`plugin/skills/submux/SKILL.md`](plugin/skills/submux/SKILL.md) to `~/.claude/skills/submux/SKILL.md`.
+- **Visual Console**: Run `npx submux ui` to manage queues, profiles, agents, and settings in your browser.
+
+### Cursor
+
+- **Automatic (idempotent JSON merge, preserves existing `mcpServers`)**:
+  ```bash
+  npx submux init --target cursor               # published npm
+  # or from local repo:
+  node dist/cli/index.js init --target cursor --local
+  ```
+- **Manual config** (`~/.cursor/mcp.json`):
+  ```json
+  {
+    "mcpServers": {
+      "submux": {
+        "command": "npx",
+        "args": ["-y", "submux", "mcp"]
+      }
+    }
+  }
+  ```
+- **Skill / Rules**: Copy [`plugin/skills/submux/SKILL.md`](plugin/skills/submux/SKILL.md) to `~/.cursor/skills/submux/SKILL.md`.
+- **Visual Console**: Run `npx submux ui` to open the Localhost Web UI.
+
+### Any Other MCP-Compatible Agent / Host
+
+Any coding agent that supports **standard stdio MCP servers** can connect by registering:
+- **Command**: `npx` with args `["-y", "submux", "mcp"]` (or `node` with `["<abs>/dist/cli/index.js", "mcp"]`)
+- **Optional agent guidance**: Load [`plugin/skills/submux/SKILL.md`](plugin/skills/submux/SKILL.md) as a skill/system rule
+- **Web Console**: Run `submux ui` to open `http://127.0.0.1:<port>/#token=<token>` in your browser (the `#token=` fragment is scrubbed from the address bar immediately on load)
+
+---
+
+### Inspect Environment & Open the Visual Console
 
 ```bash
 # Check Node, single-file UI bundle, daemon health, Codex CLI probe, and host installs
@@ -54,8 +168,6 @@ npx submux doctor
 # Open the Localhost Web UI (auto-spawns submuxd on demand)
 npx submux ui
 ```
-
-In Antigravity, open **Submux** directly from the left sidebar or ask the agent to invoke `submux_open_ui({})`.
 
 ---
 
@@ -86,7 +198,7 @@ In Antigravity, open **Submux** directly from the left sidebar or ask the agent 
 
 ### App-Only Tools (`visibility: ["app"]`, hidden from LLMs)
 
-`app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`.
+`app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`, `app_open_web_ui`.
 
 ---
 
@@ -109,14 +221,20 @@ Antigravity / Codex CLI / Claude Code / Cursor
 
 ---
 
-## Development & Verification
+## Development, Packaging & Release
 
 ```bash
 npm ci
-npm run typecheck   # Typechecks core, tests, and React/Vite UI
-npm run build       # Compiles dist/ and bundles single-file dist/ui/app.html
-npm test            # Runs all unit & integration tests (Vitest)
+npm run typecheck    # Typechecks core, tests, and React/Vite UI
+npm run build        # Compiles dist/ and bundles single-file dist/ui/app.html
+npm test             # Runs all unit & integration tests (Vitest)
+npm pack --dry-run   # Verifies published npm tarball contents before release
 ```
+
+After verifying changes locally:
+1. Build and pack (`npm run build && npm pack --dry-run`).
+2. Sync local plugin templates if modified (`node dist/cli/index.js init --target antigravity --local`) and restart `submuxd` / MCP server when schema or server code changed.
+3. Commit and push to `main` (cross-platform CI verifies Ubuntu / macOS / Windows), then publish a GitHub Release (`gh release create vX.Y.Z ...`) or npm package (`npm publish --registry=https://registry.npmjs.org`).
 
 ---
 
