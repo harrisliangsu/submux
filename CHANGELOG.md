@@ -1,0 +1,58 @@
+# Changelog
+
+What each release changed, written for users deciding whether to upgrade.
+
+This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
+
+## 0.6.0
+
+- **3-layer Candidate Pool governance (Agent × Provider Top-N × Effort Pareto Pruning).** Toggle Smart Routing per Agent (`routing.disabledBackends`), pin or exclude individual models (`enabledForAuto` / `disabledForAuto`), and click individual reasoning effort pills (`enabledEfforts`) directly in the **Agents** tab.
+- **Benchmark-grounded Top-N & Pareto effort defaults.** Models are grouped by vendor and capped to **Top-2 per provider** (`topModelsPerProvider = 2`) by default, filtering superseded generations and unranked alpha models; **Pareto Effort Pruning** (`pruneInferiorEfforts = true`) automatically trims Pareto-dominated, diminishing-ROI, and extreme `minimal` / `ultra` efforts using synced benchmark cost, latency, and score data.
+- **5-tier quantitative Cost-Performance engine.** Expanded routing strategies to **Cost Saver** (`economy`), **Fast** (`fast`), **Balanced** (`balanced`), **Quality** (`quality`), and **Flagship** (`flagship`) with transparent weight formulas, benchmark reference dollar budgets, per-complexity capability floors (`Q_floor`), complexity-coupled dynamic weight shifts, nearest-effort curve anchoring, first-party CLI affinity, and immediate 1st-run timeout/cache calibration.
+- **Relative cost tracking in Replay Eval.** `submux replay` and the Console **Replay Eval** card now display Before → After relative cost multipliers alongside match rate, overthinking waste, and relative latency.
+- **Runtime & adapter reliability fixes.** Fixed `ensureAllBackendsProbed()` TTL refresh, preserved partial streaming `usage` tokens on timed-out runs, enforced strict per-session turn FIFO across mixed write/read queues, surfaced terminal streaming errors even when partial output preceded exit `0`, and prevented empty `{}` `.credentials.json` files from overriding an explicit Claude `loggedIn: false` probe.
+
+## 0.5.0
+
+- **Orthogonal Trigger Mode × Routing Strategy.** Decoupled **when** the host delegates (`triggerMode`: `explicit` | `auto`) from **how** submux routes (`routing.mode`: `rules` | `smart`), allowing `explicit + smart` and `auto + rules` combinations cleanly without overlap.
+- **Explicit unmatched rule handling.** Added `routing.unmatchedPolicy` (`smart` | `default` | `reject`) with an inline Default Fallback target editor (`backend` / `model` / `reasoningEffort`) in Routing Table mode, and hid static rules completely when Smart Routing is active.
+- **Console information architecture polish.** Unified terminology across tabs (`Routing` / `路由策略`), relocated `Host / Subagent Role` into the shared Trigger & Collaboration panel, removed duplicate benchmark selectors from the Agents tab, and added 10-per-page pagination across model rankings and Agent catalogs.
+
+## 0.4.1
+
+- **Paginated rankings & Agent model catalogs.** Replaced expand-only "+N" overflows with clean 10-items-per-page pagination and page controls across both Model Rankings and Agents views.
+- **Inline Replay Eval case breakdown.** Moved the Replay Eval report directly beneath the action bar with expandable 16-case Before → After routing diffs.
+- **On-demand multi-host integration selector.** Replaced the static host wall in Settings with a focused 8-host picker showing the exact setup command and MCP snippet for the selected host.
+
+## 0.4.0
+
+- **9 built-in Agent CLI backends with 3-tier auth readiness.** Added adapters and real credential probes (`ready` / `unauthenticated` / `not_installed` / `error`) for **Codex CLI**, **Claude Code**, **Pi**, **OMP**, **OpenCode** (counting built-in free models as ready), **Gemini CLI**, **Kimi Code**, **Qwen Code**, and **Qoder CLI**, with strict read-only capability honesty.
+- **Forward-compatible daemon version checks.** Upgraded `isDaemonVersionCompatible()` to semver `>=` comparison so older in-memory MCP proxies never kill or downgrade a newer `submuxd` daemon.
+- **Enhanced decision source feedback & clean rankings.** Highlighted active vs pending save states on classifier selection and removed redundant right-side effort columns from the leaderboard table.
+
+## 0.3.2
+
+- **Multi-source benchmark leaderboards.** Added on-demand syncing and switching across **Artificial Analysis Coding Agents** (per-effort scores, wall time, and cost), **LMArena Coding**, **SWE-bench Verified**, **LiveCodeBench**, and custom JSON/CSV URLs, with **Installed** vs **Full Leaderboard** scope toggles.
+- **Host / Subagent collaboration roles & dry-run Route Simulator.** Added `host-plan-sub-exec`, `sub-full`, and `collaborative` modes plus live dry-run prompt testing (`submux preview` and the Console Route Simulator).
+- **Generic local Agent skill discovery.** Replaced hardcoded classifier skill names with zero-hardcoding discovery across installed local skills, delegating invocation to the host Agent per each skill's own `SKILL.md`.
+
+## 0.3.1
+
+- **Read-only chat transcript UI.** Rebuilt the run detail view in the Queue tab to display delegated prompts, collapsible execution steps (thinking / tools / file changes), and formatted assistant replies with optional raw event inspection.
+- **Stable classifier draft form.** Fixed 2.5s MCP App snapshot polling from resetting unsaved decision-provider edits and surfaced transparent model rankings in Smart Routing.
+
+## 0.3.0
+
+- **Smart `auto` routing engine & capability catalog.** Added pluggable task classification (bilingual deterministic rules, external HTTP generic/System One endpoints, local stdio command hook with `shell: false`), curated & syncable capability priors, Bayesian empirical self-calibration from `telemetry.ndjson`, per-model score tuning in the Agents tab, and quantitative `submux replay` evaluation.
+
+## 0.2.0
+
+- **End-to-end decision observability & local telemetry.** Added anonymized append-only telemetry (`~/.submux/telemetry.ndjson`), routing decision provenance (source, caller overrides, permission clamping, candidate comparison), timing & activity breakdowns, 1-click quality feedback, and per-`(model, reasoningEffort)` local metrics in the Agents tab.
+
+## 0.1.1
+
+- **Security & stability hardening.** Resolved 5 audit findings covering relative Codex binary paths, malformed URL handling before auth, live config re-checks after async probes, structured 512 KiB MCP snapshot compaction preserving active runs, and Windows cross-drive path assertions.
+
+## 0.1.0
+
+- **Initial release.** Shipped the local `submuxd` loopback daemon (`127.0.0.1` + `0600` Bearer lockfile + idle auto-exit), FIFO concurrency scheduler with head-of-line-free workspace write locks, `CodexCliAdapter`, thin MCP server with SEP-1865 MCP App (`ui://submux/app.html`) + `submux ui` browser console (English / 简体中文), `submux init` for Antigravity / Codex / Claude Code / Cursor, `submux doctor`, and cross-platform CI (macOS / Linux / Windows).

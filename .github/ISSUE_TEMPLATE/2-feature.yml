@@ -1,0 +1,63 @@
+name: Feature request · 功能请求
+description: Propose an enhancement to submux routing, scheduler, CLI, or console UI. 建议新增或改进功能。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "English or 中文, whichever you prefer. 中英文都可以。"
+
+  - type: markdown
+    attributes:
+      value: >
+        Requesting support for a new Agent CLI backend? Use **New Agent Backend · 新增执行后端** instead.
+        如请求接入新的执行后端 CLI，请改用 **New Agent Backend · 新增执行后端** 模板。
+
+  - type: markdown
+    attributes:
+      value: >
+        **Write a concrete title after `[Feature]`.** Issues whose title is only
+        the prefix are closed automatically. One request per issue.
+        标题请在 `[Feature]` 后写清要改动什么；只有前缀的 issue 会被自动关闭。一个 issue 只提一件事。
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 所属模块
+      options:
+        - Smart Routing & Candidate Pool · 智能路由与候选池
+        - Concurrency Scheduler & Workspace Locks · 并发调度与写锁
+        - Console UI (MCP App / Web UI) · 控制台界面
+        - Host Integration & CLI (`init`, `doctor`, `replay`) · 宿主接入与命令行
+        - Observability & Benchmarks · 可观测性与公开榜单
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve? / 想解决什么问题
+      description: >
+        Describe the workflow scenario and where submux currently falls short.
+        描述你的实际工作场景以及 submux 当前的不足。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour / 期望的行为
+      description: >
+        Include concrete inputs, config fields, UI behaviour, or CLI output examples.
+        给出具体的配置项、交互方式或命令输出示例。
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before posting / 发布前确认
+      options:
+        - label: No API key, token, or private secret is included in my request or screenshots. 内容与截图中不含密钥、令牌或私人凭证。
+          required: true

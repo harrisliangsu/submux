@@ -1,0 +1,33 @@
+name: Question · 疑问或其他
+description: Ask a question about configuration, routing, or host setup. 咨询配置、路由策略或宿主接入问题。
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: "English or 中文, whichever you prefer. 中英文都可以。"
+
+  - type: markdown
+    attributes:
+      value: >
+        **Write a clear title after `[Question]`.** Issues whose title is only
+        the prefix are closed automatically. Example: `[Question] How to pin one model while keeping Top-2 enabled?`.
+        标题请在 `[Question]` 后写清具体问题，只有前缀的 issue 会被自动关闭。
+
+  - type: textarea
+    id: detail
+    attributes:
+      label: What's going on? / 具体问题
+      description: >
+        Share what you tried, what you expected, and which host/backend you are using.
+        写清你尝试了什么、期望什么，以及使用的宿主与后端。
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before posting / 发布前确认
+      options:
+        - label: No API key, token, or private secret is included in my question or screenshots. 内容与截图中不含密钥、令牌或私人凭证。
+          required: true

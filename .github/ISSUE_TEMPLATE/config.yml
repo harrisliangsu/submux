@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability · 私密报告安全漏洞
+    url: https://github.com/harrisliangsu/submux/security/advisories/new
+    about: Privately, never as a public issue. 请私密提交，勿开公开 issue。
+  - name: Documentation Map · 文档索引
+    url: https://github.com/harrisliangsu/submux/blob/main/docs/README.md
+    about: Features, host setup, supported agents, CLI/MCP reference, and ADRs.

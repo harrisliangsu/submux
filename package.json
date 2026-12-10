@@ -2,6 +2,29 @@
   "name": "submux",
   "version": "0.6.0",
   "description": "Cross-host MCP Subagent Router & Concurrency Control Plane",
+  "author": "Harris Su",
+  "homepage": "https://github.com/harrisliangsu/submux#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harrisliangsu/submux.git"
+  },
+  "bugs": {
+    "url": "https://github.com/harrisliangsu/submux/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-app",
+    "model-context-protocol",
+    "subagent",
+    "router",
+    "concurrency",
+    "ai-coding",
+    "codex",
+    "claude-code",
+    "antigravity",
+    "cursor",
+    "opencode"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -13,6 +36,9 @@
     "dist",
     "plugin",
     "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md",
     "LICENSE"
   ],
   "scripts": {
@@ -22,6 +48,7 @@
     "typecheck:core": "tsc --noEmit -p tsconfig.typecheck.json",
     "typecheck:ui": "tsc --noEmit -p ui/tsconfig.json",
     "typecheck": "npm run typecheck:core && npm run typecheck:ui",
+    "check:docs": "node scripts/check-docs.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

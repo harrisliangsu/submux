@@ -1,0 +1,43 @@
+name: Issue gate
+
+# Closes an issue whose title is nothing but the template prefix ("[Bug]",
+# "[Question]"…). Maintainers and bots are exempt. Reads title metadata only.
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const exempt = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            if (exempt.includes(issue.author_association) || issue.user.type === 'Bot') return;
+
+            const rest = issue.title.replace(/^(\s*\[[^\]]*\])+/, '');
+            if (/[\p{L}\p{N}]/u.test(rest)) return;
+
+            const { owner, repo } = context.repo;
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issue.number,
+              body: [
+                'Closing automatically: the title only contains the template prefix. Please open a new issue with a descriptive title after the tag, e.g. `[Bug] Codex probe marks signed-in CLI as unauthenticated`.',
+                '自动关闭：标题只有模板前缀。请重新开一个 issue，在前缀后面写清楚具体问题，例如 `[Question] 如何在开启 Top-2 的同时固定某个模型`。'
+              ].join('\n\n')
+            });
+            await github.rest.issues.update({
+              owner,
+              repo,
+              issue_number: issue.number,
+              state: 'closed',
+              state_reason: 'not_planned'
+            });
+            core.notice(`Closed #${issue.number}: title is only the prefix`);
