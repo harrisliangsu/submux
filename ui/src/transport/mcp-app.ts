@@ -9,7 +9,9 @@ import type {
   BackendProbeResult,
   DaemonSnapshot,
   RunRecord,
-  SubmuxConfig
+  SubmitFeedbackRequest,
+  SubmuxConfig,
+  TelemetrySummary
 } from "../../../src/shared/types.js";
 import type {
   InitialOpenContext,
@@ -76,7 +78,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.1.1" },
+      { name: "submux", version: "0.2.0" },
       {},
       { autoResize: true }
     );
@@ -235,6 +237,28 @@ export class McpAppTransport implements TransportAdapter {
   }> {
     return this.callTool<{ removedRunIds: string[]; removedSessionIds: string[] }>(
       "app_clear_finished",
+      {}
+    );
+  }
+
+  public async submitFeedback(
+    runId: string,
+    req: SubmitFeedbackRequest
+  ): Promise<{ run: RunRecord; telemetry: TelemetrySummary }> {
+    return this.callTool<{ run: RunRecord; telemetry: TelemetrySummary }>("app_submit_feedback", {
+      runId,
+      rating: req.rating,
+      ...(req.tags !== undefined ? { tags: req.tags } : {}),
+      ...(req.note !== undefined ? { note: req.note } : {})
+    });
+  }
+
+  public async resetTelemetry(): Promise<{
+    clearedEntries: number;
+    telemetry: TelemetrySummary;
+  }> {
+    return this.callTool<{ clearedEntries: number; telemetry: TelemetrySummary }>(
+      "app_reset_telemetry",
       {}
     );
   }

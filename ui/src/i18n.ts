@@ -1,6 +1,9 @@
 import type {
+  FeedbackTag,
   PermissionLevel,
+  RoutingDecisionSource,
   RunStatus,
+  TaskComplexity,
   TriggerMode,
   UiLocale
 } from "../../src/shared/types.js";
@@ -65,6 +68,8 @@ export interface UiMessages {
     noticeProbeUpdated: string;
     noticeStopped: (runId: string) => string;
     noticeCleared: (count: number) => string;
+    noticeFeedbackSaved: string;
+    noticeTelemetryReset: (count: number) => string;
     transportDisconnected: string;
     authTitle: string;
     authDescPart1: string;
@@ -114,6 +119,36 @@ export interface UiMessages {
     reloadLogs: string;
     fetchingEvents: string;
     noEvents: string;
+    kpiRuns: (count: number) => string;
+    kpiSuccessRate: (pct: number) => string;
+    kpiMedianDuration: (label: string) => string;
+    kpiCacheHit: (pct: number) => string;
+    kpiFeedback: (pos: number, neg: number) => string;
+    decisionHeading: string;
+    decisionSources: Record<RoutingDecisionSource, string>;
+    complexityLabels: Record<TaskComplexity, string>;
+    decisionConfidence: (pct: number) => string;
+    decisionLatency: (ms: number) => string;
+    decisionOverrideBadge: string;
+    decisionPermissionClamped: (from: string, to: string) => string;
+    decisionCandidatesLabel: string;
+    metricsHeading: string;
+    metricQueueWait: (label: string) => string;
+    metricFirstEvent: (label: string) => string;
+    metricRunDuration: (label: string) => string;
+    metricTools: (count: number) => string;
+    metricThinking: (count: number) => string;
+    metricFiles: (count: number) => string;
+    metricCacheHit: (pct: number) => string;
+    feedbackHeading: string;
+    feedbackRecorded: string;
+    feedbackOptions: Array<{
+      id: string;
+      label: string;
+      rating: "positive" | "negative";
+      tags: FeedbackTag[];
+    }>;
+    feedbackTagLabels: Record<FeedbackTag, string>;
   };
   profiles: {
     triggerTitle: string;
@@ -156,6 +191,9 @@ export interface UiMessages {
     hideModels: string;
     modelColHeader: string;
     effortColHeader: string;
+    perfColHeader: string;
+    perfRunsSummary: (runs: number, successPct: number) => string;
+    perfCacheLabel: (pct: number) => string;
     noModelsCatalog: string;
     codexDesc: string;
     claudePlannedDesc: string;
@@ -181,6 +219,11 @@ export interface UiMessages {
     idleExitDesc: string;
     idleExitOptions: Array<{ label: string; ms: number }>;
     idleExitCustom: (seconds: number) => string;
+    telemetryTitle: string;
+    telemetryDescBeforeCode: string;
+    telemetryDescAfterCode: (runs: number) => string;
+    resetTelemetry: string;
+    resettingTelemetry: string;
     hostsTitle: string;
     hostsDesc: string;
     webUiCardTitle: string;
@@ -218,6 +261,8 @@ const ZH_CN: UiMessages = {
     noticeProbeUpdated: "后端探测已更新",
     noticeStopped: (runId) => `已停止 ${runId}`,
     noticeCleared: (count) => `已清理 ${count} 条已完成记录`,
+    noticeFeedbackSaved: "结果反馈已写入埋点账本",
+    noticeTelemetryReset: (count) => `已清空 ${count} 条埋点记录`,
     transportDisconnected: "传输连接尚未建立。",
     authTitle: "Submux 本地控制台",
     authDescPart1: "通过 ",
@@ -285,7 +330,57 @@ const ZH_CN: UiMessages = {
     loading: "加载中...",
     reloadLogs: "刷新日志",
     fetchingEvents: "正在拉取事件流...",
-    noEvents: "暂无事件记录。"
+    noEvents: "暂无事件记录。",
+    kpiRuns: (count) => `累计 ${count} 次`,
+    kpiSuccessRate: (pct) => `成功率 ${pct}%`,
+    kpiMedianDuration: (label) => `中位执行 ${label}`,
+    kpiCacheHit: (pct) => `缓存命中 ${pct}%`,
+    kpiFeedback: (pos, neg) => `反馈 +${pos} / -${neg}`,
+    decisionHeading: "路由决策",
+    decisionSources: {
+      explicit: "显式默认",
+      profile: "角色路由",
+      session_inherit: "会话继承",
+      auto_rules: "自动规则",
+      auto_decision: "决策模型",
+      fallback: "安全兜底"
+    },
+    complexityLabels: {
+      low: "低复杂度",
+      medium: "中等复杂度",
+      high: "高复杂度",
+      extreme: "极高复杂度"
+    },
+    decisionConfidence: (pct) => `置信度 ${pct}%`,
+    decisionLatency: (ms) => `决策 ${ms}ms`,
+    decisionOverrideBadge: "调用方覆盖",
+    decisionPermissionClamped: (from, to) => `权限收紧 ${from} → ${to}`,
+    decisionCandidatesLabel: "候选对比",
+    metricsHeading: "耗时与活动",
+    metricQueueWait: (label) => `排队 ${label}`,
+    metricFirstEvent: (label) => `首事件 ${label}`,
+    metricRunDuration: (label) => `执行 ${label}`,
+    metricTools: (count) => `工具 ${count}`,
+    metricThinking: (count) => `思考 ${count}`,
+    metricFiles: (count) => `改文件 ${count}`,
+    metricCacheHit: (pct) => `缓存 ${pct}%`,
+    feedbackHeading: "结果反馈",
+    feedbackRecorded: "已记录",
+    feedbackOptions: [
+      { id: "accurate", label: "满意", rating: "positive", tags: ["accurate"] },
+      { id: "too_slow", label: "过慢", rating: "negative", tags: ["too_slow"] },
+      { id: "low_quality", label: "质量不够", rating: "negative", tags: ["low_quality"] },
+      { id: "overthinking", label: "过度思考", rating: "negative", tags: ["overthinking"] },
+      { id: "wrong_model", label: "选错模型", rating: "negative", tags: ["wrong_model"] }
+    ],
+    feedbackTagLabels: {
+      accurate: "满意",
+      fast: "快速",
+      too_slow: "过慢",
+      low_quality: "质量不够",
+      overthinking: "过度思考",
+      wrong_model: "选错模型"
+    }
   },
   profiles: {
     triggerTitle: "触发模式",
@@ -333,7 +428,7 @@ const ZH_CN: UiMessages = {
     refreshProbe: "重新探测",
     available: "已就绪",
     unavailable: "不可用",
-    plannedBadge: "v0.2 规划中",
+    plannedBadge: "规划中",
     notProbed: "未探测",
     modelCountSummary: (count) => `${count} 个模型`,
     boundProfilesSummary: (count) => `已绑定 ${count} 个角色`,
@@ -341,6 +436,9 @@ const ZH_CN: UiMessages = {
     hideModels: "收起目录",
     modelColHeader: "模型",
     effortColHeader: "支持思考深度",
+    perfColHeader: "本机实测",
+    perfRunsSummary: (runs, successPct) => `实测 ${runs} 次 · 成功率 ${successPct}%`,
+    perfCacheLabel: (pct) => `缓存 ${pct}%`,
     noModelsCatalog: "未探测到模型目录，将在执行时由后端校验。",
     codexDesc: "本机 Codex CLI 非交互执行与多轮续写后端",
     claudePlannedDesc: "本机 Claude Code CLI 执行后端",
@@ -376,6 +474,12 @@ const ZH_CN: UiMessages = {
       { label: "60 分钟", ms: 3_600_000 }
     ],
     idleExitCustom: (seconds) => `${seconds} 秒（自定义）`,
+    telemetryTitle: "决策与执行埋点账本",
+    telemetryDescBeforeCode: "以脱敏指标持久化至 ",
+    telemetryDescAfterCode: (runs) =>
+      `（不含提示词与密钥），清理任务列表不会删除历史实测；当前已累计 ${runs} 次任务。`,
+    resetTelemetry: "清空埋点",
+    resettingTelemetry: "清空中...",
     hostsTitle: "独立 Web 控制台与多宿主接入",
     hostsDesc: "Codex CLI、Claude Code、Cursor 等不支持内嵌 UI 的宿主可直接打开同款本地 Web 控制台；安装器自动合并配置不覆盖已有项。",
     webUiCardTitle: "独立浏览器 Web 控制台",
@@ -418,6 +522,8 @@ const EN: UiMessages = {
     noticeProbeUpdated: "Backend probe updated",
     noticeStopped: (runId) => `Stopped ${runId}`,
     noticeCleared: (count) => `Cleared ${count} finished run(s)`,
+    noticeFeedbackSaved: "Feedback saved to telemetry ledger",
+    noticeTelemetryReset: (count) => `Cleared ${count} telemetry record(s)`,
     transportDisconnected: "Transport not connected.",
     authTitle: "Submux Local Console",
     authDescPart1: "Open via ",
@@ -469,7 +575,57 @@ const EN: UiMessages = {
     loading: "Loading...",
     reloadLogs: "Reload Logs",
     fetchingEvents: "Fetching event stream...",
-    noEvents: "No events recorded yet."
+    noEvents: "No events recorded yet.",
+    kpiRuns: (count) => `${count} runs`,
+    kpiSuccessRate: (pct) => `${pct}% ok`,
+    kpiMedianDuration: (label) => `median ${label}`,
+    kpiCacheHit: (pct) => `cache ${pct}%`,
+    kpiFeedback: (pos, neg) => `feedback +${pos} / -${neg}`,
+    decisionHeading: "Routing Decision",
+    decisionSources: {
+      explicit: "Default Policy",
+      profile: "Profile Route",
+      session_inherit: "Session Inherit",
+      auto_rules: "Auto Rules",
+      auto_decision: "Decision Model",
+      fallback: "Safe Fallback"
+    },
+    complexityLabels: {
+      low: "Low complexity",
+      medium: "Medium complexity",
+      high: "High complexity",
+      extreme: "Extreme complexity"
+    },
+    decisionConfidence: (pct) => `conf ${pct}%`,
+    decisionLatency: (ms) => `route ${ms}ms`,
+    decisionOverrideBadge: "Caller override",
+    decisionPermissionClamped: (from, to) => `Permission clamped ${from} → ${to}`,
+    decisionCandidatesLabel: "Candidates",
+    metricsHeading: "Timing & Activity",
+    metricQueueWait: (label) => `queue ${label}`,
+    metricFirstEvent: (label) => `first event ${label}`,
+    metricRunDuration: (label) => `run ${label}`,
+    metricTools: (count) => `tools ${count}`,
+    metricThinking: (count) => `thinking ${count}`,
+    metricFiles: (count) => `files ${count}`,
+    metricCacheHit: (pct) => `cache ${pct}%`,
+    feedbackHeading: "Feedback",
+    feedbackRecorded: "Saved",
+    feedbackOptions: [
+      { id: "accurate", label: "Good", rating: "positive", tags: ["accurate"] },
+      { id: "too_slow", label: "Too Slow", rating: "negative", tags: ["too_slow"] },
+      { id: "low_quality", label: "Low Quality", rating: "negative", tags: ["low_quality"] },
+      { id: "overthinking", label: "Overthinking", rating: "negative", tags: ["overthinking"] },
+      { id: "wrong_model", label: "Wrong Model", rating: "negative", tags: ["wrong_model"] }
+    ],
+    feedbackTagLabels: {
+      accurate: "Good",
+      fast: "Fast",
+      too_slow: "Too Slow",
+      low_quality: "Low Quality",
+      overthinking: "Overthinking",
+      wrong_model: "Wrong Model"
+    }
   },
   profiles: {
     triggerTitle: "Trigger Mode",
@@ -518,7 +674,7 @@ const EN: UiMessages = {
     refreshProbe: "Refresh Probe",
     available: "Ready",
     unavailable: "Unavailable",
-    plannedBadge: "Planned (v0.2)",
+    plannedBadge: "Planned",
     notProbed: "Not probed",
     modelCountSummary: (count) => `${count} models`,
     boundProfilesSummary: (count) => `${count} profile${count === 1 ? "" : "s"}`,
@@ -526,6 +682,9 @@ const EN: UiMessages = {
     hideModels: "Hide",
     modelColHeader: "Model",
     effortColHeader: "Reasoning Efforts",
+    perfColHeader: "Local Metrics",
+    perfRunsSummary: (runs, successPct) => `${runs} runs · ${successPct}% ok`,
+    perfCacheLabel: (pct) => `cache ${pct}%`,
     noModelsCatalog: "No model catalog discovered yet.",
     codexDesc: "Local Codex CLI non-interactive execution & session resume",
     claudePlannedDesc: "Local Claude Code CLI execution adapter",
@@ -565,6 +724,12 @@ const EN: UiMessages = {
       { label: "60 minutes", ms: 3_600_000 }
     ],
     idleExitCustom: (seconds) => `${seconds}s (Custom)`,
+    telemetryTitle: "Decision & Execution Telemetry",
+    telemetryDescBeforeCode: "Stored locally in ",
+    telemetryDescAfterCode: (runs) =>
+      ` (metrics only, no prompts or secrets). Clearing finished runs keeps telemetry intact; ${runs} run(s) recorded.`,
+    resetTelemetry: "Reset Telemetry",
+    resettingTelemetry: "Resetting...",
     hostsTitle: "Standalone Web UI & Multi-Host Setup",
     hostsDesc:
       "Terminal hosts without embedded MCP Apps (Codex CLI, Claude Code, Cursor) can open the exact same console in any browser; installers merge cleanly without overwriting existing MCP entries.",

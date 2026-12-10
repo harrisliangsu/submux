@@ -13,6 +13,8 @@ import { z } from "zod";
 import { resolveWorkspaceKey } from "../daemon/workspace-lock.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import {
+  FeedbackRatingSchema,
+  FeedbackTagSchema,
   PermissionLevelSchema,
   ProfileIdSchema,
   SUBMUX_VERSION,
@@ -347,6 +349,9 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           concurrency: snapshot.concurrency,
           enabledProfiles,
           activeRuns,
+          ...(snapshot.telemetry && snapshot.telemetry.totalRuns > 0
+            ? { telemetry: snapshot.telemetry }
+            : {}),
           ...(args.cwd ? { workspace: resolveWorkspaceKey(args.cwd) } : {}),
           ...(backends ? { backends } : {})
         });
@@ -648,7 +653,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
   );
 
   // =========================================================================
-  // 6 App-Only Tools (visibility: ["app"], hidden from LLMs, Invariant 9)
+  // 10 App-Only Tools (visibility: ["app"], hidden from LLMs, Invariant 9)
   // =========================================================================
   const appOnlyMeta = {
     ui: {
@@ -834,6 +839,92 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           url,
           port,
           launched
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 8. app_submit_feedback
+  registerAppTool(
+    server,
+    "app_submit_feedback",
+    {
+      title: "App: Submit Run Feedback",
+      description:
+        "Record user quality/latency feedback on a completed run into both state and the persistent telemetry ledger.",
+      inputSchema: {
+        runId: z.string().trim().min(1),
+        rating: FeedbackRatingSchema,
+        tags: z.array(FeedbackTagSchema).max(4).optional(),
+        note: z.string().trim().max(300).optional()
+      },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const result = await daemonClient.submitFeedback(args.runId, {
+          rating: args.rating,
+          ...(args.tags !== undefined ? { tags: args.tags } : {}),
+          ...(args.note !== undefined ? { note: args.note } : {})
+        });
+        return formatSuccess({
+          run: summarizeRunForCompactPayload(result.run),
+          telemetry: result.telemetry
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 9. app_get_telemetry
+  registerAppTool(
+    server,
+    "app_get_telemetry",
+    {
+      title: "App: Get Telemetry",
+      description:
+        "Fetch aggregated per-(model, reasoningEffort) performance metrics and recent anonymized telemetry records.",
+      inputSchema: {
+        limit: z.number().int().min(1).max(500).optional()
+      },
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const result = await daemonClient.getTelemetry({
+          ...(args?.limit !== undefined ? { limit: args.limit } : {})
+        });
+        return formatSuccess({
+          summary: result.summary,
+          recent: result.recent
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 10. app_reset_telemetry
+  registerAppTool(
+    server,
+    "app_reset_telemetry",
+    {
+      title: "App: Reset Telemetry",
+      description: "Clear local anonymized telemetry records (~/.submux/telemetry.ndjson).",
+      inputSchema: {},
+      annotations: { destructiveHint: true },
+      _meta: appOnlyMeta
+    },
+    async () => {
+      try {
+        const result = await daemonClient.resetTelemetry();
+        return formatSuccess({
+          clearedEntries: result.clearedEntries,
+          telemetry: result.telemetry
         });
       } catch (err) {
         return formatError(err);

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { terminateProcessGroup } from "./process-kill.js";
 import type { RunStore } from "./store.js";
+import type { TelemetryLedger } from "./telemetry.js";
 import {
   WorkspaceLockManager,
   pathsConflict,
@@ -12,14 +13,19 @@ import {
   requiresWriteLock,
   type DaemonSnapshot,
   type PermissionLevel,
+  type RoutingDecision,
+  type RunActivitySummary,
   type RunExecutionContext,
   type RunExecutionResult,
   type RunExecutor,
+  type RunFeedback,
   type RunRecord,
   type RunStatus,
   type RunStreamEvent,
+  type RunTiming,
   type SchedulerNotification,
   type SessionRecord,
+  type SubmitFeedbackRequest,
   type SubmuxConfig,
   type SubmuxErrorCode
 } from "../shared/types.js";
@@ -33,6 +39,7 @@ export interface EnqueueSchedulerInput {
   model: string;
   reasoningEffort: string;
   permission: PermissionLevel;
+  routingDecision?: RoutingDecision;
   sessionId?: string;
   batchId?: string;
   timeoutMs?: number;
@@ -64,6 +71,7 @@ export interface RunSchedulerOptions {
   store: RunStore;
   config: SubmuxConfig;
   executor: RunExecutor;
+  telemetry?: TelemetryLedger;
   platform?: NodeJS.Platform;
   onActivity?: () => void;
 }
@@ -72,6 +80,7 @@ interface QueuedEntry {
   runId: string;
   sessionId: string;
   turnIndex: number;
+  enqueuedAtMs: number;
   prompt: string;
   cwd: string;
   workspaceKey: string;
@@ -80,6 +89,7 @@ interface QueuedEntry {
   model: string;
   reasoningEffort: string;
   permission: PermissionLevel;
+  routingDecision?: RoutingDecision;
   requiresWriteLock: boolean;
   timeoutMs?: number;
   idleTimeoutMs?: number;
@@ -93,6 +103,9 @@ interface TerminationReason {
 
 interface ActiveRun {
   entry: QueuedEntry;
+  startedAtMs: number;
+  firstEventAtMs?: number;
+  activity: RunActivitySummary;
   abortController: AbortController;
   childPids: Set<number>;
   execTimer?: ReturnType<typeof setTimeout>;
@@ -112,6 +125,7 @@ export class RunScheduler {
   private readonly store: RunStore;
   private config: SubmuxConfig;
   private readonly executor: RunExecutor;
+  private readonly telemetry?: TelemetryLedger;
   private readonly workspaceLocks: WorkspaceLockManager;
   private readonly platform: NodeJS.Platform;
   private readonly onActivity?: () => void;
@@ -125,6 +139,7 @@ export class RunScheduler {
     this.store = options.store;
     this.config = options.config;
     this.executor = options.executor;
+    this.telemetry = options.telemetry;
     this.platform = options.platform ?? process.platform;
     this.workspaceLocks = new WorkspaceLockManager(this.platform);
     this.onActivity = options.onActivity;
@@ -186,7 +201,8 @@ export class RunScheduler {
     // Invariant 1: allocate immutable (sessionId, runId) once on enqueue.
     const runId = generateId("run");
     const workspaceKey = input.workspaceKey ?? resolveWorkspaceKey(input.cwd).workspaceKey;
-    const enqueuedAt = new Date().toISOString();
+    const enqueuedAtMs = Date.now();
+    const enqueuedAt = new Date(enqueuedAtMs).toISOString();
 
     const record: RunRecord = {
       runId,
@@ -202,6 +218,7 @@ export class RunScheduler {
       model: input.model,
       reasoningEffort: input.reasoningEffort,
       permission: input.permission,
+      ...(input.routingDecision !== undefined ? { routingDecision: input.routingDecision } : {}),
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
       ...(input.idleTimeoutMs !== undefined ? { idleTimeoutMs: input.idleTimeoutMs } : {}),
       enqueuedAt,
@@ -214,6 +231,7 @@ export class RunScheduler {
       runId,
       sessionId,
       turnIndex,
+      enqueuedAtMs,
       prompt: input.prompt,
       cwd: input.cwd,
       workspaceKey,
@@ -222,6 +240,7 @@ export class RunScheduler {
       model: input.model,
       reasoningEffort: input.reasoningEffort,
       permission: input.permission,
+      ...(input.routingDecision !== undefined ? { routingDecision: input.routingDecision } : {}),
       requiresWriteLock: requiresWriteLock(input.permission),
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
       ...(input.idleTimeoutMs !== undefined ? { idleTimeoutMs: input.idleTimeoutMs } : {})
@@ -280,8 +299,59 @@ export class RunScheduler {
         activeLocks: this.workspaceLocks.getActiveLocks()
       },
       runs: this.listRuns(),
-      sessions: this.store.listSessions()
+      sessions: this.store.listSessions(),
+      ...(this.telemetry ? { telemetry: this.telemetry.getSummary() } : {})
     };
+  }
+
+  public submitFeedback(runId: string, input: SubmitFeedbackRequest): RunRecord {
+    const existing = this.store.getRun(runId);
+    if (!existing) {
+      throw new SubmuxError("RUN_NOT_FOUND", `Run '${runId}' not found.`, 404, { runId });
+    }
+    if (!isTerminalRunStatus(existing.status)) {
+      throw new SubmuxError(
+        "INVALID_REQUEST",
+        "Feedback can only be submitted after a run reaches a terminal status.",
+        400,
+        { runId, status: existing.status }
+      );
+    }
+
+    const feedback: RunFeedback = {
+      rating: input.rating,
+      tags: input.tags ? [...new Set(input.tags)] : [],
+      ...(input.note ? { note: input.note } : {}),
+      submittedAt: new Date().toISOString()
+    };
+
+    const updated = this.store.updateRun(runId, { feedback });
+    try {
+      this.telemetry?.recordFeedback(updated, feedback);
+    } catch {
+      // Telemetry write failure must not block user feedback persistence.
+    }
+
+    this.onActivity?.();
+    this.notify({
+      type: "run_feedback",
+      timestamp: feedback.submittedAt,
+      runId,
+      sessionId: updated.sessionId,
+      run: updated
+    });
+
+    return updated;
+  }
+
+  public resetTelemetry(): { clearedEntries: number } {
+    const result = this.telemetry ? this.telemetry.reset() : { clearedEntries: 0 };
+    this.onActivity?.();
+    this.notify({
+      type: "telemetry_updated",
+      timestamp: new Date().toISOString()
+    });
+    return result;
   }
 
   /**
@@ -389,15 +459,28 @@ export class RunScheduler {
     // 1. Queued run: atomic synchronous dequeue -> 0 execution starts guaranteed.
     const queueIndex = this.queue.findIndex((item) => item.runId === runId);
     if (queueIndex !== -1) {
-      this.queue.splice(queueIndex, 1);
-      const finishedAt = new Date().toISOString();
+      const [dequeued] = this.queue.splice(queueIndex, 1);
+      const finishedAtMs = Date.now();
+      const finishedAt = new Date(finishedAtMs).toISOString();
+      const queuedMs = dequeued ? Math.max(0, finishedAtMs - dequeued.enqueuedAtMs) : 0;
+      const timing: RunTiming = {
+        ...(dequeued?.routingDecision ? { decisionMs: dequeued.routingDecision.decisionMs } : {}),
+        queuedMs,
+        totalMs: queuedMs
+      };
       const updated = this.store.updateRun(runId, {
         status: "cancelled",
         finishedAt,
         queuePosition: undefined,
+        timing,
         errorCode: "CANCELLED",
         errorMessage: "Run cancelled while queued."
       });
+      try {
+        this.telemetry?.recordRunOutcome(updated);
+      } catch {
+        // Never allow telemetry failure to interrupt cancellation.
+      }
       const ev = this.store.appendEvent(runId, {
         type: "error",
         message: "Run cancelled while queued.",
@@ -549,8 +632,18 @@ export class RunScheduler {
       resolveCompletion = resolve;
     });
 
+    const startedAtMs = Date.now();
+    const startedAt = new Date(startedAtMs).toISOString();
+    const queuedMs = Math.max(0, startedAtMs - entry.enqueuedAtMs);
+
     const activeRun: ActiveRun = {
       entry,
+      startedAtMs,
+      activity: {
+        thinkingEvents: 0,
+        toolCalls: 0,
+        fileChanges: 0
+      },
       abortController,
       childPids: new Set<number>(),
       finished: false,
@@ -561,11 +654,14 @@ export class RunScheduler {
     this.running.set(entry.runId, activeRun);
     this.activeSessions.add(entry.sessionId);
 
-    const startedAt = new Date().toISOString();
     const updatedRun = this.store.updateRun(entry.runId, {
       status: "running",
       startedAt,
-      queuePosition: undefined
+      queuePosition: undefined,
+      timing: {
+        ...(entry.routingDecision ? { decisionMs: entry.routingDecision.decisionMs } : {}),
+        queuedMs
+      }
     });
 
     this.onActivity?.();
@@ -631,6 +727,17 @@ export class RunScheduler {
       emitEvent: (ev) => {
         if (activeRun.finished) return;
         resetIdleTimer();
+        if (activeRun.firstEventAtMs === undefined) {
+          activeRun.firstEventAtMs = Date.now();
+        }
+        if (ev.type === "thinking") {
+          activeRun.activity.thinkingEvents += 1;
+        } else if (ev.type === "tool_start") {
+          activeRun.activity.toolCalls += 1;
+        } else if (ev.type === "diff_summary") {
+          const changes = ev.data && Array.isArray(ev.data.changes) ? ev.data.changes.length : 1;
+          activeRun.activity.fileChanges += Math.max(1, changes);
+        }
         // Invariant 1: never let progress events overwrite immutable (runId, sessionId).
         const persisted = this.store.appendEvent(entry.runId, {
           type: ev.type,
@@ -746,7 +853,20 @@ export class RunScheduler {
     if (activeRun.forceFinalizeTimer) clearTimeout(activeRun.forceFinalizeTimer);
 
     const { runId, sessionId } = activeRun.entry;
-    const finishedAt = new Date().toISOString();
+    const finishedAtMs = Date.now();
+    const finishedAt = new Date(finishedAtMs).toISOString();
+    const timing: RunTiming = {
+      ...(activeRun.entry.routingDecision
+        ? { decisionMs: activeRun.entry.routingDecision.decisionMs }
+        : {}),
+      queuedMs: Math.max(0, activeRun.startedAtMs - activeRun.entry.enqueuedAtMs),
+      ...(activeRun.firstEventAtMs !== undefined
+        ? { firstEventMs: Math.max(0, activeRun.firstEventAtMs - activeRun.startedAtMs) }
+        : {}),
+      runningMs: Math.max(0, finishedAtMs - activeRun.startedAtMs),
+      totalMs: Math.max(0, finishedAtMs - activeRun.entry.enqueuedAtMs)
+    };
+    const activity: RunActivitySummary = { ...activeRun.activity };
 
     // Release ALL slots and locks BEFORE notifying listeners or pumping the queue
     // so immediate follow-up turns at maxConcurrent=1 never self-deadlock (Invariant 2).
@@ -757,8 +877,16 @@ export class RunScheduler {
     const updated = this.store.updateRun(runId, {
       ...patch,
       finishedAt,
-      queuePosition: undefined
+      queuePosition: undefined,
+      timing,
+      activity
     });
+
+    try {
+      this.telemetry?.recordRunOutcome(updated);
+    } catch {
+      // Telemetry persistence failure must never break run finalization or slot release.
+    }
 
     const terminalEvent = this.store.appendEvent(runId, {
       type: patch.status === "completed" ? "done" : "error",

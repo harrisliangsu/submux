@@ -466,6 +466,97 @@ body {
   border-color: transparent;
 }
 
+.smx-telemetry-kpi {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--smx-border-subtle);
+  font-size: 11.5px;
+  color: var(--smx-text-muted);
+  word-break: break-word;
+}
+
+/* Observability & Feedback Blocks */
+.smx-obs-box {
+  background: var(--smx-bg);
+  border: 1px solid var(--smx-border-subtle);
+  border-radius: var(--smx-radius-sm);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.smx-obs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.smx-candidate-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.smx-metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.smx-metric-pill {
+  padding: 2px 7px;
+  border-radius: var(--smx-radius-sm);
+  background: var(--smx-bg);
+  border: 1px solid var(--smx-border-subtle);
+  color: var(--smx-text);
+  white-space: nowrap;
+}
+
+.smx-feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 7px 10px;
+  border-radius: var(--smx-radius-sm);
+  background: var(--smx-bg);
+  border: 1px solid var(--smx-border-subtle);
+}
+
+.smx-feedback-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.smx-feedback-chip {
+  padding: 3px 9px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.smx-feedback-chip:hover:not(:disabled) {
+  border-color: var(--smx-border);
+  color: var(--smx-text);
+}
+
+.smx-feedback-chip.is-positive {
+  background: var(--smx-success-bg);
+  color: var(--smx-success);
+  border-color: transparent;
+}
+
+.smx-feedback-chip.is-negative {
+  background: var(--smx-warning-bg);
+  color: var(--smx-warning);
+  border-color: transparent;
+}
+
 /* Filter Bar */
 .smx-filters {
   display: flex;
@@ -673,11 +764,25 @@ body {
 .smx-model-table-head,
 .smx-model-table-row {
   display: grid;
-  grid-template-columns: minmax(130px, 1fr) minmax(0, 1.6fr);
+  grid-template-columns: minmax(125px, 1fr) minmax(135px, 1.25fr) minmax(145px, 1.35fr);
   gap: 8px 12px;
   align-items: baseline;
   padding: 6px 10px;
   font-size: 11.5px;
+}
+
+.smx-model-perf {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.smx-model-perf-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  font-size: 11px;
 }
 
 .smx-model-table-head {
@@ -823,6 +928,15 @@ body {
   .smx-grid-2,
   .smx-grid-hosts {
     grid-template-columns: 1fr;
+  }
+
+  .smx-model-table-head {
+    display: none;
+  }
+
+  .smx-model-table-row {
+    grid-template-columns: 1fr;
+    gap: 3px;
   }
 }
 

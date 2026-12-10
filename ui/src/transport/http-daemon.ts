@@ -2,7 +2,9 @@ import type {
   BackendProbeResult,
   DaemonSnapshot,
   RunRecord,
-  SubmuxConfig
+  SubmitFeedbackRequest,
+  SubmuxConfig,
+  TelemetrySummary
 } from "../../../src/shared/types.js";
 import type { RunDetailResponse, TransportAdapter } from "./index.js";
 
@@ -185,6 +187,27 @@ export class HttpDaemonTransport implements TransportAdapter {
     return this.request<{ removedRunIds: string[]; removedSessionIds: string[] }>(
       "POST",
       "/api/runs/clear-finished"
+    );
+  }
+
+  public async submitFeedback(
+    runId: string,
+    req: SubmitFeedbackRequest
+  ): Promise<{ run: RunRecord; telemetry: TelemetrySummary }> {
+    return this.request<{ run: RunRecord; telemetry: TelemetrySummary }>(
+      "POST",
+      `/api/runs/${encodeURIComponent(runId)}/feedback`,
+      req
+    );
+  }
+
+  public async resetTelemetry(): Promise<{
+    clearedEntries: number;
+    telemetry: TelemetrySummary;
+  }> {
+    return this.request<{ clearedEntries: number; telemetry: TelemetrySummary }>(
+      "POST",
+      "/api/telemetry/reset"
     );
   }
 }

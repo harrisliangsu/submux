@@ -15,8 +15,11 @@ import {
   type RunRecord,
   type RunStreamEvent,
   type SessionRecord,
+  type SubmitFeedbackRequest,
   type SubmuxConfig,
   type SubmuxErrorCode,
+  type TelemetryRecord,
+  type TelemetrySummary,
   type WaitRunsRequest
 } from "../shared/types.js";
 
@@ -287,5 +290,41 @@ export class DaemonClient {
     return this.requestJson<ClearFinishedResult>("POST", "/api/runs/clear-finished", {
       retryOnConnectError: false
     });
+  }
+
+  public async submitFeedback(
+    runId: string,
+    req: SubmitFeedbackRequest
+  ): Promise<{ run: RunRecord; telemetry: TelemetrySummary }> {
+    return this.requestJson<{ run: RunRecord; telemetry: TelemetrySummary }>(
+      "POST",
+      `/api/runs/${encodeURIComponent(runId)}/feedback`,
+      {
+        body: req,
+        retryOnConnectError: false
+      }
+    );
+  }
+
+  public async getTelemetry(
+    opts: { limit?: number } = {}
+  ): Promise<{ summary: TelemetrySummary; recent: TelemetryRecord[] }> {
+    const params = new URLSearchParams();
+    if (opts.limit !== undefined) {
+      params.set("limit", String(opts.limit));
+    }
+    const qs = params.toString();
+    return this.requestJson<{ summary: TelemetrySummary; recent: TelemetryRecord[] }>(
+      "GET",
+      `/api/telemetry${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  public async resetTelemetry(): Promise<{ clearedEntries: number; telemetry: TelemetrySummary }> {
+    return this.requestJson<{ clearedEntries: number; telemetry: TelemetrySummary }>(
+      "POST",
+      "/api/telemetry/reset",
+      { retryOnConnectError: false }
+    );
   }
 }

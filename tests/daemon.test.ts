@@ -642,4 +642,121 @@ describe("DaemonServer security, API, SSE, and lifecycle", () => {
     expect(body.run.permission).toBe("read-only");
     expect(body.run.resultText).toBe("ran:read-only");
   });
+
+  it("records routingDecision, timing, activity, and feedback into telemetry surviving clear-finished", async () => {
+    const dataDir = makeTempDir();
+    const daemon = createDaemonServer({
+      dataDir,
+      idleExitMsOverride: 60_000,
+      executor: async (ctx) => {
+        ctx.emitEvent({ type: "thinking", message: "planning" });
+        ctx.emitEvent({ type: "tool_start", message: "rg" });
+        ctx.emitEvent({
+          type: "diff_summary",
+          message: "update: a.ts\nupdate: b.ts",
+          data: { changes: [{ path: "a.ts" }, { path: "b.ts" }] }
+        });
+        return {
+          resultText: "done",
+          usage: {
+            inputTokens: 2000,
+            cachedInputTokens: 1500,
+            outputTokens: 300,
+            totalTokens: 2300
+          }
+        };
+      }
+    });
+    activeServers.push(daemon);
+    const lock = await daemon.start();
+    const headers = {
+      Authorization: `Bearer ${lock.token}`,
+      "Content-Type": "application/json"
+    };
+
+    // Unauthenticated telemetry access MUST return 401.
+    const unauth = await fetch(`http://127.0.0.1:${lock.port}/api/telemetry`);
+    expect(unauth.status).toBe(401);
+
+    const runRes = await fetch(`http://127.0.0.1:${lock.port}/api/runs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        prompt: "sensitive prompt text",
+        cwd: dataDir,
+        profile: "testing",
+        waitMs: 2_000
+      })
+    });
+    expect(runRes.status).toBe(201);
+    const created = (await runRes.json()) as {
+      run: {
+        runId: string;
+        routingDecision?: { source: string; permissionClampedFrom?: string; permissionClampedTo: string };
+        timing?: { queuedMs?: number; firstEventMs?: number; runningMs?: number; totalMs?: number };
+        activity?: { thinkingEvents: number; toolCalls: number; fileChanges: number };
+      };
+    };
+    expect(created.run.routingDecision?.source).toBe("profile");
+    expect(created.run.routingDecision?.permissionClampedFrom).toBe("workspace-exec");
+    expect(created.run.routingDecision?.permissionClampedTo).toBe("workspace-write");
+    expect(created.run.timing?.runningMs).toBeGreaterThanOrEqual(0);
+    expect(created.run.timing?.firstEventMs).toBeGreaterThanOrEqual(0);
+    expect(created.run.activity).toEqual({
+      thinkingEvents: 1,
+      toolCalls: 1,
+      fileChanges: 2
+    });
+
+    // Submit user feedback on the completed run.
+    const fbRes = await fetch(
+      `http://127.0.0.1:${lock.port}/api/runs/${created.run.runId}/feedback`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ rating: "positive", tags: ["accurate"] })
+      }
+    );
+    expect(fbRes.status).toBe(200);
+    const fbJson = (await fbRes.json()) as {
+      run: { feedback?: { rating: string; tags: string[] } };
+      telemetry: { totalRuns: number; positiveFeedback: number; avgCacheHitRate?: number };
+    };
+    expect(fbJson.run.feedback?.rating).toBe("positive");
+    expect(fbJson.telemetry.totalRuns).toBe(1);
+    expect(fbJson.telemetry.positiveFeedback).toBe(1);
+    expect(fbJson.telemetry.avgCacheHitRate).toBe(0.75);
+
+    // Clear finished runs -> GET /api/telemetry & /api/snapshot MUST retain empirical summary.
+    await fetch(`http://127.0.0.1:${lock.port}/api/runs/clear-finished`, {
+      method: "POST",
+      headers
+    });
+
+    const telRes = await fetch(`http://127.0.0.1:${lock.port}/api/telemetry?limit=10`, {
+      headers: { Authorization: `Bearer ${lock.token}` }
+    });
+    expect(telRes.status).toBe(200);
+    const tel = (await telRes.json()) as {
+      summary: { totalRuns: number; positiveFeedback: number };
+      recent: Array<{ runId: string; feedback?: { rating: string } }>;
+    };
+    expect(tel.summary.totalRuns).toBe(1);
+    expect(tel.summary.positiveFeedback).toBe(1);
+    expect(tel.recent[0]?.runId).toBe(created.run.runId);
+    expect(tel.recent[0]?.feedback?.rating).toBe("positive");
+
+    // Reset telemetry ledger cleanly.
+    const resetRes = await fetch(`http://127.0.0.1:${lock.port}/api/telemetry/reset`, {
+      method: "POST",
+      headers
+    });
+    expect(resetRes.status).toBe(200);
+    const resetJson = (await resetRes.json()) as {
+      clearedEntries: number;
+      telemetry: { totalRuns: number };
+    };
+    expect(resetJson.clearedEntries).toBe(2); // outcome + feedback entries
+    expect(resetJson.telemetry.totalRuns).toBe(0);
+  });
 });

@@ -3,7 +3,9 @@ import type {
   DaemonSnapshot,
   RunRecord,
   RunStreamEvent,
-  SubmuxConfig
+  SubmitFeedbackRequest,
+  SubmuxConfig,
+  TelemetrySummary
 } from "../../../src/shared/types.js";
 
 export type TransportMode = "mcp-app" | "http-daemon";
@@ -36,6 +38,11 @@ export interface TransportAdapter {
   probeBackends(force?: boolean): Promise<Record<string, BackendProbeResult>>;
   cancelRun(runId: string): Promise<{ cancelled: boolean; run: RunRecord }>;
   clearFinished(): Promise<{ removedRunIds: string[]; removedSessionIds: string[] }>;
+  submitFeedback(
+    runId: string,
+    req: SubmitFeedbackRequest
+  ): Promise<{ run: RunRecord; telemetry: TelemetrySummary }>;
+  resetTelemetry(): Promise<{ clearedEntries: number; telemetry: TelemetrySummary }>;
   openWebUi?(): Promise<{ url: string; opened: boolean }>;
 }
 

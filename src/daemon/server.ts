@@ -7,6 +7,7 @@ import type { AdapterRegistry } from "../adapters/types.js";
 import {
   EnqueueRunRequestSchema,
   SUBMUX_VERSION,
+  SubmitFeedbackRequestSchema,
   SubmuxConfigSchema,
   WaitRunsRequestSchema
 } from "../shared/schema.js";
@@ -29,6 +30,7 @@ import {
 import { resolveRunPolicy } from "./policy.js";
 import { RunScheduler } from "./scheduler.js";
 import { RunStore } from "./store.js";
+import { TelemetryLedger } from "./telemetry.js";
 
 const LOOPBACK_HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
@@ -130,6 +132,7 @@ export class DaemonServer {
   public readonly dataDir: string;
   public readonly version: string;
   public readonly store: RunStore;
+  public readonly telemetry: TelemetryLedger;
   public readonly scheduler: RunScheduler;
   public readonly idleMonitor: IdleShutdownMonitor;
 
@@ -171,6 +174,17 @@ export class DaemonServer {
 
     // On startup, RunStore automatically marks leftover queued/running records as stale (Invariant 5).
     this.store = new RunStore({ dataDir: this.dataDir, recoverOnLoad: true });
+    this.telemetry = new TelemetryLedger(this.dataDir);
+    for (const staleRunId of this.store.getRecoveredStaleRunIds()) {
+      const staleRun = this.store.getRun(staleRunId);
+      if (staleRun) {
+        try {
+          this.telemetry.recordRunOutcome(staleRun);
+        } catch {
+          // Ignore telemetry write error during crash recovery.
+        }
+      }
+    }
     const config = this.store.loadOrCreateConfig();
 
     this.idleMonitor = new IdleShutdownMonitor({
@@ -191,6 +205,7 @@ export class DaemonServer {
       store: this.store,
       config,
       executor,
+      telemetry: this.telemetry,
       onActivity: () => {
         this.idleMonitor.touch();
       }
@@ -497,6 +512,7 @@ export class DaemonServer {
           model: resolvedPolicy.model,
           reasoningEffort: resolvedPolicy.reasoningEffort,
           permission: resolvedPolicy.permission,
+          routingDecision: resolvedPolicy.decision,
           ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
           ...(parsed.batchId !== undefined ? { batchId: parsed.batchId } : {}),
           ...(parsed.timeoutMs !== undefined ? { timeoutMs: parsed.timeoutMs } : {}),
@@ -558,7 +574,46 @@ export class DaemonServer {
 
       if (method === "POST" && pathname === "/api/runs/clear-finished") {
         const cleared = this.store.clearFinished();
+        if (cleared.removedRunIds.length > 0 || cleared.removedSessionIds.length > 0) {
+          this.broadcastNotification({
+            type: "queue_updated",
+            timestamp: new Date().toISOString()
+          });
+        }
         sendJson(res, 200, cleared);
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/telemetry") {
+        const limitRaw = url.searchParams.get("limit");
+        const parsedLimit = limitRaw !== null ? Number.parseInt(limitRaw, 10) : 50;
+        const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50;
+        sendJson(res, 200, {
+          summary: this.telemetry.getSummary(),
+          recent: this.telemetry.listRecent(limit)
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/telemetry/reset") {
+        const result = this.scheduler.resetTelemetry();
+        sendJson(res, 200, {
+          ...result,
+          telemetry: this.telemetry.getSummary()
+        });
+        return;
+      }
+
+      const feedbackMatch = /^\/api\/runs\/([^/]+)\/feedback$/.exec(pathname);
+      if (method === "POST" && feedbackMatch) {
+        const runId = decodeURIComponent(feedbackMatch[1]!);
+        const raw = await readJsonBody(req);
+        const parsed = SubmitFeedbackRequestSchema.parse(raw);
+        const run = this.scheduler.submitFeedback(runId, parsed);
+        sendJson(res, 200, {
+          run,
+          telemetry: this.telemetry.getSummary()
+        });
         return;
       }
 

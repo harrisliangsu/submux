@@ -1,6 +1,8 @@
+import { useState } from "react";
 import type {
   PermissionLevel,
   SubmuxConfig,
+  TelemetrySummary,
   UiLocale
 } from "../../../src/shared/types.js";
 import type { UiMessages } from "../i18n.js";
@@ -8,10 +10,12 @@ import type { TransportMode } from "../transport/index.js";
 
 export interface SettingsViewProps {
   config: SubmuxConfig;
+  telemetry?: TelemetrySummary;
   messages: UiMessages;
   mode: TransportMode;
   saving: boolean;
   onSaveConfig: (next: SubmuxConfig) => Promise<void>;
+  onResetTelemetry: () => Promise<void>;
   onOpenWebUi?: () => Promise<void>;
 }
 
@@ -26,14 +30,27 @@ const LOCALE_OPTIONS: UiLocale[] = ["zh-CN", "en", "auto"];
 
 export function SettingsView({
   config,
+  telemetry,
   messages,
   mode,
   saving,
   onSaveConfig,
+  onResetTelemetry,
   onOpenWebUi
 }: SettingsViewProps) {
+  const [resetting, setResetting] = useState(false);
   const s = messages.settings;
   const currentLocale: UiLocale = config.ui?.locale ?? "zh-CN";
+  const recordedRuns = telemetry?.totalRuns ?? 0;
+
+  const handleReset = async (): Promise<void> => {
+    setResetting(true);
+    try {
+      await onResetTelemetry();
+    } finally {
+      setResetting(false);
+    }
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -217,6 +234,26 @@ export function SettingsView({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.telemetryTitle}</strong>
+            <span className="smx-muted">
+              {s.telemetryDescBeforeCode}
+              <code className="smx-mono">~/.submux/telemetry.ndjson</code>
+              {s.telemetryDescAfterCode(recordedRuns)}
+            </span>
+          </div>
+          <button
+            type="button"
+            id="btn-reset-telemetry"
+            className="smx-btn"
+            disabled={recordedRuns === 0 || resetting}
+            onClick={() => void handleReset()}
+          >
+            {resetting ? s.resettingTelemetry : s.resetTelemetry}
+          </button>
         </div>
       </section>
 
