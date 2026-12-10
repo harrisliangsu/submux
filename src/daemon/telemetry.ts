@@ -17,6 +17,7 @@ import type {
 function sanitizeRoutingDecisionForTelemetry(decision: RoutingDecision): RoutingDecision {
   return {
     triggerMode: decision.triggerMode,
+    ...(decision.routingMode ? { routingMode: decision.routingMode } : {}),
     source: decision.source,
     decisionMs: decision.decisionMs,
     ...(decision.scenario ? { scenario: decision.scenario } : {}),

@@ -2,17 +2,21 @@ import { describe, expect, it } from "vitest";
 import {
   DaemonLockSchema,
   EnqueueRunRequestSchema,
+  RoutingDecisionSchema,
   SubmuxConfigSchema,
   WaitRunsRequestSchema,
-  createDefaultConfig
+  createDefaultConfig,
+  migrateLegacySubmuxConfig
 } from "../src/shared/schema.js";
 
 describe("SubmuxConfigSchema", () => {
-  it("creates a valid default config with the 4 builtin profiles", () => {
+  it("creates a valid default config with orthogonal trigger/routing and 4 builtin rules", () => {
     const cfg = createDefaultConfig();
     expect(cfg.schemaVersion).toBe(1);
     expect(cfg.enabled).toBe(true);
-    expect(cfg.triggerMode).toBe("profile");
+    expect(cfg.triggerMode).toBe("auto");
+    expect(cfg.routing.mode).toBe("smart");
+    expect(cfg.routing.unmatchedPolicy).toBe("smart");
     expect(cfg.concurrency.maxConcurrent).toBe(2);
     expect(cfg.concurrency.serializeSameWorkspaceWrites).toBe(true);
     expect(cfg.defaults.permissionCeiling).toBe("workspace-write");
@@ -29,11 +33,10 @@ describe("SubmuxConfigSchema", () => {
     expect(cfg.profiles.find((p) => p.id === "research")?.permission).toBe("read-only");
   });
 
-  it("parses the exact config shape from ARCHITECTURE.md without an explicit daemon block", () => {
-    const raw = {
+  it("migrates legacy v0.1-v0.4 triggerMode configs cleanly without losing behavior", () => {
+    const base = {
       schemaVersion: 1,
       enabled: true,
-      triggerMode: "profile",
       concurrency: {
         maxConcurrent: 2,
         serializeSameWorkspaceWrites: true,
@@ -49,10 +52,39 @@ describe("SubmuxConfigSchema", () => {
       profiles: createDefaultConfig().profiles
     };
 
-    const parsed = SubmuxConfigSchema.parse(raw);
-    expect(parsed.daemon.idleExitMs).toBe(600_000);
-    expect(parsed.daemon.cancelGraceMs).toBe(3_000);
-    expect(parsed.ui.locale).toBe("zh-CN");
+    const migratedProfile = SubmuxConfigSchema.parse(
+      migrateLegacySubmuxConfig({ ...base, triggerMode: "profile" })
+    );
+    expect(migratedProfile.triggerMode).toBe("auto");
+    expect(migratedProfile.routing.mode).toBe("rules");
+    expect(migratedProfile.routing.unmatchedPolicy).toBe("reject");
+    expect(migratedProfile.daemon.idleExitMs).toBe(600_000);
+    expect(migratedProfile.ui.locale).toBe("zh-CN");
+
+    const migratedExplicit = SubmuxConfigSchema.parse(
+      migrateLegacySubmuxConfig({ ...base, triggerMode: "explicit" })
+    );
+    expect(migratedExplicit.triggerMode).toBe("explicit");
+    expect(migratedExplicit.routing.mode).toBe("rules");
+    expect(migratedExplicit.routing.unmatchedPolicy).toBe("default");
+
+    const migratedAuto = SubmuxConfigSchema.parse(
+      migrateLegacySubmuxConfig({ ...base, triggerMode: "auto" })
+    );
+    expect(migratedAuto.triggerMode).toBe("auto");
+    expect(migratedAuto.routing.mode).toBe("smart");
+    expect(migratedAuto.routing.unmatchedPolicy).toBe("smart");
+
+    // Historical RoutingDecision records containing triggerMode="profile" still parse safely.
+    const historicalDecision = RoutingDecisionSchema.parse({
+      triggerMode: "profile",
+      source: "profile",
+      decisionMs: 1,
+      permissionClampedTo: "read-only",
+      reason: "legacy record",
+      candidates: []
+    });
+    expect(historicalDecision.triggerMode).toBe("auto");
   });
 
   it("rejects duplicate profile ids case-insensitively", () => {

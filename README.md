@@ -201,7 +201,7 @@ npx submux ui
 
 | Tool | Purpose |
 |---|---|
-| `submux_status` | Inspect `enabled`, `triggerMode`, enabled Profiles, probed model catalog, concurrency pool, active/queued runs, and compact empirical telemetry summary |
+| `submux_status` | Inspect `enabled`, `triggerMode` (`explicit`/`auto`), `routing` (`rules`/`smart`, `unmatchedPolicy`, `hostRole`), enabled routing rules, probed model catalogs, concurrency pool, active/queued runs, and empirical summary |
 | `submux_run` | Enqueue a new subagent task or resume an existing `sessionId` (supports `profile`, `batchId`, `async`, `waitMs`, `timeoutMs`) |
 | `submux_wait` | Wait for `runIds` or `batchId` with `until: "all" \| "any"` and `waitMs` (`0` or `50..150000ms`); never acquires slots or kills runs on caller cancel |
 | `submux_cancel` | Atomically cancel a `queued` run (0 execution starts) or terminate a `running` run (`SIGTERM` → grace → `SIGKILL` process group) |
@@ -223,12 +223,12 @@ Antigravity / Codex CLI / Claude Code / Cursor
         │  Loopback HTTP + Bearer Token (auto-spawn / version hot-swap / idle-exit)
         ▼
   submuxd (Single Local Daemon on 127.0.0.1)
-   ├─ Policy Engine      (triggerMode + Profile routing + permission clamping)
+   ├─ Policy & Router    (Trigger explicit/auto × Routing rules/smart + unmatched fallback + permission clamping)
    ├─ Queue Scheduler    (global & per-backend concurrency + FIFO + workspace write mutex)
    ├─ Run Store          (atomic JSON + NDJSON event logs + crash stale recovery)
    ├─ Telemetry Ledger   (append-only anonymized telemetry.ndjson + feedback & empirical stats)
    ├─ Embedded Web UI    (single-file dist/ui/app.html served for browser/terminal users)
-   └─ Backend Adapters   (v0.1: CodexCliAdapter · v0.2+: ClaudeCliAdapter & DirectApiAdapter)
+   └─ Agent Adapters     (9 CLIs: Codex, Claude Code, Pi, OMP, OpenCode, Gemini, Kimi, Qwen, Qoder)
 ```
 
 ---

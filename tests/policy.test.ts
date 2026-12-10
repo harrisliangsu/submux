@@ -79,8 +79,10 @@ describe("clampPermission (Invariant 7)", () => {
 });
 
 describe("resolveRunPolicy (Invariants 6 & 7)", () => {
-  it("hard-rejects disabled profiles and missing profiles in profile triggerMode", () => {
+  it("hard-rejects disabled rules and rejects unmatched requests when rules mode uses unmatchedPolicy='reject'", () => {
     const cfg = createDefaultConfig();
+    cfg.routing.mode = "rules";
+    cfg.routing.unmatchedPolicy = "reject";
     cfg.profiles.find((p) => p.id === "coding")!.enabled = false;
 
     expectSubmuxErrorCode(
@@ -224,9 +226,11 @@ describe("resolveRunPolicy (Invariants 6 & 7)", () => {
     expect(inherited.decision.permissionClampedTo).toBe("workspace-write");
   });
 
-  it("allows omitting profile in auto/explicit modes using defaults with permission clamping", () => {
+  it("falls back to defaults in rules mode when unmatchedPolicy='default' and clamps permission", () => {
     const cfg = createDefaultConfig();
-    cfg.triggerMode = "auto";
+    cfg.triggerMode = "explicit";
+    cfg.routing.mode = "rules";
+    cfg.routing.unmatchedPolicy = "default";
     cfg.defaults.permissionCeiling = "full-access";
 
     const resolved = resolveRunPolicy(
@@ -238,6 +242,7 @@ describe("resolveRunPolicy (Invariants 6 & 7)", () => {
     expect(resolved.backend).toBe("codex");
     expect(resolved.permission).toBe("workspace-write");
     expect(resolved.decision.source).toBe("explicit");
-    expect(resolved.decision.triggerMode).toBe("auto");
+    expect(resolved.decision.triggerMode).toBe("explicit");
+    expect(resolved.decision.routingMode).toBe("rules");
   });
 });

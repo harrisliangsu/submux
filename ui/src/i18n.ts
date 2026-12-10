@@ -7,11 +7,13 @@ import type {
   HostRole,
   PermissionLevel,
   RoutingDecisionSource,
+  RoutingMode,
   RunStatus,
   TaskComplexity,
   TaskScenario,
   TriggerMode,
-  UiLocale
+  UiLocale,
+  UnmatchedPolicy
 } from "../../src/shared/types.js";
 
 export type ResolvedLocale = "zh-CN" | "en";
@@ -140,6 +142,7 @@ export interface UiMessages {
     kpiFeedback: (pos: number, neg: number) => string;
     decisionHeading: string;
     decisionSources: Record<RoutingDecisionSource, string>;
+    smartScenarioBadge: (scenario: string) => string;
     complexityLabels: Record<TaskComplexity, string>;
     complexityShort: Record<TaskComplexity, string>;
     decisionConfidence: (pct: number) => string;
@@ -167,7 +170,15 @@ export interface UiMessages {
     feedbackTagLabels: Record<FeedbackTag, string>;
   };
   profiles: {
+    dispatchTitle: string;
     triggerTitle: string;
+    routingModeTitle: string;
+    routingModes: Record<RoutingMode, { label: string; desc: string }>;
+    unmatchedTitle: string;
+    unmatchedPolicies: Record<UnmatchedPolicy, { label: string; desc: string }>;
+    unmatchedDefaultTitle: string;
+    unmatchedSmartSummary: (strategy: string, source: string) => string;
+    unmatchedSmartConfigureBtn: string;
     saving: string;
     triggerModes: Record<TriggerMode, { label: string; desc: string }>;
     profilesTitle: (count: number) => string;
@@ -237,6 +248,7 @@ export interface UiMessages {
     previewSignalsLabel: string;
     rankingTitle: string;
     rankingSyncNow: string;
+    rankingSyncing: string;
     rankingCustomUrlOption: string;
     rankingCustomUrlPlaceholder: string;
     rankingScopeInstalled: (count: number) => string;
@@ -281,9 +293,6 @@ export interface UiMessages {
     title: string;
     probing: string;
     refreshProbe: string;
-    syncBenchmarks: string;
-    syncingBenchmarks: string;
-    syncedBadge: (source: string) => string;
     available: string;
     unavailable: string;
     unauthenticated: string;
@@ -291,14 +300,12 @@ export interface UiMessages {
     errorStatus: string;
     readyCountBadge: (ready: number, total: number) => string;
     loginHintPrefix: string;
-    plannedBadge: string;
     notProbed: string;
     modelCountSummary: (count: number) => string;
     boundProfilesSummary: (count: number) => string;
     showModels: (count: number) => string;
     hideModels: string;
     modelColHeader: string;
-    effortColHeader: string;
     capabilityColHeader: string;
     perfColHeader: string;
     capabilitySources: Record<CapabilitySource, string>;
@@ -315,12 +322,10 @@ export interface UiMessages {
     perfRunsSummary: (runs: number, successPct: number) => string;
     perfCacheLabel: (pct: number) => string;
     noModelsCatalog: string;
-    codexDesc: string;
-    claudePlannedDesc: string;
-    directApiPlannedDesc: string;
   };
   settings: {
-    policyTitle: string;
+    schedulingTitle: string;
+    preferencesTitle: string;
     saving: string;
     languageTitle: string;
     languageOptions: Record<UiLocale, string>;
@@ -372,7 +377,7 @@ const ZH_CN: UiMessages = {
     switchLangLabel: "EN",
     switchLangTitle: "Switch to English",
     tabQueue: "任务队列",
-    tabProfiles: "角色路由",
+    tabProfiles: "路由策略",
     tabAgents: "Agents",
     tabSettings: "设置",
     tabsAriaLabel: "Submux 视图切换",
@@ -457,7 +462,7 @@ const ZH_CN: UiMessages = {
     fetchingEvents: "正在拉取事件流...",
     noEvents: "暂无事件记录。",
     chatDelegatedByHost: "宿主委派",
-    chatSubagentRole: "Subagent 回复",
+    chatSubagentRole: "子 Agent 回复",
     chatReadOnlyHint: "只读对话记录",
     chatStepsSummary: (thoughts, tools, files) => {
       const parts: string[] = [];
@@ -477,13 +482,14 @@ const ZH_CN: UiMessages = {
     kpiFeedback: (pos, neg) => `反馈 +${pos} / -${neg}`,
     decisionHeading: "路由决策",
     decisionSources: {
-      explicit: "显式默认",
-      profile: "角色路由",
-      session_inherit: "会话继承",
-      auto_rules: "内置规则",
-      auto_decision: "决策源",
+      explicit: "默认回退",
+      profile: "路由表",
+      session_inherit: "会话续接",
+      auto_rules: "智能路由 · 规则",
+      auto_decision: "智能路由 · 分类器",
       fallback: "安全兜底"
     },
+    smartScenarioBadge: (scenario) => `智能路由 · ${scenario}`,
     complexityLabels: {
       low: "低复杂度",
       medium: "中等复杂度",
@@ -529,49 +535,75 @@ const ZH_CN: UiMessages = {
     }
   },
   profiles: {
-    triggerTitle: "触发模式",
+    dispatchTitle: "触发与协作",
+    triggerTitle: "触发方式",
+    routingModeTitle: "路由方式",
+    routingModes: {
+      rules: {
+        label: "路由表",
+        desc: "按场景规则静态映射 Agent、模型、深度与权限"
+      },
+      smart: {
+        label: "智能路由",
+        desc: "自动识别场景与复杂度，按榜单与实测动态选型"
+      }
+    },
+    unmatchedTitle: "未命中规则时",
+    unmatchedPolicies: {
+      smart: {
+        label: "兜底走智能路由",
+        desc: "未命中静态规则的任务交由智能路由动态选型"
+      },
+      default: {
+        label: "回退默认模型",
+        desc: "使用下方配置的默认 Agent、模型与思考深度"
+      },
+      reject: {
+        label: "不委派（主 Agent 处理）",
+        desc: "严格白名单；仅执行已启用规则，未命中则拒单"
+      }
+    },
+    unmatchedDefaultTitle: "默认回退配置",
+    unmatchedSmartSummary: (strategy, source) => `兜底策略：${strategy} · ${source}`,
+    unmatchedSmartConfigureBtn: "调整智能路由",
     saving: "保存中...",
     triggerModes: {
       explicit: {
-        label: "仅显式触发",
-        desc: "仅在用户手动指定时委派"
-      },
-      profile: {
-        label: "按角色路由",
-        desc: "仅运行下方已启用角色"
+        label: "显式触发",
+        desc: "仅当用户明确要求调用外部 Agent 时委派"
       },
       auto: {
-        label: "智能自动路由",
-        desc: "自动打标并匹配模型与思考深度"
+        label: "自动触发",
+        desc: "宿主 Agent 可按场景自主委派合适子任务"
       }
     },
-    profilesTitle: (count) => `路由角色 (${count})`,
-    newProfile: "+ 新建角色",
+    profilesTitle: (count) => `路由规则 (${count})`,
+    newProfile: "+ 新建规则",
     builtinBadge: "内置",
-    toggleProfileTitle: "启用或禁用该角色",
+    toggleProfileTitle: "启用或禁用该规则",
     modelLabel: "模型",
     effortLabel: "思考深度",
     permissionLabel: "权限级别",
     backendPrefix: "Agent",
     edit: "编辑",
     delete: "删除",
-    modalCreateTitle: "新建自定义角色",
-    modalEditTitle: (name) => `编辑角色：${name}`,
-    modalNameLabel: "角色名称",
+    modalCreateTitle: "新建路由规则",
+    modalEditTitle: (name) => `编辑规则：${name}`,
+    modalNameLabel: "规则名称",
     modalNamePlaceholder: "例如 文档与发布说明",
     modalWhenLabel: "适用场景",
-    modalWhenPlaceholder: "宿主 Agent 选用该角色的依据",
+    modalWhenPlaceholder: "宿主 Agent 匹配该规则的场景说明",
     modalPermissionLabel: "权限级别",
     cancel: "取消",
-    saveProfile: "保存角色",
-    autoTitle: "智能自动路由",
+    saveProfile: "保存规则",
+    autoTitle: "智能路由",
     autoStrategyLabel: "路由偏好",
     autoStrategies: {
       balanced: { label: "均衡", title: "能力 46% · 深度契合 28% · 速度 18% · 成本 8%" },
       quality: { label: "质量优先", title: "能力 62% · 深度契合 26% · 速度 8% · 成本 4%" },
       fast: { label: "速度优先", title: "能力 28% · 深度契合 22% · 速度 36% · 成本 14%" }
     },
-    autoHostRoleLabel: "主 / 子协作模式",
+    autoHostRoleLabel: "主 / 子协作分工",
     autoHostRoles: {
       "host-plan-sub-exec": {
         label: "主思考 · 子执行",
@@ -586,11 +618,11 @@ const ZH_CN: UiMessages = {
         desc: "主子共同参与，按需并行与复核"
       }
     },
-    autoEmpiricalTitle: "本机埋点自校准",
+    autoEmpiricalTitle: "历史实测自校准",
     autoEmpiricalBadgeOff: "已关闭",
     autoEmpiricalBadgeActive: (pairs) => `已生效 · ${pairs} 组合`,
     autoEmpiricalBadgeWarmup: (min) => `满 ${min} 次/组合生效`,
-    autoProviderLabel: "任务打标决策源",
+    autoProviderLabel: "任务分类器",
     autoProviderModes: {
       rules: "内置规则（0ms）",
       skill: "本机 Agent 技能 / 工具",
@@ -637,6 +669,7 @@ const ZH_CN: UiMessages = {
     previewSignalsLabel: "信号",
     rankingTitle: "模型排行",
     rankingSyncNow: "同步",
+    rankingSyncing: "同步中...",
     rankingCustomUrlOption: "自定义 URL...",
     rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
     rankingScopeInstalled: (count) => `仅已接入 (${count})`,
@@ -674,12 +707,12 @@ const ZH_CN: UiMessages = {
     paginationPrev: "上一页",
     paginationNext: "下一页",
     replayButton: "回放评测",
-    replayButtonTitle: "用 16 个典型任务与历史反馈离线对比：静态默认 vs 当前智能 auto 策略",
+    replayButtonTitle: "用 16 个典型任务与历史反馈离线对比：默认模型 vs 当前智能路由策略",
     replayingButton: "评测中...",
-    replayHeading: (cases) => `回放对比（${cases} 用例 · 静态默认 → 智能 auto）`,
+    replayHeading: (cases) => `回放对比（${cases} 用例 · 默认模型 → 智能路由）`,
     replayCasesToggle: (cases) => `查看 ${cases} 条用例分配明细`,
-    replayBeforeLabel: "静态默认",
-    replayAfterLabel: "智能 auto",
+    replayBeforeLabel: "默认模型",
+    replayAfterLabel: "智能路由",
     replayMatchRate: (b, a) => `匹配率 ${b}% → ${a}%`,
     replayOverthinkRate: (b, a) => `过度思考 ${b}% → ${a}%`,
     replayUnderProvisionRate: (b, a) => `欠配 ${b}% → ${a}%`,
@@ -689,12 +722,9 @@ const ZH_CN: UiMessages = {
       `历史反馈：负反馈重路由 ${nr}/${nt} · 正反馈保持 ${pk}/${pt}`
   },
   agents: {
-    title: "Agent CLI 后端",
+    title: "Agent 后端",
     probing: "探测中...",
     refreshProbe: "重新探测",
-    syncBenchmarks: "同步榜单",
-    syncingBenchmarks: "同步中...",
-    syncedBadge: (source) => source,
     available: "已就绪",
     unavailable: "不可用",
     unauthenticated: "未登录供应商",
@@ -702,21 +732,19 @@ const ZH_CN: UiMessages = {
     errorStatus: "运行异常",
     readyCountBadge: (ready, total) => `已就绪 ${ready} / ${total}`,
     loginHintPrefix: "登录命令",
-    plannedBadge: "规划中",
     notProbed: "未探测",
     modelCountSummary: (count) => `${count} 个模型`,
-    boundProfilesSummary: (count) => `已绑定 ${count} 个角色`,
+    boundProfilesSummary: (count) => `路由表引用 ${count} 条`,
     showModels: (count) => `模型目录 (${count})`,
     hideModels: "收起目录",
-    modelColHeader: "模型与思考深度",
-    effortColHeader: "支持思考深度",
+    modelColHeader: "模型与支持深度",
     capabilityColHeader: "能力分",
     perfColHeader: "本机实测",
     capabilitySources: {
       curated: "内置先验",
       synced: "实时榜单",
       inferred: "家族推断",
-      override: "已调优"
+      override: "自定义评分"
     },
     scenarioLabels: {
       coding: "编码",
@@ -725,23 +753,21 @@ const ZH_CN: UiMessages = {
       testing: "测试"
     },
     scoreShort: { coding: "编", review: "审", research: "研", testing: "测", speed: "速" },
-    autoExcludedBadge: "不参与 auto",
-    tuneButton: "调优",
-    tuneModalTitle: (model) => `能力分覆盖：${model}`,
-    tuneAllowAuto: "允许智能 auto 选用此模型",
+    autoExcludedBadge: "禁用智能路由",
+    tuneButton: "自定义评分",
+    tuneModalTitle: (model) => `自定义评分：${model}`,
+    tuneAllowAuto: "允许智能路由选用此模型",
     tuneScenariosLabel: "推荐场景",
     tuneScoresLabel: "评分（0–100）",
     tuneResetDefault: "恢复默认",
     tuneSave: "保存",
     perfRunsSummary: (runs, successPct) => `实测 ${runs} 次 · ${successPct}%`,
     perfCacheLabel: (pct) => `缓存 ${pct}%`,
-    noModelsCatalog: "未探测到模型目录。",
-    codexDesc: "本机 Codex CLI",
-    claudePlannedDesc: "本机 Claude Code CLI",
-    directApiPlannedDesc: "OpenAI / Anthropic / Gemini / Ollama"
+    noModelsCatalog: "未探测到模型目录。"
   },
   settings: {
-    policyTitle: "通用与并发策略",
+    schedulingTitle: "调度与安全",
+    preferencesTitle: "偏好与运行环境",
     saving: "保存中...",
     languageTitle: "界面语言",
     languageOptions: {
@@ -754,8 +780,8 @@ const ZH_CN: UiMessages = {
     serializeWritesDesc: "按 .git 根目录串行化写任务；只读任务并行免锁。",
     permissionCeilingTitle: "全局权限上限",
     permissionCeilingDesc: "省略权限启动时最高仍默认为工作区写入。",
-    callerOverrideTitle: "允许调用方覆盖模型/思考深度",
-    idleExitTitle: "空闲自动退出",
+    callerOverrideTitle: "允许宿主临时指定模型与深度",
+    idleExitTitle: "守护进程空闲自动退出",
     idleExitOptions: [
       { label: "1 分钟", ms: 60_000 },
       { label: "5 分钟", ms: 300_000 },
@@ -764,12 +790,12 @@ const ZH_CN: UiMessages = {
       { label: "60 分钟", ms: 3_600_000 }
     ],
     idleExitCustom: (seconds) => `${seconds} 秒（自定义）`,
-    telemetryTitle: "本机埋点账本",
-    telemetryDescBeforeCode: "脱敏指标存于 ",
+    telemetryTitle: "本机实测记录",
+    telemetryDescBeforeCode: "脱敏实测数据存于 ",
     telemetryDescAfterCode: (runs) => `（不含提示词与密钥），已累计 ${runs} 次。`,
-    resetTelemetry: "清空埋点",
+    resetTelemetry: "清空记录",
     resettingTelemetry: "清空中...",
-    hostsTitle: "Web 控制台与多宿主接入",
+    hostsTitle: "Web 控制台与宿主接入",
     hostSelectLabel: "选择宿主 Agent",
     hostCliCommandLabel: "一键接入命令",
     hostConfigLabel: (configPath) => `MCP 配置（${configPath}）`,
@@ -856,7 +882,7 @@ const EN: UiMessages = {
     switchLangLabel: "中文",
     switchLangTitle: "切换到简体中文",
     tabQueue: "Queue",
-    tabProfiles: "Profiles",
+    tabProfiles: "Routing",
     tabAgents: "Agents",
     tabSettings: "Settings",
     tabsAriaLabel: "Submux views",
@@ -945,13 +971,14 @@ const EN: UiMessages = {
     kpiFeedback: (pos, neg) => `feedback +${pos} / -${neg}`,
     decisionHeading: "Routing Decision",
     decisionSources: {
-      explicit: "Default",
-      profile: "Profile",
-      session_inherit: "Inherited",
-      auto_rules: "Rules",
-      auto_decision: "Decision",
-      fallback: "Fallback"
+      explicit: "Default Fallback",
+      profile: "Routing Rule",
+      session_inherit: "Session Resume",
+      auto_rules: "Smart · Rules",
+      auto_decision: "Smart · Classifier",
+      fallback: "Safe Fallback"
     },
+    smartScenarioBadge: (scenario) => `Smart · ${scenario}`,
     complexityLabels: {
       low: "Low complexity",
       medium: "Medium complexity",
@@ -997,42 +1024,68 @@ const EN: UiMessages = {
     }
   },
   profiles: {
+    dispatchTitle: "Trigger & Collaboration",
     triggerTitle: "Trigger Mode",
+    routingModeTitle: "Routing Strategy",
+    routingModes: {
+      rules: {
+        label: "Routing Table",
+        desc: "Static scene-to-Agent, model, effort & permission rules"
+      },
+      smart: {
+        label: "Smart Routing",
+        desc: "Classify scenario & complexity and pick the best model dynamically"
+      }
+    },
+    unmatchedTitle: "When No Rule Matches",
+    unmatchedPolicies: {
+      smart: {
+        label: "Fall back to Smart Routing",
+        desc: "Route unmatched tasks dynamically via Smart Routing"
+      },
+      default: {
+        label: "Fall back to Default Model",
+        desc: "Use the default Agent, model, and effort below"
+      },
+      reject: {
+        label: "Reject (Host Handles)",
+        desc: "Strict allowlist; reject unmatched tasks so host handles them"
+      }
+    },
+    unmatchedDefaultTitle: "Default Fallback Target",
+    unmatchedSmartSummary: (strategy, source) => `Fallback: ${strategy} · ${source}`,
+    unmatchedSmartConfigureBtn: "Tune Smart Routing",
     saving: "Saving...",
     triggerModes: {
       explicit: {
         label: "Explicit Only",
-        desc: "Delegate only when asked"
-      },
-      profile: {
-        label: "Profile Routing",
-        desc: "Only enabled profiles may run"
+        desc: "Delegate only when explicitly requested by the user"
       },
       auto: {
-        label: "Smart Auto",
-        desc: "Auto-tag tasks & pick model/effort"
+        label: "Auto Trigger",
+        desc: "Host Agent may autonomously delegate suitable subtasks"
       }
     },
-    profilesTitle: (count) => `Routing Profiles (${count})`,
-    newProfile: "+ New Profile",
+    profilesTitle: (count) => `Routing Rules (${count})`,
+    newProfile: "+ New Rule",
     builtinBadge: "Built-in",
-    toggleProfileTitle: "Enable or disable this profile",
+    toggleProfileTitle: "Enable or disable this rule",
     modelLabel: "Model",
     effortLabel: "Reasoning Effort",
     permissionLabel: "Permission",
     backendPrefix: "Agent",
     edit: "Edit",
     delete: "Delete",
-    modalCreateTitle: "Create Custom Profile",
-    modalEditTitle: (name) => `Edit Profile: ${name}`,
-    modalNameLabel: "Name",
+    modalCreateTitle: "Create Routing Rule",
+    modalEditTitle: (name) => `Edit Rule: ${name}`,
+    modalNameLabel: "Rule Name",
     modalNamePlaceholder: "e.g. Documentation & Release Notes",
     modalWhenLabel: "When To Use",
-    modalWhenPlaceholder: "Guidance shown to host agents",
+    modalWhenPlaceholder: "When the host Agent should select this rule",
     modalPermissionLabel: "Permission Level",
     cancel: "Cancel",
-    saveProfile: "Save",
-    autoTitle: "Smart Auto Routing",
+    saveProfile: "Save Rule",
+    autoTitle: "Smart Routing",
     autoStrategyLabel: "Preference",
     autoStrategies: {
       balanced: { label: "Balanced", title: "Capability 46% · Effort Fit 28% · Speed 18% · Cost 8%" },
@@ -1054,7 +1107,7 @@ const EN: UiMessages = {
         desc: "Host & subagents co-develop and cross-check"
       }
     },
-    autoEmpiricalTitle: "Local Telemetry Calibration",
+    autoEmpiricalTitle: "Empirical Self-Calibration",
     autoEmpiricalBadgeOff: "Off",
     autoEmpiricalBadgeActive: (pairs) => `Active · ${pairs} pair${pairs === 1 ? "" : "s"}`,
     autoEmpiricalBadgeWarmup: (min) => `${min} runs/pair to activate`,
@@ -1105,6 +1158,7 @@ const EN: UiMessages = {
     previewSignalsLabel: "Signals",
     rankingTitle: "Model Rankings",
     rankingSyncNow: "Sync",
+    rankingSyncing: "Syncing...",
     rankingCustomUrlOption: "Custom URL...",
     rankingCustomUrlPlaceholder: "https://example.com/leaderboard.json",
     rankingScopeInstalled: (count) => `Installed (${count})`,
@@ -1142,12 +1196,12 @@ const EN: UiMessages = {
     paginationPrev: "Prev",
     paginationNext: "Next",
     replayButton: "Replay Eval",
-    replayButtonTitle: "Dry-run 16 benchmark cases + local feedback: static default vs Smart Auto",
+    replayButtonTitle: "Dry-run 16 benchmark cases + local feedback: Default Model vs Smart Routing",
     replayingButton: "Evaluating...",
-    replayHeading: (cases) => `Replay (${cases} golden cases · Static → Auto)`,
+    replayHeading: (cases) => `Replay (${cases} golden cases · Default → Smart)`,
     replayCasesToggle: (cases) => `Inspect ${cases} case assignments`,
-    replayBeforeLabel: "Static",
-    replayAfterLabel: "Auto",
+    replayBeforeLabel: "Default",
+    replayAfterLabel: "Smart",
     replayMatchRate: (b, a) => `Match ${b}% → ${a}%`,
     replayOverthinkRate: (b, a) => `Overthink ${b}% → ${a}%`,
     replayUnderProvisionRate: (b, a) => `Under ${b}% → ${a}%`,
@@ -1157,12 +1211,9 @@ const EN: UiMessages = {
       `Feedback: negative rerouted ${nr}/${nt} · positive kept ${pk}/${pt}`
   },
   agents: {
-    title: "Agent CLI Backends",
+    title: "Agent Backends",
     probing: "Probing...",
     refreshProbe: "Refresh Probe",
-    syncBenchmarks: "Sync Board",
-    syncingBenchmarks: "Syncing...",
-    syncedBadge: (source) => source,
     available: "Ready",
     unavailable: "Unavailable",
     unauthenticated: "Not Signed In",
@@ -1170,14 +1221,12 @@ const EN: UiMessages = {
     errorStatus: "Error",
     readyCountBadge: (ready, total) => `${ready} / ${total} Ready`,
     loginHintPrefix: "Sign in",
-    plannedBadge: "Planned",
     notProbed: "Not probed",
     modelCountSummary: (count) => `${count} models`,
-    boundProfilesSummary: (count) => `${count} profile${count === 1 ? "" : "s"}`,
+    boundProfilesSummary: (count) => `${count} routing rule${count === 1 ? "" : "s"}`,
     showModels: (count) => `Models (${count})`,
     hideModels: "Hide",
     modelColHeader: "Model & Efforts",
-    effortColHeader: "Reasoning Efforts",
     capabilityColHeader: "Scores",
     perfColHeader: "Local Metrics",
     capabilitySources: {
@@ -1193,23 +1242,21 @@ const EN: UiMessages = {
       testing: "Testing"
     },
     scoreShort: { coding: "Code", review: "Rev", research: "Res", testing: "Test", speed: "Spd" },
-    autoExcludedBadge: "Excluded",
-    tuneButton: "Tune",
-    tuneModalTitle: (model) => `Override Scores: ${model}`,
-    tuneAllowAuto: "Allow Smart Auto selection",
+    autoExcludedBadge: "Excluded from Smart",
+    tuneButton: "Customize",
+    tuneModalTitle: (model) => `Model Score Override: ${model}`,
+    tuneAllowAuto: "Allow Smart Routing selection",
     tuneScenariosLabel: "Recommended Scenarios",
     tuneScoresLabel: "Scores (0–100)",
     tuneResetDefault: "Reset",
     tuneSave: "Save",
     perfRunsSummary: (runs, successPct) => `${runs} runs · ${successPct}%`,
     perfCacheLabel: (pct) => `cache ${pct}%`,
-    noModelsCatalog: "No models discovered.",
-    codexDesc: "Local Codex CLI",
-    claudePlannedDesc: "Local Claude Code CLI",
-    directApiPlannedDesc: "OpenAI / Anthropic / Gemini / Ollama"
+    noModelsCatalog: "No models discovered."
   },
   settings: {
-    policyTitle: "General & Concurrency",
+    schedulingTitle: "Scheduling & Safety",
+    preferencesTitle: "Preferences & Runtime",
     saving: "Saving...",
     languageTitle: "Language",
     languageOptions: {
@@ -1222,7 +1269,7 @@ const EN: UiMessages = {
     serializeWritesDesc: "Serializes writes per .git root; read-only runs execute in parallel.",
     permissionCeilingTitle: "Global Permission Ceiling",
     permissionCeilingDesc: "Omitting permission on launch still defaults to workspace-write.",
-    callerOverrideTitle: "Allow Caller Model/Effort Override",
+    callerOverrideTitle: "Allow Host Model / Effort Override",
     idleExitTitle: "Daemon Idle Auto-Exit",
     idleExitOptions: [
       { label: "1 minute", ms: 60_000 },
@@ -1232,12 +1279,12 @@ const EN: UiMessages = {
       { label: "60 minutes", ms: 3_600_000 }
     ],
     idleExitCustom: (seconds) => `${seconds}s (Custom)`,
-    telemetryTitle: "Local Telemetry Ledger",
+    telemetryTitle: "Local Telemetry Records",
     telemetryDescBeforeCode: "Anonymized metrics in ",
     telemetryDescAfterCode: (runs) => ` (no prompts/secrets); ${runs} run(s) recorded.`,
-    resetTelemetry: "Reset",
-    resettingTelemetry: "Resetting...",
-    hostsTitle: "Web UI & Host Integration",
+    resetTelemetry: "Clear Records",
+    resettingTelemetry: "Clearing...",
+    hostsTitle: "Web UI & Host Setup",
     hostSelectLabel: "Select Host Agent",
     hostCliCommandLabel: "One-Line Setup",
     hostConfigLabel: (configPath) => `MCP Config (${configPath})`,

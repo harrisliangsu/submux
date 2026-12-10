@@ -53,7 +53,8 @@ function makeRunRecord(overrides: Partial<RunRecord> = {}): RunRecord {
       fileChanges: 1
     },
     routingDecision: {
-      triggerMode: "profile",
+      triggerMode: "auto",
+      routingMode: "rules",
       source: "profile",
       decisionMs: 2,
       scenario: "coding",

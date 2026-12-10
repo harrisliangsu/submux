@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import { KNOWN_BACKENDS } from "../../../src/shared/schema.js";
 import type {
   DaemonSnapshot,
   FeedbackTag,
   RunRecord,
   RunStatus,
-  SubmitFeedbackRequest
+  SubmitFeedbackRequest,
+  TaskScenario
 } from "../../../src/shared/types.js";
 import { SubagentChatView } from "../components/SubagentChatView.js";
 import type { UiMessages } from "../i18n.js";
@@ -43,6 +45,14 @@ function statusBadgeClass(status: RunStatus): string {
     default:
       return "smx-badge";
   }
+}
+
+function formatBackendName(backendId: string): string {
+  return KNOWN_BACKENDS.find((b) => b.id === backendId)?.name ?? backendId;
+}
+
+function isTaskScenario(value?: string): value is TaskScenario {
+  return value === "coding" || value === "review" || value === "research" || value === "testing";
 }
 
 function basenamePath(fullPath: string): string {
@@ -345,13 +355,17 @@ export function QueueView({
                       <span className="smx-dot" />
                       {q.statusLabel(run.status, run.queuePosition)}
                     </span>
-                    {run.profileId && (
+                    {run.profileId ? (
                       <span className="smx-badge">
                         {profileNameById.get(run.profileId) ?? run.profileId}
                       </span>
-                    )}
+                    ) : decision?.scenario && isTaskScenario(decision.scenario) ? (
+                      <span className="smx-badge smx-badge-info">
+                        {q.smartScenarioBadge(messages.agents.scenarioLabels[decision.scenario])}
+                      </span>
+                    ) : null}
                     <span className="smx-badge smx-mono">
-                      {run.model} · {run.reasoningEffort}
+                      {formatBackendName(run.backend)} · {run.model} · {run.reasoningEffort}
                     </span>
                     <span className="smx-badge">{messages.permissions[run.permission]}</span>
                     {feedback && feedbackBadgeLabel && (

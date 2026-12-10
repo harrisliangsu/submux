@@ -24,13 +24,15 @@ import type {
   PreviewRoutingRequest,
   ProfileConfig,
   ReplayRoutingRequest,
+  RoutingMode,
   RoutingPreviewResult,
   RoutingReplayReport,
   SubmuxConfig,
   SyncBenchmarksRequest,
   TaskScenario,
   TelemetrySummary,
-  TriggerMode
+  TriggerMode,
+  UnmatchedPolicy
 } from "../../../src/shared/types.js";
 
 import type { UiMessages } from "../i18n.js";
@@ -57,7 +59,9 @@ const PERMISSION_OPTIONS: PermissionLevel[] = [
   "full-access"
 ];
 
-const TRIGGER_MODES_ORDER: TriggerMode[] = ["explicit", "profile", "auto"];
+const TRIGGER_MODES_ORDER: TriggerMode[] = ["explicit", "auto"];
+const ROUTING_MODES_ORDER: RoutingMode[] = ["rules", "smart"];
+const UNMATCHED_POLICIES_ORDER: UnmatchedPolicy[] = ["smart", "default", "reject"];
 const STRATEGIES_ORDER: AutoRoutingStrategy[] = ["balanced", "quality", "fast"];
 const HOST_ROLES_ORDER: HostRole[] = ["host-plan-sub-exec", "sub-full", "collaborative"];
 const PROVIDER_MODES_ORDER: DecisionProviderMode[] = ["rules", "skill", "http", "command"];
@@ -719,6 +723,31 @@ export function ProfilesView({
     await onSaveConfig({ ...config, triggerMode: mode });
   };
 
+  const updateRoutingMode = async (mode: RoutingMode): Promise<void> => {
+    if (routing.mode === mode) return;
+    await onSaveConfig({
+      ...config,
+      routing: { ...routing, mode }
+    });
+  };
+
+  const updateUnmatchedPolicy = async (unmatchedPolicy: UnmatchedPolicy): Promise<void> => {
+    if (routing.unmatchedPolicy === unmatchedPolicy) return;
+    await onSaveConfig({
+      ...config,
+      routing: { ...routing, unmatchedPolicy }
+    });
+  };
+
+  const updateDefaultsTarget = async (
+    patch: Partial<Pick<SubmuxConfig["defaults"], "backend" | "model" | "reasoningEffort">>
+  ): Promise<void> => {
+    await onSaveConfig({
+      ...config,
+      defaults: { ...config.defaults, ...patch }
+    });
+  };
+
   const updateProfile = async (
     id: string,
     patch: Partial<ProfileConfig>
@@ -806,37 +835,77 @@ export function ProfilesView({
           ? routing.decisionProvider.command
           : undefined;
 
+  const smartFallbackSourceLabel = capabilities?.syncSource
+    ? capabilities.syncSource in BENCHMARK_PRESET_META
+      ? BENCHMARK_PRESET_META[capabilities.syncSource as BenchmarkPreset].shortLabel
+      : capabilities.syncSourceLabel ?? capabilities.syncSource
+    : pm.rankingUnsyncedChip;
+
+  const defaultModels = getModelChoices(config.defaults.backend, config.defaults.model, backends);
+  const selectedDefaultModel =
+    defaultModels.find((m) => m.slug === config.defaults.model) ?? defaultModels[0];
+  const defaultEfforts = selectedDefaultModel?.efforts.includes(config.defaults.reasoningEffort)
+    ? selectedDefaultModel.efforts
+    : [config.defaults.reasoningEffort, ...(selectedDefaultModel?.efforts ?? FALLBACK_EFFORTS)];
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-      <section className="smx-panel">
+      <section className="smx-panel" id="panel-dispatch-policy">
         <div className="smx-section-head">
-          <h2 className="smx-section-title">{pm.triggerTitle}</h2>
+          <h2 className="smx-section-title">{pm.dispatchTitle}</h2>
           {saving && <span className="smx-badge smx-badge-info">{pm.saving}</span>}
         </div>
 
-        <div className="smx-grid-3">
-          {TRIGGER_MODES_ORDER.map((mode) => {
-            const item = pm.triggerModes[mode];
-            return (
-              <button
-                key={mode}
-                type="button"
-                id={`trigger-mode-${mode}`}
-                className={`smx-mode-card${config.triggerMode === mode ? " is-selected" : ""}`}
-                onClick={() => void updateTriggerMode(mode)}
-              >
-                <strong style={{ fontSize: "12.5px" }}>{item.label}</strong>
-                <span className="smx-muted">{item.desc}</span>
-              </button>
-            );
-          })}
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div>
+            <div className="smx-label" style={{ marginBottom: "6px" }}>
+              {pm.triggerTitle}
+            </div>
+            <div className="smx-grid-2">
+              {TRIGGER_MODES_ORDER.map((mode) => {
+                const item = pm.triggerModes[mode];
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    id={`trigger-mode-${mode}`}
+                    className={`smx-mode-card${config.triggerMode === mode ? " is-selected" : ""}`}
+                    onClick={() => void updateTriggerMode(mode)}
+                  >
+                    <strong style={{ fontSize: "12.5px" }}>{item.label}</strong>
+                    <span className="smx-muted">{item.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="smx-label" style={{ marginBottom: "6px" }}>
+              {pm.autoHostRoleLabel}
+            </div>
+            <div className="smx-grid-3">
+              {HOST_ROLES_ORDER.map((role) => (
+                <button
+                  key={role}
+                  type="button"
+                  id={`host-role-${role}`}
+                  className={`smx-mode-card${routing.hostRole === role ? " is-selected" : ""}`}
+                  onClick={() => void updateHostRole(role)}
+                >
+                  <strong style={{ fontSize: "12px" }}>{pm.autoHostRoles[role].label}</strong>
+                  <span className="smx-muted">{pm.autoHostRoles[role].desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
-      {config.triggerMode === "auto" && (
-        <section className="smx-panel" id="panel-auto-routing">
-          <div className="smx-section-head">
-            <h2 className="smx-section-title">{pm.autoTitle}</h2>
+      <section className="smx-panel" id="panel-routing-mode">
+        <div className="smx-section-head">
+          <h2 className="smx-section-title">{pm.routingModeTitle}</h2>
+          {routing.mode === "smart" ? (
             <button
               type="button"
               id="btn-run-replay"
@@ -847,9 +916,38 @@ export function ProfilesView({
             >
               {replaying ? pm.replayingButton : pm.replayButton}
             </button>
-          </div>
+          ) : (
+            <button
+              type="button"
+              id="btn-new-profile"
+              className="smx-btn smx-btn-primary"
+              onClick={openCreateModal}
+            >
+              {pm.newProfile}
+            </button>
+          )}
+        </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        <div className="smx-grid-2" style={{ marginBottom: "14px" }}>
+          {ROUTING_MODES_ORDER.map((mode) => {
+            const item = pm.routingModes[mode];
+            return (
+              <button
+                key={mode}
+                type="button"
+                id={`routing-mode-${mode}`}
+                className={`smx-mode-card${routing.mode === mode ? " is-selected" : ""}`}
+                onClick={() => void updateRoutingMode(mode)}
+              >
+                <strong style={{ fontSize: "12.5px" }}>{item.label}</strong>
+                <span className="smx-muted">{item.desc}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {routing.mode === "smart" && (
+          <div id="panel-auto-routing" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             {replayReport && (
               <div className="smx-obs-box smx-replay-box" id="smx-replay-report">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -945,7 +1043,7 @@ export function ProfilesView({
               </div>
             )}
 
-            {/* Preference + Empirical row */}
+            {/* Preference row */}
             <div className="smx-setting-row" style={{ paddingTop: 0 }}>
               <strong style={{ fontSize: "12.5px" }}>{pm.autoStrategyLabel}</strong>
               <div className="smx-segmented" role="group" aria-label={pm.autoStrategyLabel}>
@@ -959,27 +1057,6 @@ export function ProfilesView({
                     onClick={() => void updateStrategy(strat)}
                   >
                     {pm.autoStrategies[strat].label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Host / Subagent Division of Labor */}
-            <div>
-              <div className="smx-label" style={{ marginBottom: "6px" }}>
-                {pm.autoHostRoleLabel}
-              </div>
-              <div className="smx-grid-3">
-                {HOST_ROLES_ORDER.map((role) => (
-                  <button
-                    key={role}
-                    type="button"
-                    id={`host-role-${role}`}
-                    className={`smx-mode-card${routing.hostRole === role ? " is-selected" : ""}`}
-                    onClick={() => void updateHostRole(role)}
-                  >
-                    <strong style={{ fontSize: "12px" }}>{pm.autoHostRoles[role].label}</strong>
-                    <span className="smx-muted">{pm.autoHostRoles[role].desc}</span>
                   </button>
                 ))}
               </div>
@@ -1571,7 +1648,7 @@ export function ProfilesView({
                     disabled={syncingBench || (benchSelect === "custom" && !customBenchUrl.trim())}
                     onClick={() => void handleInlineSyncBenchmarks()}
                   >
-                    {syncingBench ? messages.agents.syncingBenchmarks : pm.rankingSyncNow}
+                    {syncingBench ? pm.rankingSyncing : pm.rankingSyncNow}
                   </button>
                   <span
                     className={`smx-badge smx-mono${capabilities?.syncSource ? " smx-badge-success" : ""}`}
@@ -1987,29 +2064,138 @@ export function ProfilesView({
                       disabled={syncingBench}
                       onClick={() => void handleInlineSyncBenchmarks()}
                     >
-                      {syncingBench ? messages.agents.syncingBenchmarks : pm.rankingSyncNow}
+                      {syncingBench ? pm.rankingSyncing : pm.rankingSyncNow}
                     </button>
                   </div>
                 ))}
             </div>
           </div>
-        </section>
-      )}
+        )}
 
-      <section className="smx-panel">
-        <div className="smx-section-head">
-          <h2 className="smx-section-title">{pm.profilesTitle(config.profiles.length)}</h2>
-          <button
-            type="button"
-            id="btn-new-profile"
-            className="smx-btn smx-btn-primary"
-            onClick={openCreateModal}
-          >
-            {pm.newProfile}
-          </button>
-        </div>
+        {routing.mode === "rules" && (
+          <div id="panel-routing-rules" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div className="smx-obs-box" id="unmatched-policy-section">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <strong style={{ fontSize: "12px" }}>{pm.unmatchedTitle}</strong>
+                {routing.unmatchedPolicy === "smart" && (
+                  <span className="smx-badge">
+                    {pm.unmatchedSmartSummary(
+                      pm.autoStrategies[routing.strategy].label,
+                      smartFallbackSourceLabel
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className="smx-grid-3">
+                {UNMATCHED_POLICIES_ORDER.map((pol) => (
+                  <button
+                    key={pol}
+                    type="button"
+                    id={`unmatched-policy-${pol}`}
+                    className={`smx-mode-card${routing.unmatchedPolicy === pol ? " is-selected" : ""}`}
+                    onClick={() => void updateUnmatchedPolicy(pol)}
+                  >
+                    <strong style={{ fontSize: "12px" }}>{pm.unmatchedPolicies[pol].label}</strong>
+                    <span className="smx-muted">{pm.unmatchedPolicies[pol].desc}</span>
+                  </button>
+                ))}
+              </div>
 
-        <div className="smx-grid-2">
+              {routing.unmatchedPolicy === "default" && (
+                <div
+                  id="defaults-fallback-editor"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
+                    paddingTop: "6px",
+                    borderTop: "1px solid var(--smx-border-subtle)"
+                  }}
+                >
+                  <span className="smx-muted" style={{ fontSize: "11.5px" }}>
+                    {pm.unmatchedDefaultTitle}
+                  </span>
+                  <div className="smx-grid-3">
+                    <label className="smx-label">
+                      {pm.backendPrefix}
+                      <select
+                        id="select-default-backend"
+                        className="smx-select"
+                        value={config.defaults.backend}
+                        onChange={(e) => {
+                          const nextBackend = e.target.value;
+                          const nextChoices = getModelChoices(nextBackend, "", backends).filter(
+                            (m) => m.slug.length > 0
+                          );
+                          const first = nextChoices[0];
+                          void updateDefaultsTarget({
+                            backend: nextBackend,
+                            ...(first
+                              ? {
+                                  model: first.slug,
+                                  reasoningEffort: first.efforts[0] ?? "medium"
+                                }
+                              : {})
+                          });
+                        }}
+                      >
+                        {Array.from(new Set([config.defaults.backend, ...readyBackendIds])).map((bid) => (
+                          <option key={bid} value={bid}>
+                            {formatAgentLabel(bid)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="smx-label">
+                      {pm.modelLabel}
+                      <select
+                        id="select-default-model"
+                        className="smx-select smx-mono"
+                        value={config.defaults.model}
+                        onChange={(e) => {
+                          const nextSlug = e.target.value;
+                          const nextModel = defaultModels.find((m) => m.slug === nextSlug);
+                          const nextEffort =
+                            nextModel && !nextModel.efforts.includes(config.defaults.reasoningEffort)
+                              ? (nextModel.efforts[0] ?? config.defaults.reasoningEffort)
+                              : config.defaults.reasoningEffort;
+                          void updateDefaultsTarget({
+                            model: nextSlug,
+                            reasoningEffort: nextEffort
+                          });
+                        }}
+                      >
+                        {defaultModels.map((m) => (
+                          <option key={m.slug} value={m.slug}>
+                            {m.slug}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="smx-label">
+                      {pm.effortLabel}
+                      <select
+                        id="select-default-effort"
+                        className="smx-select smx-mono"
+                        value={config.defaults.reasoningEffort}
+                        onChange={(e) =>
+                          void updateDefaultsTarget({ reasoningEffort: e.target.value })
+                        }
+                      >
+                        {defaultEfforts.map((eff) => (
+                          <option key={eff} value={eff}>
+                            {eff}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="smx-label">{pm.profilesTitle(config.profiles.length)}</div>
+            <div className="smx-grid-2">
           {config.profiles.map((profile) => {
             const models = getModelChoices(profile.backend, profile.model, backends);
             const selectedModel = models.find((m) => m.slug === profile.model) ?? models[0];
@@ -2168,7 +2354,9 @@ export function ProfilesView({
               </div>
             );
           })}
-        </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {editingProfile && (

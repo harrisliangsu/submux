@@ -144,15 +144,26 @@ interface ScoredCandidate {
   reason: string;
 }
 
+export function isSmartDispatchRequest(
+  config: SubmuxConfig,
+  request: Pick<EnqueueRunRequest, "profile">,
+  inheritedProfileId?: string
+): boolean {
+  if (inheritedProfileId !== undefined) return false;
+  const wantsUnmatched = request.profile === undefined || request.profile === "auto";
+  if (!wantsUnmatched) return false;
+  return (
+    config.routing.mode === "smart" ||
+    (config.routing.mode === "rules" && config.routing.unmatchedPolicy === "smart")
+  );
+}
+
 export async function routeAutoTask(input: RouteAutoTaskInput): Promise<ResolvedRunPolicy> {
   const { config, request, catalog, getBackendProbe, inheritedProfileId } = input;
 
-  const isAutoDispatch =
-    config.triggerMode === "auto" &&
-    inheritedProfileId === undefined &&
-    (request.profile === undefined || request.profile === "auto");
+  const isSmartDispatch = isSmartDispatchRequest(config, request, inheritedProfileId);
 
-  if (!isAutoDispatch) {
+  if (!isSmartDispatch) {
     return resolveRunPolicy(config, request, {
       ...(getBackendProbe ? { getBackendProbe } : {}),
       ...(inheritedProfileId ? { inheritedProfileId } : {})
@@ -187,13 +198,9 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       fetchFn: input.fetchFn
     }));
 
-  // Match an enabled built-in/custom profile if one shares the classified scenario ID.
-  const matchedProfile = config.profiles.find(
-    (p) => p.enabled && p.id === classification.scenario
-  );
-  const scenarioPermission = matchedProfile
-    ? matchedProfile.permission
-    : defaultPermissionForScenario(classification.scenario);
+  // Smart routing is strictly decoupled from static routing rules: enforce least-privilege
+  // scenario permissions clamped by request permission, global ceiling, and adapter capability.
+  const scenarioPermission = defaultPermissionForScenario(classification.scenario);
   const launchPermission = request.permission ?? DEFAULT_LAUNCH_PERMISSION;
   const maxAllowedPermRank = Math.min(
     PERMISSION_RANK[launchPermission],
@@ -442,7 +449,6 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
     if (seenCandidateKeys.has(key)) return;
     seenCandidateKeys.add(key);
     topCandidates.push({
-      ...(matchedProfile ? { profileId: matchedProfile.id } : {}),
       backend: cand.backend,
       model: cand.model,
       reasoningEffort: cand.reasoningEffort,
@@ -454,7 +460,6 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
 
   if (callerOverrodeModel || callerOverrodeEffort) {
     topCandidates.push({
-      ...(matchedProfile ? { profileId: matchedProfile.id } : {}),
       backend,
       model: selectedModel,
       reasoningEffort: selectedEffort,
@@ -481,17 +486,22 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
   }
 
   const totalDecisionMs = Math.max(classification.decisionMs, Date.now() - routingStartMs);
+  const isUnmatchedSmartFallback = config.routing.mode === "rules";
   const reasonParts = [
-    `Auto(${routingCfg.strategy}): ${classification.scenario}/${classification.complexity}`,
-    `selected ${selectedModel} (${selectedEffort}, score=${winner.score.toFixed(2)})`,
+    `${isUnmatchedSmartFallback ? "Smart fallback" : "Smart"}(${routingCfg.strategy}): ${classification.scenario}/${classification.complexity}`,
+    `selected ${backend}/${selectedModel} (${selectedEffort}, score=${winner.score.toFixed(2)})`,
     classification.reason
   ];
   if (permissionClampedFrom) {
     reasonParts.push(`permission clamped ${permissionClampedFrom} -> ${permission}`);
   }
+  const effectiveFallbackReason =
+    classification.fallbackReason ??
+    (isUnmatchedSmartFallback ? "unmatched_rule_smart_fallback" : undefined);
 
   const decision: RoutingDecision = {
     triggerMode: config.triggerMode,
+    routingMode: config.routing.mode,
     source: classification.source,
     decisionMs: totalDecisionMs,
     scenario: classification.scenario,
@@ -501,13 +511,12 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
     callerOverrodeEffort,
     ...(permissionClampedFrom ? { permissionClampedFrom } : {}),
     permissionClampedTo: permission,
-    ...(classification.fallbackReason ? { fallbackReason: classification.fallbackReason } : {}),
+    ...(effectiveFallbackReason ? { fallbackReason: effectiveFallbackReason } : {}),
     reason: reasonParts.join(" · ").slice(0, 500),
     candidates: topCandidates
   };
 
   return {
-    ...(matchedProfile ? { profileId: matchedProfile.id } : {}),
     backend,
     model: selectedModel,
     reasoningEffort: selectedEffort,
@@ -536,7 +545,10 @@ export async function previewAutoRoute(input: {
   const simConfig: SubmuxConfig = {
     ...config,
     enabled: true,
-    triggerMode: "auto"
+    routing: {
+      ...config.routing,
+      mode: "smart"
+    }
   };
 
   const classification = await resolveTaskClassification({

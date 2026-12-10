@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.4.1";
+export const SUBMUX_VERSION = "0.5.0";
 
 export const BACKEND_STATUSES = [
   "ready",
@@ -30,8 +30,14 @@ export const KNOWN_BACKENDS: readonly KnownBackendMeta[] = [
   { id: "qoder", name: "Qoder CLI", defaultBinary: "qoder", loginHint: "qoder login" }
 ] as const;
 
-export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
+export const TRIGGER_MODES = ["explicit", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);
+
+export const ROUTING_MODES = ["rules", "smart"] as const;
+export const RoutingModeSchema = z.enum(ROUTING_MODES);
+
+export const UNMATCHED_POLICIES = ["reject", "default", "smart"] as const;
+export const UnmatchedPolicySchema = z.enum(UNMATCHED_POLICIES);
 
 export const TASK_SCENARIOS = ["coding", "review", "research", "testing"] as const;
 export const TaskScenarioSchema = z.enum(TASK_SCENARIOS);
@@ -298,6 +304,8 @@ export const DiscoveredDecisionToolSchema = z.object({
 export const DEFAULT_DECISION_PROVIDER_CONFIG = DecisionProviderConfigSchema.parse({});
 
 export const RoutingConfigSchema = z.strictObject({
+  mode: RoutingModeSchema.default("smart"),
+  unmatchedPolicy: UnmatchedPolicySchema.default("smart"),
   strategy: AutoRoutingStrategySchema.default("balanced"),
   hostRole: HostRoleSchema.default("sub-full"),
   enableEmpiricalCalibration: z.boolean().default(true),
@@ -410,7 +418,7 @@ export const SubmuxConfigSchema = z
   .strictObject({
     schemaVersion: z.literal(SUBMUX_CONFIG_SCHEMA_VERSION).default(SUBMUX_CONFIG_SCHEMA_VERSION),
     enabled: z.boolean().default(true),
-    triggerMode: TriggerModeSchema.default("profile"),
+    triggerMode: TriggerModeSchema.default("auto"),
     concurrency: ConcurrencyConfigSchema.default({
       maxConcurrent: 2,
       serializeSameWorkspaceWrites: true,
@@ -494,11 +502,66 @@ export function createBuiltinProfiles(): z.infer<typeof ProfileSchema>[] {
   ];
 }
 
+export function migrateLegacySubmuxConfig(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return raw;
+  }
+  const cloned = structuredClone(raw) as Record<string, unknown>;
+  const existingRouting =
+    cloned.routing && typeof cloned.routing === "object" && !Array.isArray(cloned.routing)
+      ? ({ ...(cloned.routing as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+  const hasExplicitRoutingMode =
+    existingRouting.mode === "rules" || existingRouting.mode === "smart";
+
+  if (cloned.triggerMode === "profile") {
+    cloned.triggerMode = "auto";
+    if (!hasExplicitRoutingMode) {
+      existingRouting.mode = "rules";
+    }
+    if (existingRouting.unmatchedPolicy === undefined) {
+      existingRouting.unmatchedPolicy = "reject";
+    }
+  } else if (cloned.triggerMode === "explicit" && !hasExplicitRoutingMode) {
+    existingRouting.mode = "rules";
+    if (existingRouting.unmatchedPolicy === undefined) {
+      existingRouting.unmatchedPolicy = "default";
+    }
+  } else if (cloned.triggerMode === "auto" && !hasExplicitRoutingMode) {
+    existingRouting.mode = "smart";
+    if (existingRouting.unmatchedPolicy === undefined) {
+      existingRouting.unmatchedPolicy = "smart";
+    }
+  }
+
+  // Migrate legacy v0.3.0/v0.3.1 non-generic httpFormat aliases cleanly to standard "systemone".
+  if (
+    existingRouting.decisionProvider &&
+    typeof existingRouting.decisionProvider === "object" &&
+    !Array.isArray(existingRouting.decisionProvider)
+  ) {
+    const dp = { ...(existingRouting.decisionProvider as Record<string, unknown>) };
+    if (
+      typeof dp.httpFormat === "string" &&
+      dp.httpFormat !== "generic" &&
+      dp.httpFormat !== "systemone"
+    ) {
+      dp.httpFormat = "systemone";
+    }
+    existingRouting.decisionProvider = dp;
+  }
+
+  if (Object.keys(existingRouting).length > 0) {
+    cloned.routing = existingRouting;
+  }
+  return cloned;
+}
+
 export function createDefaultConfig(): z.infer<typeof SubmuxConfigSchema> {
   return SubmuxConfigSchema.parse({
     schemaVersion: SUBMUX_CONFIG_SCHEMA_VERSION,
     enabled: true,
-    triggerMode: "profile",
+    triggerMode: "auto",
     concurrency: {
       maxConcurrent: 2,
       serializeSameWorkspaceWrites: true,
@@ -548,7 +611,10 @@ export const RoutingDecisionCandidateSchema = z.object({
 });
 
 export const RoutingDecisionSchema = z.object({
-  triggerMode: TriggerModeSchema,
+  triggerMode: z
+    .enum(["explicit", "auto", "profile"])
+    .transform((v): z.infer<typeof TriggerModeSchema> => (v === "profile" ? "auto" : v)),
+  routingMode: RoutingModeSchema.optional(),
   source: RoutingDecisionSourceSchema,
   decisionMs: z.number().int().nonnegative().default(0),
   scenario: z.string().trim().min(1).max(64).optional(),

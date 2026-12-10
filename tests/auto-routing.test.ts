@@ -752,4 +752,57 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
     expect(report.historical.negativeRuns).toBe(3);
     expect(report.historical.negativeRerouted).toBe(3);
   });
+
+  it("supports explicit trigger + smart routing, rules unmatchedPolicy='smart' fallback, and decouples smart routing from static rules", async () => {
+    const dir = makeTempDir();
+    const catalog = new CapabilityCatalog(dir);
+    const probe = makeRichCodexProbe();
+
+    // 1. Explicit trigger + Smart routing works natively without coupling to static rules.
+    const explicitSmart = createDefaultConfig();
+    explicitSmart.triggerMode = "explicit";
+    explicitSmart.routing.mode = "smart";
+    // Mutating static review rule permission to full-access must NOT loosen smart routing's read-only isolation.
+    explicitSmart.profiles.find((p) => p.id === "review")!.permission = "full-access";
+    explicitSmart.defaults.permissionCeiling = "full-access";
+
+    const resExplicitSmart = await routeAutoTask({
+      config: explicitSmart,
+      request: { prompt: "Perform a strict code review of this diff", cwd: dir },
+      catalog,
+      getBackendProbe: () => probe
+    });
+    expect(resExplicitSmart.profileId).toBeUndefined();
+    expect(resExplicitSmart.permission).toBe("read-only");
+    expect(resExplicitSmart.decision.triggerMode).toBe("explicit");
+    expect(resExplicitSmart.decision.routingMode).toBe("smart");
+    expect(resExplicitSmart.decision.source).toBe("auto_rules");
+
+    // 2. Routing Table mode with unmatchedPolicy='smart' falls back to smart routing when no rule matches.
+    const rulesWithSmartFallback = createDefaultConfig();
+    rulesWithSmartFallback.triggerMode = "auto";
+    rulesWithSmartFallback.routing.mode = "rules";
+    rulesWithSmartFallback.routing.unmatchedPolicy = "smart";
+
+    const resUnmatched = await routeAutoTask({
+      config: rulesWithSmartFallback,
+      request: { prompt: "查一下 config.json 在哪定义的，快速看一眼", cwd: dir },
+      catalog,
+      getBackendProbe: () => probe
+    });
+    expect(resUnmatched.profileId).toBeUndefined();
+    expect(resUnmatched.permission).toBe("read-only");
+    expect(resUnmatched.decision.routingMode).toBe("rules");
+    expect(resUnmatched.decision.fallbackReason).toBe("unmatched_rule_smart_fallback");
+
+    // Matched rule in rules mode still uses deterministic static rule config.
+    const resMatched = await routeAutoTask({
+      config: rulesWithSmartFallback,
+      request: { prompt: "audit", cwd: dir, profile: "review" },
+      catalog,
+      getBackendProbe: () => probe
+    });
+    expect(resMatched.profileId).toBe("review");
+    expect(resMatched.decision.source).toBe("profile");
+  });
 });

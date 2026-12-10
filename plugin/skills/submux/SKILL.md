@@ -9,18 +9,23 @@ description: Delegate coding, review, research, and testing subtasks through the
 
 ## 1. Check Policy Before Delegating
 
-Before calling `submux_run`, call `submux_status` (once per session or when unsure about active settings) to read:
+Before calling `submux_run`, call `submux_status` (once per session or when unsure about active settings) to read two orthogonal controls:
 - `enabled`: If `false`, do not delegate—handle the task directly.
-- `triggerMode`:
+- **Trigger Mode (`triggerMode`)** — *when to delegate*:
   - **`explicit`**: Delegate **only** when the user explicitly asks to invoke an external subagent / Codex / `submux`.
-  - **`profile`** *(recommended default)*: Delegate **only** using an enabled Profile listed in `enabledProfiles` (`coding`, `review`, `research`, `testing`, or user-defined custom profiles). Never retry a disabled profile (`PROFILE_DISABLED`).
-  - **`auto`** *(Smart Auto Routing)*: Autonomously delegate well-scoped subtasks; omit `profile` (or pass `profile: "auto"`) to let `submuxd` classify scenario & complexity, score probed `(model, reasoningEffort)` pairs via synced benchmarks + local telemetry calibration, and enforce permission ceilings automatically.
-- `routing.hostRole` *(Host / Subagent Division of Labor)*:
-  - **`host-plan-sub-exec`**: You (the host Agent) perform architecture analysis, design, and task decomposition first, then hand concrete, well-scoped execution instructions to `submux_run` (auto-routing shifts its target reasoning effort preference lower to reduce redundant thinking).
-  - **`sub-full`**: Act as a lightweight dispatcher/coordinator and delegate end-to-end thinking + execution directly to `submux_run` (subagent receives full complexity-matched reasoning effort).
+  - **`auto`**: Autonomously delegate well-scoped subtasks (parallel read-only reviews/research, isolated implementation, test verification).
+- **Routing Strategy (`routing.mode`)** — *how submux selects Agent, model, effort & permission*:
+  - **`smart`** *(Smart Routing)*: Omit `profile` (or pass `profile: "auto"`) to let `submuxd` classify scenario & complexity, score all ready Agents' `(model, reasoningEffort)` combos via synced benchmarks + local empirical calibration, and enforce least-privilege permissions automatically. Works under **both** `explicit` and `auto` triggers.
+  - **`rules`** *(Routing Table)*: Pick an enabled routing rule from `enabledProfiles` (`coding`, `review`, `research`, `testing`, or user-defined custom rules) matching `whenToUse`. Never retry a disabled rule (`PROFILE_DISABLED`). When no rule matches, `routing.unmatchedPolicy` applies:
+    - `smart`: omit `profile` to fall back to Smart Routing dynamically.
+    - `default`: omit `profile` to use `defaults` (`backend / model / reasoningEffort`).
+    - `reject`: handle the task directly—do not dispatch unmatched tasks.
+- **Host / Subagent Division (`routing.hostRole`)**:
+  - **`host-plan-sub-exec`**: You (the host Agent) perform architecture analysis, design, and task decomposition first, then hand concrete, well-scoped execution instructions to `submux_run` (Smart Routing shifts target reasoning effort lower to avoid redundant thinking).
+  - **`sub-full`**: Act as a lightweight dispatcher/coordinator and delegate end-to-end thinking + execution directly to `submux_run`.
   - **`collaborative`**: Participate actively alongside subagents—handle quick local work or synthesis yourself while delegating parallel/specialized subtasks or second-opinion reviews via `submux_run`.
-- `routing.preferredDecisionSkill` *(Optional Host-Agent Skill Delegation)*:
-  - When `triggerMode === "auto"` and `routing.preferredDecisionSkill` is present (e.g. `{ name: "<skill>" }`), invoke that installed local skill following its own `SKILL.md` (preserving its own auth, endpoint, and flags) to classify `taskScenario` (`coding|review|research|testing`) and `taskComplexity` (`low|medium|high|extreme`), then pass `taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource: "skill:<name>"`, and `decisionReason` into `submux_run`.
+- **Optional Host-Agent Classifier Skill (`routing.preferredDecisionSkill`)**:
+  - When Smart Routing is active (`routing.mode === "smart"` or `routing.unmatchedPolicy === "smart"`) and `routing.preferredDecisionSkill` is present (e.g. `{ name: "<skill>" }`), invoke that installed local skill following its own `SKILL.md` (preserving its own auth, endpoint, and flags) to classify `taskScenario` (`coding|review|research|testing`) and `taskComplexity` (`low|medium|high|extreme`), then pass `taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource: "skill:<name>"`, and `decisionReason` into `submux_run`.
 
 ## 2. Dispatching & Waiting Cleanly
 
