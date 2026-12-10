@@ -300,7 +300,10 @@ describe("CodexCliAdapter runtime", () => {
   });
 
   it("canonicalizes relative binaryPath overrides to absolute paths so req.cwd cannot hijack execution", async () => {
-    const dir = makeTempDir();
+    // Create temp dir under process.cwd() so path.relative() stays relative even on Windows
+    // where os.tmpdir() (C:) and repo workspace (D:) can live on different drives.
+    const dir = fs.mkdtempSync(path.join(process.cwd(), ".submux-rel-test-"));
+    tempDirs.push(dir);
     const fakeBin = createFakeCodexBinary(dir);
     const relativeBin = path.relative(process.cwd(), fakeBin);
     expect(path.isAbsolute(relativeBin)).toBe(false);
