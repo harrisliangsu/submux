@@ -4,7 +4,7 @@
 
 跨 Coding Agent 的本地子智能体路由与并发控制面（Antigravity 官方 MCP App 原生内嵌 + Localhost Web UI 双模）
 
-> Status: **v0.1 Complete (M1–M4)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
+> Status: **v0.2.0 (Observability & Decision Telemetry)** — Full specification in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and engineering invariants in [AGENTS.md](AGENTS.md).
 
 ---
 
@@ -16,6 +16,7 @@ Modern AI coding workflows combine multiple agents and subscriptions (e.g. plann
 - **Stay in your primary IDE/CLI**: Works across **Antigravity, Codex CLI, Claude Code, and Cursor** via standard MCP + universal `SKILL.md`.
 - **Single on-demand local daemon (`submuxd`)**: Unifies global & per-backend concurrency limits, FIFO queuing, head-of-line-free same-workspace write serialization (with `realpath` + `.git` root normalization and parent/child overlap detection), and atomic Stop/Cancel across all windows—then exits automatically after `idleExitMs`.
 - **Transparent trigger modes & single-abstraction `Profile` routing**: Switch between `explicit`, `profile` (default), and `auto` modes, bind built-in (`coding`, `review`, `research`, `testing`) or custom profiles to specific models, reasoning efforts, and permission ceilings—with **zero silent fallback**.
+- **End-to-end observability & local telemetry ledger (`~/.submux/telemetry.ndjson`)**: Every run records structured routing decision provenance (source, caller overrides, permission clamping, candidate comparison), timing & activity breakdowns (queue wait, first-event latency, duration, tool calls, file changes, cache hit rate), and 1-click quality feedback—persisted anonymously without raw prompts or secrets, surviving `Clear Finished`, and surfaced per `(model, reasoningEffort)` in the **Agents** tab.
 - **One self-contained UI, two native surfaces (中文 / English)**:
   - **In Antigravity** (and SEP-1865 MCP App hosts): Opens natively in the **left sidebar** (`global`) and **right auxiliary pane** (`aux_pane`) via official MCP Apps (`ui://submux/app.html`, `text/html;profile=mcp-app`, zero external assets, strict `default-src 'none'` CSP safe), with 4 focused tabs (**Queue**, **Profiles**, **Agents**, **Settings**) and a one-click **Web UI ↗** button.
   - **In terminal / non-MCP-App hosts** (Codex CLI / Claude Code / Cursor / generic MCP clients): Serves the exact same single-file React console on `127.0.0.1` via `submux ui`.
@@ -190,7 +191,7 @@ npx submux ui
 
 | Tool | Purpose |
 |---|---|
-| `submux_status` | Inspect `enabled`, `triggerMode`, enabled Profiles, probed model catalog, concurrency pool, and active/queued runs |
+| `submux_status` | Inspect `enabled`, `triggerMode`, enabled Profiles, probed model catalog, concurrency pool, active/queued runs, and compact empirical telemetry summary |
 | `submux_run` | Enqueue a new subagent task or resume an existing `sessionId` (supports `profile`, `batchId`, `async`, `waitMs`, `timeoutMs`) |
 | `submux_wait` | Wait for `runIds` or `batchId` with `until: "all" \| "any"` and `waitMs` (`0` or `50..150000ms`); never acquires slots or kills runs on caller cancel |
 | `submux_cancel` | Atomically cancel a `queued` run (0 execution starts) or terminate a `running` run (`SIGTERM` → grace → `SIGKILL` process group) |
@@ -198,7 +199,7 @@ npx submux ui
 
 ### App-Only Tools (`visibility: ["app"]`, hidden from LLMs)
 
-`app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`, `app_open_web_ui`.
+`app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`, `app_open_web_ui`, `app_submit_feedback`, `app_get_telemetry`, `app_reset_telemetry`.
 
 ---
 
@@ -215,6 +216,7 @@ Antigravity / Codex CLI / Claude Code / Cursor
    ├─ Policy Engine      (triggerMode + Profile routing + permission clamping)
    ├─ Queue Scheduler    (global & per-backend concurrency + FIFO + workspace write mutex)
    ├─ Run Store          (atomic JSON + NDJSON event logs + crash stale recovery)
+   ├─ Telemetry Ledger   (append-only anonymized telemetry.ndjson + feedback & empirical stats)
    ├─ Embedded Web UI    (single-file dist/ui/app.html served for browser/terminal users)
    └─ Backend Adapters   (v0.1: CodexCliAdapter · v0.2+: ClaudeCliAdapter & DirectApiAdapter)
 ```
@@ -240,9 +242,9 @@ After verifying changes locally:
 
 ## Roadmap
 
-- **v0.1 (Done)**: Core Daemon & Scheduler (`M1`), `BackendAdapter` + `CodexCliAdapter` + Thin MCP Server (`M2`), Single-file Dual-Mode React UI (`M3`), Cross-Host `submux init` + `doctor` + Cross-Platform CI (`M4`).
-- **v0.2 (Planned)**: `ClaudeCliAdapter`, `DirectApiAdapter` (OpenAI / Anthropic / Gemini / Ollama), project-level `.submux.json` overrides.
-- **v0.3 (Planned)**: Optional Git Worktree isolation for parallel same-repo write tasks.
+- **v0.1 (Done)**: Core Daemon & Scheduler (`M1`), `BackendAdapter` + `CodexCliAdapter` + Thin MCP Server (`M2`), Single-file Dual-Mode React UI (`M3`), Cross-Host `submux init` + `doctor` + Cross-Platform CI (`M4`), plus `v0.1.1` security & stability hardening.
+- **v0.2.0 (Done)**: Observability & Decision Telemetry foundation (`telemetry.ndjson`, routing decision provenance, timing/activity breakdown, 1-click feedback, per-`(model, reasoningEffort)` local empirical stats in `Agents`, and telemetry reset in `Settings`).
+- **v0.2.x / v0.3 (Next)**: Smart `auto` decision routing (pluggable deterministic/lightweight/external decision provider + curated benchmark capability matrix + historical replay calibration), `ClaudeCliAdapter`, `DirectApiAdapter`, project-level `.submux.json` overrides, and optional Git Worktree isolation.
 
 ---
 

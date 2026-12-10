@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   BackendProbeResult,
   DaemonSnapshot,
+  SubmitFeedbackRequest,
   SubmuxConfig
 } from "../../src/shared/types.js";
 import { getUiMessages, resolveUiLocale } from "./i18n.js";
@@ -252,6 +253,43 @@ export function App() {
     }
   }, [showNotice, t.app.noticeWebFallback, t.app.noticeWebOpened]);
 
+  const handleSubmitFeedback = useCallback(
+    async (runId: string, req: SubmitFeedbackRequest) => {
+      const transport = transportRef.current;
+      if (!transport) return;
+      setError(null);
+      try {
+        const res = await transport.submitFeedback(runId, req);
+        setSnapshot((prev) =>
+          prev
+            ? {
+                ...prev,
+                runs: prev.runs.map((r) => (r.runId === runId ? res.run : r)),
+                telemetry: res.telemetry
+              }
+            : prev
+        );
+        showNotice(t.app.noticeFeedbackSaved);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showNotice, t.app.noticeFeedbackSaved]
+  );
+
+  const handleResetTelemetry = useCallback(async () => {
+    const transport = transportRef.current;
+    if (!transport) return;
+    setError(null);
+    try {
+      const res = await transport.resetTelemetry();
+      setSnapshot((prev) => (prev ? { ...prev, telemetry: res.telemetry } : prev));
+      showNotice(t.app.noticeTelemetryReset(res.clearedEntries));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [showNotice, t.app]);
+
   if (mode === "http-daemon" && !authToken) {
     return (
       <main className="smx-shell" style={{ maxWidth: "460px", justifyContent: "center" }}>
@@ -444,6 +482,7 @@ export function App() {
               onCancelRun={handleCancelRun}
               onClearFinished={handleClearFinished}
               onFetchRunDetail={handleFetchRunDetail}
+              onSubmitFeedback={handleSubmitFeedback}
             />
           )}
           {activeView === "profiles" && (
@@ -459,6 +498,7 @@ export function App() {
             <AgentsView
               config={snapshot.config}
               backends={backends}
+              telemetry={snapshot.telemetry}
               messages={t}
               onProbeBackends={handleProbeBackends}
             />
@@ -466,10 +506,12 @@ export function App() {
           {activeView === "settings" && (
             <SettingsView
               config={snapshot.config}
+              telemetry={snapshot.telemetry}
               messages={t}
               mode={mode}
               saving={saving}
               onSaveConfig={handleSaveConfig}
+              onResetTelemetry={handleResetTelemetry}
               onOpenWebUi={mode === "mcp-app" ? handleOpenWebUi : undefined}
             />
           )}

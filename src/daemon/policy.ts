@@ -8,6 +8,9 @@ import {
   type EnqueueRunRequest,
   type PermissionLevel,
   type ProfileConfig,
+  type RoutingDecision,
+  type RoutingDecisionCandidate,
+  type RoutingDecisionSource,
   type SubmuxConfig
 } from "../shared/types.js";
 
@@ -31,6 +34,7 @@ export interface ResolvedRunPolicy {
   model: string;
   reasoningEffort: string;
   permission: PermissionLevel;
+  decision: RoutingDecision;
 }
 
 /**
@@ -88,6 +92,7 @@ export function resolveRunPolicy(
   request: EnqueueRunRequest,
   options: ResolveRunPolicyOptions = {}
 ): ResolvedRunPolicy {
+  const decisionStartMs = Date.now();
   if (!config.enabled) {
     throw new SubmuxError(
       "SUBMUX_DISABLED",
@@ -222,11 +227,90 @@ export function resolveRunPolicy(
     supportedPermissions
   });
 
+  const source: RoutingDecisionSource =
+    request.profile !== undefined
+      ? "profile"
+      : options.inheritedProfileId !== undefined
+        ? "session_inherit"
+        : "explicit";
+
+  const callerOverrodeModel = request.model !== undefined && request.model !== baseModel;
+  const callerOverrodeEffort =
+    request.reasoningEffort !== undefined && request.reasoningEffort !== baseReasoningEffort;
+
+  let permissionClampedFrom: PermissionLevel | undefined;
+  if (request.permission !== undefined && request.permission !== permission) {
+    permissionClampedFrom = request.permission;
+  } else if (
+    request.permission === undefined &&
+    PERMISSION_RANK[profilePermission] > PERMISSION_RANK[permission]
+  ) {
+    permissionClampedFrom = profilePermission;
+  }
+
+  const candidates: RoutingDecisionCandidate[] = [
+    {
+      ...(profile ? { profileId: profile.id } : {}),
+      backend,
+      model,
+      reasoningEffort,
+      selected: true,
+      reason:
+        callerOverrodeModel || callerOverrodeEffort
+          ? "caller_override"
+          : source
+    }
+  ];
+
+  if (profile && (callerOverrodeModel || callerOverrodeEffort)) {
+    candidates.push({
+      profileId: profile.id,
+      backend: baseBackend,
+      model: baseModel,
+      reasoningEffort: baseReasoningEffort,
+      selected: false,
+      reason: "profile_default"
+    });
+  }
+
+  const reasonParts: string[] = [];
+  if (source === "profile" && profile) {
+    reasonParts.push(`Profile '${profile.id}' (${backend}/${model}, effort=${reasoningEffort})`);
+  } else if (source === "session_inherit" && profile) {
+    reasonParts.push(
+      `Inherited profile '${profile.id}' from session (${backend}/${model}, effort=${reasoningEffort})`
+    );
+  } else {
+    reasonParts.push(
+      `Default policy under triggerMode='${config.triggerMode}' (${backend}/${model}, effort=${reasoningEffort})`
+    );
+  }
+  if (callerOverrodeModel || callerOverrodeEffort) {
+    reasonParts.push("caller override applied");
+  }
+  if (permissionClampedFrom) {
+    reasonParts.push(`permission clamped ${permissionClampedFrom} -> ${permission}`);
+  }
+
+  const decision: RoutingDecision = {
+    triggerMode: config.triggerMode,
+    source,
+    decisionMs: Math.max(0, Date.now() - decisionStartMs),
+    ...(profile ? { scenario: profile.id } : {}),
+    callerOverrodeModel,
+    callerOverrodeEffort,
+    ...(permissionClampedFrom ? { permissionClampedFrom } : {}),
+    permissionClampedTo: permission,
+    reason: reasonParts.join("; "),
+    candidates
+  };
+
   return {
     ...(profile ? { profileId: profile.id } : {}),
     backend,
     model,
     reasoningEffort,
-    permission
+    permission,
+    decision
   };
 }

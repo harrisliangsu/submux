@@ -131,7 +131,7 @@ async function setupMcpHarness(options: {
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
-  it("exposes exact 5 model-visible tools, 6 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
+  it("exposes exact 5 model-visible tools, 10 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
     const customUiDir = makeTempDir();
     const customHtml = path.join(customUiDir, "app.html");
     fs.writeFileSync(customHtml, "<!doctype html><html><body>Submux App Bundle</body></html>", "utf8");
@@ -164,9 +164,12 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       "app_clear_finished",
       "app_get_run_detail",
       "app_get_snapshot",
+      "app_get_telemetry",
       "app_open_web_ui",
       "app_probe_backends",
-      "app_save_config"
+      "app_reset_telemetry",
+      "app_save_config",
+      "app_submit_feedback"
     ]);
 
     // Verify submux_open_ui entrypoints & empty `{}` invocation (Invariant 9).
@@ -442,11 +445,47 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(webUi.port).toBeGreaterThan(0);
     expect(webUi.launched).toBe(false);
 
-    // app_clear_finished removes completed runs.
+    // app_submit_feedback & app_get_telemetry persist feedback and survive app_clear_finished.
+    const fb = parseToolJson<{
+      run: { runId: string; feedback?: { rating: string; tags: string[] } };
+      telemetry: { totalRuns: number; positiveFeedback: number };
+    }>(
+      await client.callTool({
+        name: "app_submit_feedback",
+        arguments: { runId: ran.run.runId, rating: "positive", tags: ["accurate"] }
+      })
+    );
+    expect(fb.run.feedback?.rating).toBe("positive");
+    expect(fb.telemetry.totalRuns).toBe(1);
+    expect(fb.telemetry.positiveFeedback).toBe(1);
+
+    // submux_status surfaces compact empirical telemetry summary once runs exist.
+    const statusWithTel = parseToolJson<{ telemetry?: { totalRuns: number; positiveFeedback: number } }>(
+      await client.callTool({ name: "submux_status", arguments: { includeModels: false } })
+    );
+    expect(statusWithTel.telemetry?.totalRuns).toBe(1);
+    expect(statusWithTel.telemetry?.positiveFeedback).toBe(1);
+
+    // app_clear_finished removes completed runs while preserving telemetry ledger.
     const cleared = parseToolJson<{ removedRunIds: string[] }>(
       await client.callTool({ name: "app_clear_finished", arguments: {} })
     );
     expect(cleared.removedRunIds).toContain(ran.run.runId);
+
+    const telAfterClear = parseToolJson<{
+      summary: { totalRuns: number; positiveFeedback: number };
+      recent: Array<{ runId: string }>;
+    }>(await client.callTool({ name: "app_get_telemetry", arguments: { limit: 10 } }));
+    expect(telAfterClear.summary.totalRuns).toBe(1);
+    expect(telAfterClear.recent[0]?.runId).toBe(ran.run.runId);
+
+    // app_reset_telemetry clears the ledger cleanly.
+    const resetTel = parseToolJson<{
+      clearedEntries: number;
+      telemetry: { totalRuns: number };
+    }>(await client.callTool({ name: "app_reset_telemetry", arguments: {} }));
+    expect(resetTel.clearedEntries).toBeGreaterThanOrEqual(2);
+    expect(resetTel.telemetry.totalRuns).toBe(0);
   });
 
   it("compacts oversized snapshots structurally below 512 KiB while preserving active runs and valid DaemonSnapshot shape", () => {
@@ -489,7 +528,15 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
         backend: r.backend,
         runIds: [r.runId],
         latestRunId: r.runId
-      }))
+      })),
+      telemetry: {
+        totalRuns: 30,
+        completedRuns: 29,
+        successRate: 29 / 30,
+        positiveFeedback: 5,
+        negativeFeedback: 1,
+        byModelEffort: []
+      }
     };
 
     expect(Buffer.byteLength(JSON.stringify(oversized), "utf8")).toBeGreaterThan(
@@ -505,5 +552,6 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       true
     );
     expect(compacted.config.schemaVersion).toBe(1);
+    expect(compacted.telemetry?.totalRuns).toBe(30);
   });
 });

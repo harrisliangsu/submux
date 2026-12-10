@@ -1,17 +1,31 @@
 import { useMemo, useState } from "react";
-import type { BackendProbeResult, SubmuxConfig } from "../../../src/shared/types.js";
+import type {
+  BackendProbeResult,
+  ModelPerformanceStats,
+  SubmuxConfig,
+  TelemetrySummary
+} from "../../../src/shared/types.js";
 import type { UiMessages } from "../i18n.js";
 
 export interface AgentsViewProps {
   config: SubmuxConfig;
   backends: Record<string, BackendProbeResult>;
+  telemetry?: TelemetrySummary;
   messages: UiMessages;
   onProbeBackends: (force: boolean) => Promise<void>;
+}
+
+function formatPerfMs(ms: number): string {
+  const safe = Math.max(0, Math.round(ms));
+  if (safe < 1000) return `${safe}ms`;
+  if (safe < 10_000) return `${(safe / 1000).toFixed(1)}s`;
+  return `${Math.round(safe / 1000)}s`;
 }
 
 export function AgentsView({
   config,
   backends,
+  telemetry,
   messages,
   onProbeBackends
 }: AgentsViewProps) {
@@ -39,6 +53,23 @@ export function AgentsView({
     }
     return counts;
   }, [config.profiles]);
+
+  const statsByBackend = useMemo(() => {
+    const backendTotals = new Map<string, { totalRuns: number; completedRuns: number }>();
+    const byModel = new Map<string, ModelPerformanceStats[]>();
+    for (const row of telemetry?.byModelEffort ?? []) {
+      const agg = backendTotals.get(row.backend) ?? { totalRuns: 0, completedRuns: 0 };
+      agg.totalRuns += row.totalRuns;
+      agg.completedRuns += row.completedRuns;
+      backendTotals.set(row.backend, agg);
+
+      const key = `${row.backend}\0${row.model}`;
+      const list = byModel.get(key) ?? [];
+      list.push(row);
+      byModel.set(key, list);
+    }
+    return { backendTotals, byModel };
+  }, [telemetry]);
 
   const knownAgents: Array<{
     id: string;
@@ -90,6 +121,7 @@ export function AgentsView({
             const expanded = Boolean(expandedBackends[agent.id]);
             const modelCount = probe?.models.length ?? 0;
             const boundProfiles = profileCountByBackend.get(agent.id) ?? 0;
+            const backendPerf = statsByBackend.backendTotals.get(agent.id);
 
             return (
               <div
@@ -142,6 +174,15 @@ export function AgentsView({
                               · {a.boundProfilesSummary(boundProfiles)}
                             </span>
                           )}
+                          {backendPerf && backendPerf.totalRuns > 0 && (
+                            <span className="smx-muted">
+                              ·{" "}
+                              {a.perfRunsSummary(
+                                backendPerf.totalRuns,
+                                Math.round((backendPerf.completedRuns / backendPerf.totalRuns) * 100)
+                              )}
+                            </span>
+                          )}
                         </>
                       ) : (
                         <span className="smx-muted">{agent.desc}</span>
@@ -175,19 +216,57 @@ export function AgentsView({
                         <div className="smx-model-table-head" role="row">
                           <span role="columnheader">{a.modelColHeader}</span>
                           <span role="columnheader">{a.effortColHeader}</span>
+                          <span role="columnheader">{a.perfColHeader}</span>
                         </div>
-                        {probe.models.map((m) => (
-                          <div key={m.slug} className="smx-model-table-row" role="row">
-                            <code className="smx-mono" role="cell">
-                              {m.slug}
-                            </code>
-                            <span className="smx-muted smx-mono" role="cell">
-                              {m.supportedReasoningEfforts.length > 0
-                                ? m.supportedReasoningEfforts.join(" · ")
-                                : "—"}
-                            </span>
-                          </div>
-                        ))}
+                        {probe.models.map((m) => {
+                          const perfRows = statsByBackend.byModel.get(`${agent.id}\0${m.slug}`) ?? [];
+                          const totalRuns = perfRows.reduce((sum, r) => sum + r.totalRuns, 0);
+                          const completedRuns = perfRows.reduce(
+                            (sum, r) => sum + r.completedRuns,
+                            0
+                          );
+                          const successPct =
+                            totalRuns > 0 ? Math.round((completedRuns / totalRuns) * 100) : 0;
+
+                          return (
+                            <div key={m.slug} className="smx-model-table-row" role="row">
+                              <code className="smx-mono" role="cell">
+                                {m.slug}
+                              </code>
+                              <span className="smx-muted smx-mono" role="cell">
+                                {m.supportedReasoningEfforts.length > 0
+                                  ? m.supportedReasoningEfforts.join(" · ")
+                                  : "—"}
+                              </span>
+                              <div className="smx-model-perf" role="cell">
+                                {totalRuns > 0 ? (
+                                  <>
+                                    <span className="smx-mono">
+                                      {a.perfRunsSummary(totalRuns, successPct)}
+                                    </span>
+                                    <div className="smx-model-perf-sub smx-muted smx-mono">
+                                      {perfRows.map((row) => (
+                                        <span key={row.reasoningEffort}>
+                                          {row.reasoningEffort}: {row.totalRuns}x
+                                          {row.medianRunningMs !== undefined
+                                            ? ` ${formatPerfMs(row.medianRunningMs)}`
+                                            : ""}
+                                          {row.avgCacheHitRate !== undefined
+                                            ? ` (${a.perfCacheLabel(
+                                                Math.round(row.avgCacheHitRate * 100)
+                                              )})`
+                                            : ""}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span className="smx-muted">—</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="smx-muted">{a.noModelsCatalog}</div>

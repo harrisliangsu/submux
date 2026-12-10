@@ -181,6 +181,47 @@ describe("resolveRunPolicy (Invariants 6 & 7)", () => {
     expect(resolved.model).toBe("gpt-6.2-astra");
     expect(resolved.reasoningEffort).toBe("max");
     expect(resolved.permission).toBe("workspace-write");
+    expect(resolved.decision.source).toBe("profile");
+    expect(resolved.decision.callerOverrodeModel).toBe(true);
+    expect(resolved.decision.callerOverrodeEffort).toBe(true);
+    expect(resolved.decision.candidates).toHaveLength(2);
+    expect(resolved.decision.candidates[0]?.selected).toBe(true);
+    expect(resolved.decision.candidates[1]?.selected).toBe(false);
+  });
+
+  it("records structured routingDecision provenance and permission clamping accurately", () => {
+    const cfg = createDefaultConfig();
+    cfg.defaults.permissionCeiling = "workspace-write";
+
+    // Read-only research profile with omitted permission is NOT clamped.
+    const research = resolveRunPolicy(
+      cfg,
+      { prompt: "scan", cwd: "/tmp/repo", profile: "research" },
+      { getBackendProbe: () => makeProbe() }
+    );
+    expect(research.decision.source).toBe("profile");
+    expect(research.decision.permissionClampedFrom).toBeUndefined();
+    expect(research.decision.permissionClampedTo).toBe("read-only");
+
+    // Testing profile (workspace-exec) with omitted permission IS clamped to workspace-write.
+    const testing = resolveRunPolicy(
+      cfg,
+      { prompt: "run tests", cwd: "/tmp/repo", profile: "testing" },
+      { getBackendProbe: () => makeProbe() }
+    );
+    expect(testing.permission).toBe("workspace-write");
+    expect(testing.decision.permissionClampedFrom).toBe("workspace-exec");
+    expect(testing.decision.permissionClampedTo).toBe("workspace-write");
+
+    // Inherited session profile sets source = session_inherit.
+    const inherited = resolveRunPolicy(
+      cfg,
+      { prompt: "follow up", cwd: "/tmp/repo", permission: "full-access" },
+      { getBackendProbe: () => makeProbe(), inheritedProfileId: "coding" }
+    );
+    expect(inherited.decision.source).toBe("session_inherit");
+    expect(inherited.decision.permissionClampedFrom).toBe("full-access");
+    expect(inherited.decision.permissionClampedTo).toBe("workspace-write");
   });
 
   it("allows omitting profile in auto/explicit modes using defaults with permission clamping", () => {
@@ -196,5 +237,7 @@ describe("resolveRunPolicy (Invariants 6 & 7)", () => {
     expect(resolved.profileId).toBeUndefined();
     expect(resolved.backend).toBe("codex");
     expect(resolved.permission).toBe("workspace-write");
+    expect(resolved.decision.source).toBe("explicit");
+    expect(resolved.decision.triggerMode).toBe("auto");
   });
 });

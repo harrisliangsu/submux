@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.1.1";
+export const SUBMUX_VERSION = "0.2.0";
 
 export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);
@@ -257,6 +257,134 @@ export const RunUsageSchema = z.object({
   totalTokens: z.number().int().nonnegative().optional()
 });
 
+export const ROUTING_DECISION_SOURCES = [
+  "explicit",
+  "profile",
+  "session_inherit",
+  "auto_rules",
+  "auto_decision",
+  "fallback"
+] as const;
+export const RoutingDecisionSourceSchema = z.enum(ROUTING_DECISION_SOURCES);
+
+export const TASK_COMPLEXITIES = ["low", "medium", "high", "extreme"] as const;
+export const TaskComplexitySchema = z.enum(TASK_COMPLEXITIES);
+
+export const RoutingDecisionCandidateSchema = z.object({
+  profileId: ProfileIdSchema.optional(),
+  backend: NonEmptyTrimmedString,
+  model: NonEmptyTrimmedString,
+  reasoningEffort: NonEmptyTrimmedString,
+  score: z.number().finite().optional(),
+  selected: z.boolean().default(false),
+  reason: z.string().max(240).optional()
+});
+
+export const RoutingDecisionSchema = z.object({
+  triggerMode: TriggerModeSchema,
+  source: RoutingDecisionSourceSchema,
+  decisionMs: z.number().int().nonnegative().default(0),
+  scenario: z.string().trim().min(1).max(64).optional(),
+  complexity: TaskComplexitySchema.optional(),
+  confidence: z.number().min(0).max(1).optional(),
+  callerOverrodeModel: z.boolean().default(false),
+  callerOverrodeEffort: z.boolean().default(false),
+  permissionClampedFrom: PermissionLevelSchema.optional(),
+  permissionClampedTo: PermissionLevelSchema,
+  fallbackReason: z.string().max(240).optional(),
+  reason: z.string().max(500),
+  candidates: z.array(RoutingDecisionCandidateSchema).max(10).default([])
+});
+
+export const RunTimingSchema = z.object({
+  decisionMs: z.number().int().nonnegative().optional(),
+  queuedMs: z.number().int().nonnegative().optional(),
+  firstEventMs: z.number().int().nonnegative().optional(),
+  runningMs: z.number().int().nonnegative().optional(),
+  totalMs: z.number().int().nonnegative().optional()
+});
+
+export const RunActivitySummarySchema = z.object({
+  thinkingEvents: z.number().int().nonnegative().default(0),
+  toolCalls: z.number().int().nonnegative().default(0),
+  fileChanges: z.number().int().nonnegative().default(0)
+});
+
+export const FEEDBACK_RATINGS = ["positive", "negative"] as const;
+export const FeedbackRatingSchema = z.enum(FEEDBACK_RATINGS);
+
+export const FEEDBACK_TAGS = [
+  "accurate",
+  "fast",
+  "too_slow",
+  "low_quality",
+  "overthinking",
+  "wrong_model"
+] as const;
+export const FeedbackTagSchema = z.enum(FEEDBACK_TAGS);
+
+export const RunFeedbackSchema = z.object({
+  rating: FeedbackRatingSchema,
+  tags: z.array(FeedbackTagSchema).max(4).default([]),
+  note: z.string().trim().max(300).optional(),
+  submittedAt: z.string()
+});
+
+export const SubmitFeedbackRequestSchema = z.strictObject({
+  rating: FeedbackRatingSchema,
+  tags: z.array(FeedbackTagSchema).max(4).optional(),
+  note: z.string().trim().max(300).optional()
+});
+
+export const TelemetryRecordSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  recordedAt: z.string(),
+  kind: z.enum(["run_outcome", "run_feedback"]),
+  runId: NonEmptyTrimmedString,
+  sessionId: NonEmptyTrimmedString,
+  turnIndex: z.number().int().min(1),
+  profileId: ProfileIdSchema.optional(),
+  backend: NonEmptyTrimmedString,
+  model: NonEmptyTrimmedString,
+  reasoningEffort: NonEmptyTrimmedString,
+  permission: PermissionLevelSchema,
+  status: RunStatusSchema,
+  errorCode: SubmuxErrorCodeSchema.optional(),
+  routingDecision: RoutingDecisionSchema.optional(),
+  timing: RunTimingSchema.optional(),
+  usage: RunUsageSchema.optional(),
+  activity: RunActivitySummarySchema.optional(),
+  feedback: RunFeedbackSchema.optional()
+});
+
+export const ModelPerformanceStatsSchema = z.object({
+  backend: NonEmptyTrimmedString,
+  model: NonEmptyTrimmedString,
+  reasoningEffort: NonEmptyTrimmedString,
+  totalRuns: z.number().int().nonnegative(),
+  completedRuns: z.number().int().nonnegative(),
+  failedRuns: z.number().int().nonnegative(),
+  cancelledRuns: z.number().int().nonnegative(),
+  timedOutRuns: z.number().int().nonnegative(),
+  successRate: z.number().min(0).max(1),
+  medianRunningMs: z.number().int().nonnegative().optional(),
+  medianQueuedMs: z.number().int().nonnegative().optional(),
+  avgCacheHitRate: z.number().min(0).max(1).optional(),
+  positiveFeedback: z.number().int().nonnegative(),
+  negativeFeedback: z.number().int().nonnegative()
+});
+
+export const TelemetrySummarySchema = z.object({
+  totalRuns: z.number().int().nonnegative(),
+  completedRuns: z.number().int().nonnegative(),
+  successRate: z.number().min(0).max(1),
+  medianRunningMs: z.number().int().nonnegative().optional(),
+  avgCacheHitRate: z.number().min(0).max(1).optional(),
+  positiveFeedback: z.number().int().nonnegative(),
+  negativeFeedback: z.number().int().nonnegative(),
+  byModelEffort: z.array(ModelPerformanceStatsSchema)
+});
+
 export const RunStreamEventSchema = z.object({
   seq: z.number().int().nonnegative(),
   timestamp: z.string(),
@@ -293,6 +421,10 @@ export const RunRecordSchema = z.object({
   errorMessage: z.string().optional(),
   diffSummary: z.string().optional(),
   usage: RunUsageSchema.optional(),
+  routingDecision: RoutingDecisionSchema.optional(),
+  timing: RunTimingSchema.optional(),
+  activity: RunActivitySummarySchema.optional(),
+  feedback: RunFeedbackSchema.optional(),
   eventCount: z.number().int().nonnegative().default(0)
 });
 

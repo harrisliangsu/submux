@@ -9,17 +9,30 @@ import {
   type DaemonRuntimeConfigSchema,
   type DefaultsConfigSchema,
   type EnqueueRunRequestSchema,
+  type FeedbackRatingSchema,
+  type FeedbackTagSchema,
+  type ModelPerformanceStatsSchema,
   type PermissionLevelSchema,
   type PersistedStoreStateSchema,
   type ProfileSchema,
+  type RoutingDecisionCandidateSchema,
+  type RoutingDecisionSchema,
+  type RoutingDecisionSourceSchema,
+  type RunActivitySummarySchema,
+  type RunFeedbackSchema,
   type RunRecordSchema,
   type RunStatusSchema,
   type RunStreamEventSchema,
   type RunStreamEventTypeSchema,
+  type RunTimingSchema,
   type RunUsageSchema,
   type SessionRecordSchema,
+  type SubmitFeedbackRequestSchema,
   type SubmuxConfigSchema,
   type SubmuxErrorCodeSchema,
+  type TaskComplexitySchema,
+  type TelemetryRecordSchema,
+  type TelemetrySummarySchema,
   type TriggerModeSchema,
   type UiConfigSchema,
   type UiLocaleSchema,
@@ -41,6 +54,19 @@ export type UiConfig = z.infer<typeof UiConfigSchema>;
 export type SubmuxConfig = z.infer<typeof SubmuxConfigSchema>;
 
 export type RunUsage = z.infer<typeof RunUsageSchema>;
+export type RoutingDecisionSource = z.infer<typeof RoutingDecisionSourceSchema>;
+export type TaskComplexity = z.infer<typeof TaskComplexitySchema>;
+export type RoutingDecisionCandidate = z.infer<typeof RoutingDecisionCandidateSchema>;
+export type RoutingDecision = z.infer<typeof RoutingDecisionSchema>;
+export type RunTiming = z.infer<typeof RunTimingSchema>;
+export type RunActivitySummary = z.infer<typeof RunActivitySummarySchema>;
+export type FeedbackRating = z.infer<typeof FeedbackRatingSchema>;
+export type FeedbackTag = z.infer<typeof FeedbackTagSchema>;
+export type RunFeedback = z.infer<typeof RunFeedbackSchema>;
+export type SubmitFeedbackRequest = z.infer<typeof SubmitFeedbackRequestSchema>;
+export type TelemetryRecord = z.infer<typeof TelemetryRecordSchema>;
+export type ModelPerformanceStats = z.infer<typeof ModelPerformanceStatsSchema>;
+export type TelemetrySummary = z.infer<typeof TelemetrySummarySchema>;
 export type RunStreamEvent = z.infer<typeof RunStreamEventSchema>;
 export type RunRecord = z.infer<typeof RunRecordSchema>;
 export type SessionRecord = z.infer<typeof SessionRecordSchema>;
@@ -135,8 +161,10 @@ export interface SchedulerNotification {
     | "run_started"
     | "run_event"
     | "run_finished"
+    | "run_feedback"
     | "queue_updated"
-    | "config_updated";
+    | "config_updated"
+    | "telemetry_updated";
   timestamp: string;
   runId?: string;
   sessionId?: string;
@@ -153,7 +181,8 @@ export interface DaemonSnapshot {
     serializeSameWorkspaceWrites: boolean;
     activeLocks: Array<{ runId: string; workspaceKey: string }>;
   };
-  backends?: Record<string, BackendProbeResult>;
   runs: RunRecord[];
   sessions: SessionRecord[];
+  backends?: Record<string, BackendProbeResult>;
+  telemetry?: TelemetrySummary;
 }
