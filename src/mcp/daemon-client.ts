@@ -1,0 +1,283 @@
+import http from "node:http";
+import {
+  ensureDaemonRunning,
+  resolveSubmuxHome,
+  type DaemonHealthResponse
+} from "../daemon/lifecycle.js";
+import type { CancelResult, WaitResult } from "../daemon/scheduler.js";
+import type { ClearFinishedResult } from "../daemon/store.js";
+import {
+  SubmuxError,
+  type BackendProbeResult,
+  type DaemonLock,
+  type DaemonSnapshot,
+  type EnqueueRunRequest,
+  type RunRecord,
+  type RunStreamEvent,
+  type SessionRecord,
+  type SubmuxConfig,
+  type SubmuxErrorCode,
+  type WaitRunsRequest
+} from "../shared/types.js";
+
+export interface DaemonClientOptions {
+  dataDir?: string;
+  lock?: DaemonLock;
+  ensureDaemon?: () => Promise<DaemonLock>;
+  keepAliveSse?: boolean;
+}
+
+interface DaemonErrorBody {
+  error?: {
+    code?: SubmuxErrorCode;
+    message?: string;
+    details?: Record<string, unknown>;
+  };
+}
+
+export class DaemonClient {
+  private readonly dataDir: string;
+  private readonly ensureDaemonFn: () => Promise<DaemonLock>;
+  private readonly keepAliveSse: boolean;
+
+  private lock?: DaemonLock;
+  private sseReq?: http.ClientRequest;
+  private closed = false;
+
+  constructor(options: DaemonClientOptions = {}) {
+    this.dataDir = resolveSubmuxHome(options.dataDir);
+    this.lock = options.lock ? { ...options.lock } : undefined;
+    this.keepAliveSse = options.keepAliveSse ?? false;
+    this.ensureDaemonFn =
+      options.ensureDaemon ??
+      (async () => {
+        const res = await ensureDaemonRunning({ dataDir: this.dataDir });
+        return res.lock;
+      });
+  }
+
+  public async connect(): Promise<DaemonLock> {
+    const lock = await this.getLock();
+    if (this.keepAliveSse && !this.sseReq && !this.closed) {
+      this.openKeepAliveStream(lock);
+    }
+    return lock;
+  }
+
+  public close(): void {
+    this.closed = true;
+    if (this.sseReq) {
+      this.sseReq.destroy();
+      this.sseReq = undefined;
+    }
+  }
+
+  private openKeepAliveStream(lock: DaemonLock): void {
+    if (this.closed) return;
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port: lock.port,
+        path: "/api/events",
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${lock.token}`
+        }
+      },
+      (res) => {
+        // Drain SSE stream so TCP socket stays healthy and keeps daemon alive.
+        res.resume();
+        res.once("close", () => {
+          if (this.sseReq === req) {
+            this.sseReq = undefined;
+          }
+        });
+      }
+    );
+    req.on("error", () => {
+      if (this.sseReq === req) {
+        this.sseReq = undefined;
+      }
+    });
+    req.end();
+    this.sseReq = req;
+  }
+
+  private async getLock(forceRefresh = false): Promise<DaemonLock> {
+    if (!forceRefresh && this.lock) {
+      return this.lock;
+    }
+    this.lock = await this.ensureDaemonFn();
+    if (this.keepAliveSse && !this.sseReq && !this.closed) {
+      this.openKeepAliveStream(this.lock);
+    }
+    return this.lock;
+  }
+
+  private async requestJson<T>(
+    method: string,
+    pathname: string,
+    options: {
+      body?: unknown;
+      signal?: AbortSignal;
+      retryOnConnectError?: boolean;
+    } = {}
+  ): Promise<T> {
+    const maxAttempts = options.retryOnConnectError === false ? 1 : 2;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const lock = await this.getLock(attempt > 0);
+      try {
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${lock.token}`
+        };
+        if (options.body !== undefined) {
+          headers["Content-Type"] = "application/json";
+        }
+
+        const res = await fetch(`http://127.0.0.1:${lock.port}${pathname}`, {
+          method,
+          headers,
+          ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+          ...(options.signal ? { signal: options.signal } : {})
+        });
+
+        const text = await res.text();
+        let parsed: unknown = {};
+        if (text.trim()) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            parsed = { raw: text };
+          }
+        }
+
+        if (!res.ok) {
+          if (res.status === 401 && attempt + 1 < maxAttempts) {
+            this.lock = undefined;
+            continue;
+          }
+          const errBody = parsed as DaemonErrorBody;
+          throw new SubmuxError(
+            errBody.error?.code ?? "INTERNAL_ERROR",
+            errBody.error?.message ?? `Daemon returned HTTP ${res.status}`,
+            res.status,
+            errBody.error?.details
+          );
+        }
+
+        return parsed as T;
+      } catch (err) {
+        if (err instanceof SubmuxError) {
+          throw err;
+        }
+        if (options.signal?.aborted) {
+          throw err;
+        }
+        if (attempt + 1 < maxAttempts) {
+          this.lock = undefined;
+          continue;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new SubmuxError(
+          "BACKEND_UNAVAILABLE",
+          `Unable to reach submux daemon: ${msg}`,
+          503
+        );
+      }
+    }
+
+    throw new SubmuxError("INTERNAL_ERROR", "Daemon request exhausted retries.", 500);
+  }
+
+  public async getHealth(): Promise<DaemonHealthResponse> {
+    return this.requestJson<DaemonHealthResponse>("GET", "/health");
+  }
+
+  public async getSnapshot(): Promise<DaemonSnapshot> {
+    return this.requestJson<DaemonSnapshot>("GET", "/api/snapshot");
+  }
+
+  public async getConfig(): Promise<SubmuxConfig> {
+    const res = await this.requestJson<{ config: SubmuxConfig }>("GET", "/api/config");
+    return res.config;
+  }
+
+  public async saveConfig(config: SubmuxConfig): Promise<SubmuxConfig> {
+    const res = await this.requestJson<{ config: SubmuxConfig }>("PUT", "/api/config", {
+      body: config
+    });
+    return res.config;
+  }
+
+  public async probeBackends(opts: {
+    force?: boolean;
+    backend?: string;
+  } = {}): Promise<Record<string, BackendProbeResult>> {
+    const res = await this.requestJson<{ backends: Record<string, BackendProbeResult> }>(
+      "POST",
+      "/api/backends/probe",
+      { body: opts }
+    );
+    return res.backends;
+  }
+
+  public async enqueueRun(
+    req: EnqueueRunRequest,
+    opts?: { signal?: AbortSignal }
+  ): Promise<{ run: RunRecord; session: SessionRecord }> {
+    return this.requestJson<{ run: RunRecord; session: SessionRecord }>(
+      "POST",
+      "/api/runs",
+      {
+        body: req,
+        ...(opts?.signal ? { signal: opts.signal } : {}),
+        retryOnConnectError: false
+      }
+    );
+  }
+
+  public async getRunDetail(
+    runId: string,
+    opts: { includeEvents?: boolean; afterSeq?: number; limit?: number } = {}
+  ): Promise<{ run: RunRecord; events?: RunStreamEvent[] }> {
+    const params = new URLSearchParams();
+    if (opts.includeEvents) {
+      params.set("includeEvents", "true");
+    }
+    if (opts.afterSeq !== undefined) {
+      params.set("afterSeq", String(opts.afterSeq));
+    }
+    if (opts.limit !== undefined) {
+      params.set("limit", String(opts.limit));
+    }
+    const qs = params.toString();
+    const pathname = `/api/runs/${encodeURIComponent(runId)}${qs ? `?${qs}` : ""}`;
+    return this.requestJson<{ run: RunRecord; events?: RunStreamEvent[] }>("GET", pathname);
+  }
+
+  public async waitRuns(
+    req: WaitRunsRequest,
+    opts?: { signal?: AbortSignal }
+  ): Promise<WaitResult> {
+    return this.requestJson<WaitResult>("POST", "/api/runs/wait", {
+      body: req,
+      ...(opts?.signal ? { signal: opts.signal } : {}),
+      retryOnConnectError: false
+    });
+  }
+
+  public async cancelRun(runId: string): Promise<CancelResult> {
+    return this.requestJson<CancelResult>(
+      "POST",
+      `/api/runs/${encodeURIComponent(runId)}/cancel`,
+      { retryOnConnectError: false }
+    );
+  }
+
+  public async clearFinished(): Promise<ClearFinishedResult> {
+    return this.requestJson<ClearFinishedResult>("POST", "/api/runs/clear-finished", {
+      retryOnConnectError: false
+    });
+  }
+}

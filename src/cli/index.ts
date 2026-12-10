@@ -7,6 +7,7 @@ import {
   resolveSubmuxHome
 } from "../daemon/lifecycle.js";
 import { createDaemonServer } from "../daemon/server.js";
+import { resolveDefaultUiHtmlPath, runStdioMcpServer } from "../mcp/server.js";
 import { SUBMUX_VERSION } from "../shared/schema.js";
 
 function parseFlagValue(args: string[], flag: string): string | undefined {
@@ -35,6 +36,7 @@ async function runDaemonCommand(args: string[]): Promise<void> {
     port: Number.isFinite(port) ? port : 0,
     version,
     adapters,
+    uiHtmlPath: resolveDefaultUiHtmlPath(),
     ...(idleExitMsOverride !== undefined && Number.isFinite(idleExitMsOverride)
       ? { idleExitMsOverride }
       : {}),
@@ -50,6 +52,14 @@ async function runDaemonCommand(args: string[]): Promise<void> {
   process.once("SIGTERM", handleSignal);
 
   await daemon.start();
+}
+
+async function runMcpCommand(args: string[]): Promise<void> {
+  const dataDir = parseFlagValue(args, "--data-dir");
+  await runStdioMcpServer({
+    ...(dataDir ? { dataDir: resolveSubmuxHome(dataDir) } : {}),
+    uiHtmlPath: resolveDefaultUiHtmlPath()
+  });
 }
 
 async function runStatusCommand(args: string[]): Promise<void> {
@@ -74,19 +84,21 @@ async function main(): Promise<void> {
     case "daemon":
       await runDaemonCommand(rest);
       return;
+    case "mcp":
+      await runMcpCommand(rest);
+      return;
     case "status":
       await runStatusCommand(rest);
       return;
-    case "mcp":
     case "ui":
     case "init":
     case "doctor":
-      console.error(`submux ${command} is scheduled for a subsequent milestone (M2-M4).`);
+      console.error(`submux ${command} is scheduled for a subsequent milestone (M3-M4).`);
       process.exitCode = 1;
       return;
     default:
       console.log(
-        `submux v${SUBMUX_VERSION}\nUsage: submux <daemon|status|mcp|ui|init|doctor>`
+        `submux v${SUBMUX_VERSION}\nUsage: submux <daemon|mcp|status|ui|init|doctor>`
       );
   }
 }

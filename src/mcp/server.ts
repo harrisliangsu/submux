@@ -1,0 +1,767 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  RESOURCE_MIME_TYPE,
+  registerAppResource,
+  registerAppTool
+} from "@modelcontextprotocol/ext-apps/server";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { resolveWorkspaceKey } from "../daemon/workspace-lock.js";
+import {
+  PermissionLevelSchema,
+  ProfileIdSchema,
+  SUBMUX_VERSION,
+  SubmuxConfigSchema,
+  WaitMsSchema
+} from "../shared/schema.js";
+import {
+  SubmuxError,
+  isActiveRunStatus,
+  type RunRecord,
+  type RunStreamEvent
+} from "../shared/types.js";
+import { DaemonClient } from "./daemon-client.js";
+
+export const SUBMUX_APP_RESOURCE_URI = "ui://submux/app.html";
+export const MAX_TOOL_RESULT_BYTES = 512 * 1024; // Well below 1 MiB MCP App ceiling (Invariant 9)
+
+const MAX_INLINE_TEXT_CHARS = 32_768;
+
+export interface SubmuxMcpServerOptions {
+  daemonClient: DaemonClient;
+  uiHtmlPath?: string;
+  version?: string;
+}
+
+export function resolveDefaultUiHtmlPath(): string {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  // Built output lives at dist/ui/app.html (from dist/mcp/server.js -> ../ui/app.html).
+  const distCandidate = path.resolve(currentDir, "../ui/app.html");
+  if (fs.existsSync(distCandidate)) {
+    return distCandidate;
+  }
+  return path.resolve(currentDir, "../../dist/ui/app.html");
+}
+
+function createFallbackAppHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Submux</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+      background: var(--color-background-primary, #111318);
+      color: var(--color-text-primary, #e6edf3);
+    }
+    .card {
+      border: 1px solid var(--color-border-primary, #30363d);
+      border-radius: 10px;
+      padding: 16px;
+      background: var(--color-background-secondary, #161b22);
+    }
+    code { font-family: var(--font-mono, ui-monospace, monospace); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Submux Control Plane</h2>
+    <p>The single-file UI bundle (<code>dist/ui/app.html</code>) has not been built yet. Run <code>npm run build</code> to generate it.</p>
+  </div>
+</body>
+</html>`;
+}
+
+function summarizeRunForCompactPayload(run: RunRecord): RunRecord {
+  const copy: RunRecord = { ...run };
+  if (copy.resultText && copy.resultText.length > MAX_INLINE_TEXT_CHARS) {
+    copy.resultText = `${copy.resultText.slice(0, MAX_INLINE_TEXT_CHARS)}\n...[truncated; call app_get_run_detail for full output]`;
+  }
+  if (copy.diffSummary && copy.diffSummary.length > MAX_INLINE_TEXT_CHARS) {
+    copy.diffSummary = `${copy.diffSummary.slice(0, MAX_INLINE_TEXT_CHARS)}\n...[truncated]`;
+  }
+  return copy;
+}
+
+function formatSuccess(payload: Record<string, unknown>): CallToolResult {
+  let text = JSON.stringify(payload);
+  let structured = payload;
+
+  if (Buffer.byteLength(text, "utf8") > MAX_TOOL_RESULT_BYTES) {
+    structured = {
+      truncated: true,
+      note: "Payload exceeded 512 KiB safety ceiling; fetch run details incrementally via app_get_run_detail.",
+      preview: text.slice(0, MAX_INLINE_TEXT_CHARS)
+    };
+    text = JSON.stringify(structured);
+  }
+
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: structured
+  };
+}
+
+function formatError(err: unknown): CallToolResult {
+  if (err instanceof SubmuxError) {
+    const body = err.toJSON();
+    return {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify(body) }]
+    };
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return {
+    isError: true,
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          error: {
+            code: "INTERNAL_ERROR",
+            message
+          }
+        })
+      }
+    ]
+  };
+}
+
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (err instanceof Error && err.name === "AbortError") return true;
+  return false;
+}
+
+export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServer {
+  const { daemonClient } = options;
+  const uiHtmlPath = options.uiHtmlPath ?? resolveDefaultUiHtmlPath();
+  const version = options.version ?? SUBMUX_VERSION;
+
+  const server = new McpServer(
+    {
+      name: "submux",
+      version
+    },
+    {
+      capabilities: {
+        tools: {},
+        resources: {}
+      }
+    }
+  );
+
+  // =========================================================================
+  // MCP App UI Resource (SEP-1865, Invariant 9)
+  // =========================================================================
+  registerAppResource(
+    server,
+    "Submux Console",
+    SUBMUX_APP_RESOURCE_URI,
+    {
+      description:
+        "Submux dual-mode concurrency control plane UI (Queue & Runs, Profiles & Routing, Settings & Backends).",
+      mimeType: RESOURCE_MIME_TYPE,
+      _meta: {
+        ui: {
+          prefersBorder: false,
+          // Single-file bundle requires zero external domains under default-src 'none'.
+          csp: {}
+        }
+      }
+    },
+    async () => {
+      const html = fs.existsSync(uiHtmlPath)
+        ? fs.readFileSync(uiHtmlPath, "utf8")
+        : createFallbackAppHtml();
+
+      return {
+        contents: [
+          {
+            uri: SUBMUX_APP_RESOURCE_URI,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: html,
+            _meta: {
+              ui: {
+                prefersBorder: false,
+                csp: {}
+              }
+            }
+          }
+        ]
+      };
+    }
+  );
+
+  // =========================================================================
+  // 5 Model-Visible Tools (ARCHITECTURE.md §7.1)
+  // =========================================================================
+
+  // 1. submux_status
+  server.registerTool(
+    "submux_status",
+    {
+      title: "Submux Status",
+      description:
+        "Inspect submux enabled state, triggerMode, enabled profiles, backend model catalogs, concurrency usage, and active/queued runs.",
+      inputSchema: {
+        includeModels: z
+          .boolean()
+          .optional()
+          .describe("Whether to include probed backend model catalogs (default: true)."),
+        cwd: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Optional workspace path to inspect its normalized workspace lock key.")
+      },
+      annotations: {
+        readOnlyHint: true
+      }
+    },
+    async (args) => {
+      try {
+        const snapshot = await daemonClient.getSnapshot();
+        const includeModels = args.includeModels !== false;
+        const backends = includeModels
+          ? await daemonClient.probeBackends({ force: false })
+          : undefined;
+
+        const enabledProfiles = snapshot.config.profiles
+          .filter((p) => p.enabled)
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            whenToUse: p.whenToUse,
+            backend: p.backend,
+            model: p.model,
+            reasoningEffort: p.reasoningEffort,
+            permission: p.permission
+          }));
+
+        const activeRuns = snapshot.runs
+          .filter((r) => isActiveRunStatus(r.status))
+          .map(summarizeRunForCompactPayload);
+
+        return formatSuccess({
+          enabled: snapshot.config.enabled,
+          triggerMode: snapshot.config.triggerMode,
+          permissionCeiling: snapshot.config.defaults.permissionCeiling,
+          allowCallerOverride: snapshot.config.defaults.allowCallerOverride,
+          concurrency: snapshot.concurrency,
+          enabledProfiles,
+          activeRuns,
+          ...(args.cwd ? { workspace: resolveWorkspaceKey(args.cwd) } : {}),
+          ...(backends ? { backends } : {})
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 2. submux_run
+  server.registerTool(
+    "submux_run",
+    {
+      title: "Submux Run",
+      description:
+        "Dispatch a new subagent task or resume an existing session through the local submux concurrency scheduler.",
+      inputSchema: {
+        prompt: z.string().trim().min(1).describe("Task instruction for the subagent."),
+        cwd: z.string().trim().min(1).describe("Working directory for execution."),
+        profile: ProfileIdSchema.optional().describe(
+          "Profile ID (e.g. coding, review, research, testing). Required when triggerMode is 'profile'."
+        ),
+        model: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Optional model slug override (only when allowCallerOverride is true)."),
+        reasoningEffort: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Optional reasoning effort override."),
+        permission: PermissionLevelSchema.optional().describe(
+          "Requested permission level (clamped by profile, permissionCeiling, and adapter; defaults to workspace-write)."
+        ),
+        sessionId: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Existing sessionId to resume with a follow-up turn."),
+        batchId: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Optional batch identifier for grouping parallel runs."),
+        async: z
+          .boolean()
+          .optional()
+          .describe("When true, returns immediately after enqueueing without waiting."),
+        waitMs: WaitMsSchema.optional().describe(
+          "Optional tool wait timeout in ms (0 or 50..150000). Background execution continues if wait times out."
+        ),
+        timeoutMs: z
+          .number()
+          .int()
+          .min(100)
+          .max(86_400_000)
+          .optional()
+          .describe("Execution timeout in ms starting when the run transitions queued -> running.")
+      }
+    },
+    async (args, extra) => {
+      try {
+        // Enqueue immediately as async so caller cancellation during wait never races enqueue.
+        const enqueued = await daemonClient.enqueueRun({
+          prompt: args.prompt,
+          cwd: args.cwd,
+          ...(args.profile !== undefined ? { profile: args.profile } : {}),
+          ...(args.model !== undefined ? { model: args.model } : {}),
+          ...(args.reasoningEffort !== undefined
+            ? { reasoningEffort: args.reasoningEffort }
+            : {}),
+          ...(args.permission !== undefined ? { permission: args.permission } : {}),
+          ...(args.sessionId !== undefined ? { sessionId: args.sessionId } : {}),
+          ...(args.batchId !== undefined ? { batchId: args.batchId } : {}),
+          ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
+          async: true
+        });
+
+        const shouldWait = !args.async && args.waitMs !== undefined && args.waitMs > 0;
+        if (!shouldWait) {
+          return formatSuccess({
+            run: summarizeRunForCompactPayload(enqueued.run),
+            session: enqueued.session
+          });
+        }
+
+        try {
+          const waited = await daemonClient.waitRuns(
+            {
+              runIds: [enqueued.run.runId],
+              until: "all",
+              waitMs: args.waitMs!
+            },
+            { signal: extra.signal }
+          );
+          const latestRun = waited.runs[0] ?? enqueued.run;
+          return formatSuccess({
+            run: summarizeRunForCompactPayload(latestRun),
+            session: enqueued.session,
+            waited: {
+              done: waited.done,
+              timedOut: waited.timedOut,
+              aborted: waited.aborted
+            }
+          });
+        } catch (waitErr) {
+          // Invariant 5: MCP notifications/cancelled aborts ONLY the wait; background run keeps running.
+          if (isAbortError(waitErr, extra.signal)) {
+            const detail = await daemonClient
+              .getRunDetail(enqueued.run.runId)
+              .catch(() => ({ run: enqueued.run }));
+            return formatSuccess({
+              run: summarizeRunForCompactPayload(detail.run),
+              session: enqueued.session,
+              waited: {
+                done: false,
+                timedOut: false,
+                aborted: true
+              }
+            });
+          }
+          throw waitErr;
+        }
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 3. submux_wait
+  server.registerTool(
+    "submux_wait",
+    {
+      title: "Submux Wait",
+      description:
+        "Wait for one or more runs (by runIds or batchId) until all or any reach a terminal state. Never acquires concurrency slots; cancelling this call only stops waiting and never cancels background runs.",
+      inputSchema: {
+        runIds: z
+          .array(z.string().trim().min(1))
+          .min(1)
+          .optional()
+          .describe("Run IDs to wait for."),
+        batchId: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Batch ID to wait for."),
+        until: z
+          .enum(["all", "any"])
+          .optional()
+          .describe("Wait mode: 'all' (default) or 'any'."),
+        waitMs: WaitMsSchema.optional().describe(
+          "Wait timeout in ms (0 or 50..150000). Default: 0 (non-blocking snapshot)."
+        )
+      },
+      annotations: {
+        readOnlyHint: true
+      }
+    },
+    async (args, extra) => {
+      try {
+        if ((!args.runIds || args.runIds.length === 0) && !args.batchId) {
+          throw new SubmuxError(
+            "INVALID_REQUEST",
+            "Either runIds or batchId must be provided.",
+            400
+          );
+        }
+
+        const until = args.until ?? "all";
+        const waitMs = args.waitMs ?? 0;
+
+        try {
+          const result = await daemonClient.waitRuns(
+            {
+              ...(args.runIds ? { runIds: args.runIds } : {}),
+              ...(args.batchId ? { batchId: args.batchId } : {}),
+              until,
+              waitMs
+            },
+            { signal: extra.signal }
+          );
+          return formatSuccess({
+            done: result.done,
+            timedOut: result.timedOut,
+            aborted: result.aborted,
+            runs: result.runs.map(summarizeRunForCompactPayload)
+          });
+        } catch (waitErr) {
+          // Invariant 5: notifications/cancelled aborts ONLY the wait!
+          if (isAbortError(waitErr, extra.signal)) {
+            const snapshot = await daemonClient
+              .waitRuns({
+                ...(args.runIds ? { runIds: args.runIds } : {}),
+                ...(args.batchId ? { batchId: args.batchId } : {}),
+                until,
+                waitMs: 0
+              })
+              .catch(() => ({ done: false, timedOut: false, aborted: true, runs: [] }));
+            return formatSuccess({
+              done: snapshot.done,
+              timedOut: false,
+              aborted: true,
+              runs: snapshot.runs.map(summarizeRunForCompactPayload)
+            });
+          }
+          throw waitErr;
+        }
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 4. submux_cancel
+  server.registerTool(
+    "submux_cancel",
+    {
+      title: "Submux Cancel",
+      description:
+        "Explicitly cancel a queued run (0 execution starts) or terminate a running run (SIGTERM -> grace -> SIGKILL).",
+      inputSchema: {
+        runId: z.string().trim().min(1).describe("The runId to cancel.")
+      },
+      annotations: {
+        destructiveHint: true
+      }
+    },
+    async (args) => {
+      try {
+        const result = await daemonClient.cancelRun(args.runId);
+        return formatSuccess({
+          cancelled: result.cancelled,
+          alreadyTerminal: result.alreadyTerminal,
+          run: summarizeRunForCompactPayload(result.run)
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 5. submux_open_ui (Official SEP-1865 MCP App Entrypoint, Invariant 9)
+  const openUiMeta = {
+    resourceUri: SUBMUX_APP_RESOURCE_URI,
+    visibility: ["model", "app"] as Array<"model" | "app">,
+    entrypoints: [
+      { type: "aux_pane", title: "Submux" },
+      { type: "global", title: "Submux" }
+    ]
+  };
+
+  registerAppTool(
+    server,
+    "submux_open_ui",
+    {
+      title: "Submux Console",
+      description:
+        "Open the interactive Submux concurrency, routing profiles, and backend settings console.",
+      inputSchema: {
+        view: z
+          .enum(["queue", "profiles", "settings"])
+          .optional()
+          .describe("Initial console tab to focus (default: queue)."),
+        runId: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Optional runId to highlight in the Queue & Runs view.")
+      },
+      annotations: {
+        readOnlyHint: true
+      },
+      _meta: {
+        ui: openUiMeta
+      }
+    },
+    async (args) => {
+      try {
+        const snapshot = await daemonClient.getSnapshot();
+        return formatSuccess({
+          view: args?.view ?? "queue",
+          ...(args?.runId ? { runId: args.runId } : {}),
+          snapshot: {
+            ...snapshot,
+            runs: snapshot.runs.map(summarizeRunForCompactPayload)
+          }
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // =========================================================================
+  // 6 App-Only Tools (visibility: ["app"], hidden from LLMs, Invariant 9)
+  // =========================================================================
+  const appOnlyMeta = {
+    ui: {
+      resourceUri: SUBMUX_APP_RESOURCE_URI,
+      visibility: ["app"] as Array<"model" | "app">
+    }
+  };
+
+  // 1. app_get_snapshot
+  registerAppTool(
+    server,
+    "app_get_snapshot",
+    {
+      title: "App: Get Snapshot",
+      description: "Fetch compact daemon snapshot (config, concurrency, runs, sessions, cached backends) for the Submux UI.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async () => {
+      try {
+        const snapshot = await daemonClient.getSnapshot();
+        return formatSuccess({
+          ...snapshot,
+          runs: snapshot.runs.map(summarizeRunForCompactPayload)
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 2. app_get_run_detail
+  registerAppTool(
+    server,
+    "app_get_run_detail",
+    {
+      title: "App: Get Run Detail",
+      description:
+        "Fetch full run metadata, diff summary, and paginated streaming events on demand (keeps snapshots below 1 MiB).",
+      inputSchema: {
+        runId: z.string().trim().min(1),
+        afterSeq: z.number().int().min(-1).optional(),
+        limit: z.number().int().min(1).max(500).optional()
+      },
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const detail = await daemonClient.getRunDetail(args.runId, {
+          includeEvents: true,
+          ...(args.afterSeq !== undefined ? { afterSeq: args.afterSeq } : {}),
+          limit: args.limit ?? 200
+        });
+        const events: RunStreamEvent[] = detail.events ?? [];
+        return formatSuccess({
+          run: detail.run,
+          events
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 3. app_save_config
+  registerAppTool(
+    server,
+    "app_save_config",
+    {
+      title: "App: Save Config",
+      description: "Validate and eagerly persist updated Submux configuration to the local daemon.",
+      inputSchema: {
+        config: SubmuxConfigSchema
+      },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const saved = await daemonClient.saveConfig(args.config);
+        return formatSuccess({ config: saved });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 4. app_probe_backends
+  registerAppTool(
+    server,
+    "app_probe_backends",
+    {
+      title: "App: Probe Backends",
+      description: "Probe local execution backends and refresh available model & reasoning effort catalogs.",
+      inputSchema: {
+        force: z.boolean().optional(),
+        backend: z.string().trim().min(1).optional()
+      },
+      annotations: { readOnlyHint: true },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const backends = await daemonClient.probeBackends({
+          ...(args?.force !== undefined ? { force: args.force } : {}),
+          ...(args?.backend !== undefined ? { backend: args.backend } : {})
+        });
+        return formatSuccess({ backends });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 5. app_cancel_run
+  registerAppTool(
+    server,
+    "app_cancel_run",
+    {
+      title: "App: Cancel Run",
+      description: "Stop or cancel a queued/running task from the Submux UI.",
+      inputSchema: {
+        runId: z.string().trim().min(1)
+      },
+      annotations: { destructiveHint: true },
+      _meta: appOnlyMeta
+    },
+    async (args) => {
+      try {
+        const result = await daemonClient.cancelRun(args.runId);
+        return formatSuccess({
+          cancelled: result.cancelled,
+          alreadyTerminal: result.alreadyTerminal,
+          run: summarizeRunForCompactPayload(result.run)
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  // 6. app_clear_finished
+  registerAppTool(
+    server,
+    "app_clear_finished",
+    {
+      title: "App: Clear Finished Runs",
+      description: "Remove finished run records while preserving all queued and running sessions.",
+      inputSchema: {},
+      annotations: { destructiveHint: true },
+      _meta: appOnlyMeta
+    },
+    async () => {
+      try {
+        const result = await daemonClient.clearFinished();
+        return formatSuccess({
+          removedRunIds: result.removedRunIds,
+          removedSessionIds: result.removedSessionIds
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
+  return server;
+}
+
+export async function runStdioMcpServer(opts: {
+  dataDir?: string;
+  uiHtmlPath?: string;
+} = {}): Promise<void> {
+  const daemonClient = new DaemonClient({
+    ...(opts.dataDir ? { dataDir: opts.dataDir } : {}),
+    keepAliveSse: true
+  });
+
+  // Lazily ensure daemon connects on startup so the keepalive SSE session registers immediately.
+  await daemonClient.connect().catch(() => {
+    // Allow MCP server to finish stdio handshake even if first connect retries on first tool call.
+  });
+
+  const server = createSubmuxMcpServer({
+    daemonClient,
+    ...(opts.uiHtmlPath ? { uiHtmlPath: opts.uiHtmlPath } : {})
+  });
+
+  const transport = new StdioServerTransport();
+  transport.onclose = () => {
+    daemonClient.close();
+  };
+
+  process.once("SIGINT", () => {
+    daemonClient.close();
+  });
+  process.once("SIGTERM", () => {
+    daemonClient.close();
+  });
+
+  await server.connect(transport);
+}

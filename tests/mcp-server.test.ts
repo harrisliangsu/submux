@@ -1,0 +1,434 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { AdapterRegistry, type BackendAdapter } from "../src/adapters/types.js";
+import { createDaemonServer, type DaemonServer } from "../src/daemon/server.js";
+import { DaemonClient } from "../src/mcp/daemon-client.js";
+import {
+  SUBMUX_APP_RESOURCE_URI,
+  createSubmuxMcpServer
+} from "../src/mcp/server.js";
+import { createDefaultConfig } from "../src/shared/schema.js";
+import type { BackendProbeResult, RunExecutionResult } from "../src/shared/types.js";
+
+const tempDirs: string[] = [];
+const cleanups: Array<() => Promise<void> | void> = [];
+
+function makeTempDir(prefix = "submux-mcp-test-"): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseToolJson<T = Record<string, unknown>>(result: unknown): T {
+  const res = result as { content: Array<{ type: string; text?: string }> };
+  const text = res.content.find((c) => c.type === "text")?.text ?? "{}";
+  return JSON.parse(text) as T;
+}
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    await cleanups.pop()!();
+  }
+  while (tempDirs.length > 0) {
+    fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+async function setupMcpHarness(options: {
+  executor?: (prompt: string) => Promise<RunExecutionResult>;
+  uiHtmlPath?: string;
+} = {}) {
+  const dataDir = makeTempDir();
+  const gates = new Map<string, ReturnType<typeof createDeferred<RunExecutionResult>>>();
+
+  const mockAdapter: BackendAdapter = {
+    id: "codex",
+    supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+    async probe(): Promise<BackendProbeResult> {
+      return {
+        backend: "codex",
+        available: true,
+        binaryPath: "/mock/codex",
+        version: "0.42.0-mock",
+        supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+        models: [
+          { slug: "gpt-6.2-sol", supportedReasoningEfforts: ["low", "medium", "high"] },
+          { slug: "gpt-6.2-astra", supportedReasoningEfforts: ["medium", "high", "max"] }
+        ],
+        probedAt: new Date().toISOString()
+      };
+    },
+    async run(req, onEvent) {
+      onEvent({ type: "phase", message: `started:${req.prompt}` });
+      if (options.executor) {
+        return options.executor(req.prompt);
+      }
+      const gate = gates.get(req.prompt);
+      if (gate) {
+        return gate.promise;
+      }
+      return {
+        resultText: `result:${req.prompt}`,
+        backendThreadId: "thread_mcp_1",
+        diffSummary: "update: demo.ts"
+      };
+    }
+  };
+
+  const adapters = new AdapterRegistry();
+  adapters.register(mockAdapter);
+
+  const daemon: DaemonServer = createDaemonServer({
+    dataDir,
+    adapters,
+    idleExitMsOverride: 60_000
+  });
+  const lock = await daemon.start();
+
+  const daemonClient = new DaemonClient({ dataDir, lock, keepAliveSse: true });
+  await daemonClient.connect();
+
+  const mcpServer = createSubmuxMcpServer({
+    daemonClient,
+    ...(options.uiHtmlPath ? { uiHtmlPath: options.uiHtmlPath } : {})
+  });
+
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-host", version: "1.0.0" });
+
+  await mcpServer.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  cleanups.push(async () => {
+    await client.close();
+    await mcpServer.close();
+    daemonClient.close();
+    await daemon.stop("manual");
+  });
+
+  return { dataDir, daemon, daemonClient, client, gates };
+}
+
+describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
+  it("exposes exact 5 model-visible tools, 6 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
+    const customUiDir = makeTempDir();
+    const customHtml = path.join(customUiDir, "app.html");
+    fs.writeFileSync(customHtml, "<!doctype html><html><body>Submux App Bundle</body></html>", "utf8");
+
+    const { client } = await setupMcpHarness({ uiHtmlPath: customHtml });
+
+    const { tools } = await client.listTools();
+
+    const modelVisible = tools.filter((t) => {
+      const ui = (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui;
+      if (!ui?.visibility) return true;
+      return ui.visibility.includes("model");
+    });
+
+    const appOnly = tools.filter((t) => {
+      const ui = (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui;
+      return Array.isArray(ui?.visibility) && !ui.visibility.includes("model") && ui.visibility.includes("app");
+    });
+
+    expect(modelVisible.map((t) => t.name).sort()).toEqual([
+      "submux_cancel",
+      "submux_open_ui",
+      "submux_run",
+      "submux_status",
+      "submux_wait"
+    ]);
+
+    expect(appOnly.map((t) => t.name).sort()).toEqual([
+      "app_cancel_run",
+      "app_clear_finished",
+      "app_get_run_detail",
+      "app_get_snapshot",
+      "app_probe_backends",
+      "app_save_config"
+    ]);
+
+    // Verify submux_open_ui entrypoints & empty `{}` invocation (Invariant 9).
+    const openUiTool = tools.find((t) => t.name === "submux_open_ui")!;
+    const openUiMeta = (openUiTool._meta as {
+      ui?: { resourceUri?: string; entrypoints?: Array<{ type: string; title: string }> };
+    })?.ui;
+    expect(openUiMeta?.resourceUri).toBe(SUBMUX_APP_RESOURCE_URI);
+    expect(openUiMeta?.entrypoints).toEqual([
+      { type: "aux_pane", title: "Submux" },
+      { type: "global", title: "Submux" }
+    ]);
+
+    const openUiResult = await client.callTool({ name: "submux_open_ui", arguments: {} });
+    expect(openUiResult.isError).not.toBe(true);
+    const openPayload = parseToolJson<{ view: string; snapshot: { config: { enabled: boolean } } }>(
+      openUiResult
+    );
+    expect(openPayload.view).toBe("queue");
+    expect(openPayload.snapshot.config.enabled).toBe(true);
+
+    // Verify ui://submux/app.html resource MIME type & self-contained CSP (Invariant 9).
+    const { resources } = await client.listResources();
+    const appRes = resources.find((r) => r.uri === SUBMUX_APP_RESOURCE_URI);
+    expect(appRes).toBeDefined();
+    expect(appRes?.mimeType).toBe(RESOURCE_MIME_TYPE);
+
+    const readRes = await client.readResource({ uri: SUBMUX_APP_RESOURCE_URI });
+    const content = readRes.contents[0] as {
+      uri: string;
+      mimeType?: string;
+      text?: string;
+      _meta?: { ui?: { csp?: Record<string, unknown> } };
+    };
+    expect(content.mimeType).toBe("text/html;profile=mcp-app");
+    expect(content.text).toContain("Submux App Bundle");
+    expect(content._meta?.ui?.csp).toEqual({});
+  });
+
+  it("supports submux_status, submux_run, submux_wait (until: any | all), and submux_cancel", async () => {
+    const { client, dataDir, gates } = await setupMcpHarness();
+
+    const statusRes = await client.callTool({
+      name: "submux_status",
+      arguments: { includeModels: true, cwd: dataDir }
+    });
+    const status = parseToolJson<{
+      enabled: boolean;
+      triggerMode: string;
+      enabledProfiles: Array<{ id: string }>;
+      backends: Record<string, { available: boolean }>;
+      workspace: { workspaceKey: string };
+    }>(statusRes);
+    expect(status.enabled).toBe(true);
+    expect(status.triggerMode).toBe("profile");
+    expect(status.enabledProfiles.map((p) => p.id)).toContain("coding");
+    expect(status.backends.codex?.available).toBe(true);
+    expect(status.workspace.workspaceKey).toBe(fs.realpathSync(dataDir));
+
+    // Launch two batched read-only runs: fast completes quickly, slow waits on gate.
+    const slowGate = createDeferred<RunExecutionResult>();
+    gates.set("slow-task", slowGate);
+
+    const rFast = parseToolJson<{ run: { runId: string } }>(
+      await client.callTool({
+        name: "submux_run",
+        arguments: {
+          prompt: "fast-task",
+          cwd: dataDir,
+          profile: "research",
+          batchId: "b_mcp_1",
+          async: true
+        }
+      })
+    );
+    const rSlow = parseToolJson<{ run: { runId: string } }>(
+      await client.callTool({
+        name: "submux_run",
+        arguments: {
+          prompt: "slow-task",
+          cwd: dataDir,
+          profile: "research",
+          batchId: "b_mcp_1",
+          async: true
+        }
+      })
+    );
+
+    // until: "any" resolves as soon as fast finishes while slow is still running.
+    const waitAny = parseToolJson<{
+      done: boolean;
+      runs: Array<{ runId: string; status: string }>;
+    }>(
+      await client.callTool({
+        name: "submux_wait",
+        arguments: { batchId: "b_mcp_1", until: "any", waitMs: 3_000 }
+      })
+    );
+    expect(waitAny.done).toBe(true);
+    expect(waitAny.runs.find((r) => r.runId === rFast.run.runId)?.status).toBe("completed");
+    expect(waitAny.runs.find((r) => r.runId === rSlow.run.runId)?.status).toBe("running");
+
+    // wait timeout returns observed running status without cancelling slow-task.
+    const waitShort = parseToolJson<{
+      done: boolean;
+      timedOut: boolean;
+      runs: Array<{ runId: string; status: string }>;
+    }>(
+      await client.callTool({
+        name: "submux_wait",
+        arguments: { runIds: [rSlow.run.runId], until: "all", waitMs: 60 }
+      })
+    );
+    expect(waitShort.done).toBe(false);
+    expect(waitShort.timedOut).toBe(true);
+    expect(waitShort.runs[0]?.status).toBe("running");
+
+    // Finish slow-task and confirm until: "all" succeeds.
+    slowGate.resolve({ resultText: "slow-done" });
+    const waitAll = parseToolJson<{
+      done: boolean;
+      runs: Array<{ runId: string; status: string }>;
+    }>(
+      await client.callTool({
+        name: "submux_wait",
+        arguments: { batchId: "b_mcp_1", until: "all", waitMs: 3_000 }
+      })
+    );
+    expect(waitAll.done).toBe(true);
+    expect(waitAll.runs.every((r) => r.status === "completed")).toBe(true);
+
+    // Explicit submux_cancel cancels a queued run.
+    const blockerGate = createDeferred<RunExecutionResult>();
+    gates.set("blocker", blockerGate);
+    const cfg = createDefaultConfig();
+    cfg.concurrency.maxConcurrent = 1;
+    cfg.concurrency.backendLimits = { codex: 1 };
+    await client.callTool({ name: "app_save_config", arguments: { config: cfg } });
+
+    const rBlock = parseToolJson<{ run: { runId: string } }>(
+      await client.callTool({
+        name: "submux_run",
+        arguments: { prompt: "blocker", cwd: dataDir, profile: "coding", async: true }
+      })
+    );
+    const rQueued = parseToolJson<{ run: { runId: string; status: string } }>(
+      await client.callTool({
+        name: "submux_run",
+        arguments: { prompt: "to-cancel", cwd: dataDir, profile: "coding", async: true }
+      })
+    );
+    expect(rQueued.run.status).toBe("queued");
+
+    const cancelled = parseToolJson<{ cancelled: boolean; run: { status: string } }>(
+      await client.callTool({
+        name: "submux_cancel",
+        arguments: { runId: rQueued.run.runId }
+      })
+    );
+    expect(cancelled.cancelled).toBe(true);
+    expect(cancelled.run.status).toBe("cancelled");
+
+    blockerGate.resolve({ resultText: "unblocked" });
+    await client.callTool({
+      name: "submux_wait",
+      arguments: { runIds: [rBlock.run.runId], waitMs: 2_000 }
+    });
+  });
+
+  it("aborts ONLY caller wait on MCP notifications/cancelled while keeping background run alive (Invariant 5)", async () => {
+    const { client, dataDir, gates, daemon } = await setupMcpHarness();
+
+    const gate = createDeferred<RunExecutionResult>();
+    gates.set("long-bg-task", gate);
+
+    const enqueued = parseToolJson<{ run: { runId: string } }>(
+      await client.callTool({
+        name: "submux_run",
+        arguments: { prompt: "long-bg-task", cwd: dataDir, profile: "coding", async: true }
+      })
+    );
+
+    // Send an MCP request cancellation (`notifications/cancelled`) via Client request signal.
+    const ac = new AbortController();
+    setTimeout(() => ac.abort("client-cancelled-wait"), 50);
+
+    await expect(
+      client.callTool(
+        {
+          name: "submux_wait",
+          arguments: { runIds: [enqueued.run.runId], waitMs: 10_000 }
+        },
+        undefined,
+        { signal: ac.signal }
+      )
+    ).rejects.toThrow();
+
+    await sleep(40);
+    // Background run MUST still be running in the daemon!
+    expect(daemon.scheduler.getRun(enqueued.run.runId)?.status).toBe("running");
+
+    // Completing the background task succeeds cleanly.
+    gate.resolve({ resultText: "background-survived" });
+    const afterRes = parseToolJson<{
+      done: boolean;
+      runs: Array<{ status: string; resultText?: string }>;
+    }>(
+      await client.callTool({
+        name: "submux_wait",
+        arguments: { runIds: [enqueued.run.runId], waitMs: 2_000 }
+      })
+    );
+    expect(afterRes.done).toBe(true);
+    expect(afterRes.runs[0]?.status).toBe("completed");
+    expect(afterRes.runs[0]?.resultText).toBe("background-survived");
+  });
+
+  it("supports app-only tools for eager config persistence, on-demand run details, probe refresh, and clearFinished", async () => {
+    const { client, dataDir } = await setupMcpHarness();
+
+    // Run a task to populate logs & diff.
+    const ran = parseToolJson<{ run: { runId: string; status: string } }>(
+      await client.callTool({
+        name: "submux_run",
+        arguments: { prompt: "inspect-me", cwd: dataDir, profile: "coding", waitMs: 2_000 }
+      })
+    );
+    expect(ran.run.status).toBe("completed");
+
+    // app_get_run_detail fetches events and diffSummary on demand.
+    const detail = parseToolJson<{
+      run: { runId: string; diffSummary?: string };
+      events: Array<{ type: string; seq: number }>;
+    }>(
+      await client.callTool({
+        name: "app_get_run_detail",
+        arguments: { runId: ran.run.runId }
+      })
+    );
+    expect(detail.run.diffSummary).toBe("update: demo.ts");
+    expect(detail.events.some((e) => e.type === "phase")).toBe(true);
+
+    // app_probe_backends refreshes catalog.
+    const probed = parseToolJson<{ backends: Record<string, { available: boolean }> }>(
+      await client.callTool({
+        name: "app_probe_backends",
+        arguments: { force: true }
+      })
+    );
+    expect(probed.backends.codex?.available).toBe(true);
+
+    // app_save_config persists edits eagerly.
+    const snap1 = parseToolJson<{ config: ReturnType<typeof createDefaultConfig> }>(
+      await client.callTool({ name: "app_get_snapshot", arguments: {} })
+    );
+    snap1.config.concurrency.maxConcurrent = 5;
+    const saved = parseToolJson<{ config: { concurrency: { maxConcurrent: number } } }>(
+      await client.callTool({ name: "app_save_config", arguments: { config: snap1.config } })
+    );
+    expect(saved.config.concurrency.maxConcurrent).toBe(5);
+
+    // app_clear_finished removes completed runs.
+    const cleared = parseToolJson<{ removedRunIds: string[] }>(
+      await client.callTool({ name: "app_clear_finished", arguments: {} })
+    );
+    expect(cleared.removedRunIds).toContain(ran.run.runId);
+  });
+});
