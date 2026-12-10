@@ -1,0 +1,567 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { ZodError } from "zod";
+import {
+  EnqueueRunRequestSchema,
+  SUBMUX_VERSION,
+  SubmuxConfigSchema,
+  WaitRunsRequestSchema
+} from "../shared/schema.js";
+import {
+  SubmuxError,
+  type BackendProbeResult,
+  type DaemonLock,
+  type RunExecutor,
+  type SchedulerNotification,
+  type SubmuxConfig
+} from "../shared/types.js";
+import {
+  IdleShutdownMonitor,
+  generateDaemonToken,
+  removeDaemonLockIfOwned,
+  resolveSubmuxHome,
+  writeDaemonLock,
+  type DaemonHealthResponse
+} from "./lifecycle.js";
+import { resolveRunPolicy } from "./policy.js";
+import { RunScheduler } from "./scheduler.js";
+import { RunStore } from "./store.js";
+
+const LOOPBACK_HOST = "127.0.0.1";
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
+
+export type DaemonShutdownReason = "manual" | "idle" | "signal";
+
+export interface DaemonServerOptions {
+  dataDir?: string;
+  /**
+   * Must be `127.0.0.1` (Invariant 8). Any other host is rejected.
+   */
+  host?: string;
+  port?: number;
+  version?: string;
+  executor?: RunExecutor;
+  getBackendProbe?: (backendId: string) => BackendProbeResult | undefined;
+  uiHtmlPath?: string;
+  idleExitMsOverride?: number;
+  onShutdown?: (reason: DaemonShutdownReason) => void;
+}
+
+const defaultUnconfiguredExecutor: RunExecutor = async (ctx) => {
+  throw new SubmuxError(
+    "BACKEND_UNAVAILABLE",
+    `No execution adapter registered for backend '${ctx.backend}'.`,
+    503,
+    { backend: ctx.backend }
+  );
+};
+
+function timingSafeBearerEquals(headerValue: string | undefined, expectedToken: string): boolean {
+  if (!headerValue) {
+    return false;
+  }
+  const prefix = "Bearer ";
+  if (!headerValue.startsWith(prefix)) {
+    return false;
+  }
+  const provided = headerValue.slice(prefix.length);
+  const providedBuf = Buffer.from(provided, "utf8");
+  const expectedBuf = Buffer.from(expectedToken, "utf8");
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.length;
+    if (totalBytes > MAX_BODY_BYTES) {
+      throw new SubmuxError(
+        "INVALID_REQUEST",
+        `Request body exceeds ${MAX_BODY_BYTES} bytes limit.`,
+        413
+      );
+    }
+    chunks.push(buf);
+  }
+
+  if (totalBytes === 0) {
+    return {};
+  }
+
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (!raw) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new SubmuxError("INVALID_REQUEST", "Request body is not valid JSON.", 400);
+  }
+}
+
+function sendJson(res: http.ServerResponse, statusCode: number, payload: unknown): void {
+  if (res.writableEnded) return;
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store"
+  });
+  res.end(body);
+}
+
+function writeSseEvent(res: http.ServerResponse, eventName: string, data: unknown): void {
+  if (res.writableEnded || res.destroyed) return;
+  res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+export class DaemonServer {
+  public readonly dataDir: string;
+  public readonly version: string;
+  public readonly store: RunStore;
+  public readonly scheduler: RunScheduler;
+  public readonly idleMonitor: IdleShutdownMonitor;
+
+  private readonly host: string;
+  private readonly requestedPort: number;
+  private readonly getBackendProbe?: (backendId: string) => BackendProbeResult | undefined;
+  private readonly uiHtmlPath?: string;
+  private readonly idleExitMsOverride?: number;
+  private readonly onShutdown?: (reason: DaemonShutdownReason) => void;
+
+  private readonly server: http.Server;
+  private readonly sseClients = new Set<http.ServerResponse>();
+  private readonly unsubscribeScheduler: () => void;
+
+  private lock?: DaemonLock;
+  private startedAtMs = 0;
+  private stopPromise?: Promise<void>;
+
+  constructor(options: DaemonServerOptions = {}) {
+    const host = options.host ?? LOOPBACK_HOST;
+    if (host !== LOOPBACK_HOST) {
+      throw new SubmuxError(
+        "INVALID_REQUEST",
+        `submuxd must bind strictly to ${LOOPBACK_HOST}; refusing host '${host}'.`,
+        400
+      );
+    }
+
+    this.host = host;
+    this.requestedPort = options.port ?? 0;
+    this.dataDir = resolveSubmuxHome(options.dataDir);
+    this.version = options.version ?? SUBMUX_VERSION;
+    this.getBackendProbe = options.getBackendProbe;
+    this.uiHtmlPath = options.uiHtmlPath;
+    this.idleExitMsOverride = options.idleExitMsOverride;
+    this.onShutdown = options.onShutdown;
+
+    // On startup, RunStore automatically marks leftover queued/running records as stale (Invariant 5).
+    this.store = new RunStore({ dataDir: this.dataDir, recoverOnLoad: true });
+    const config = this.store.loadOrCreateConfig();
+
+    this.idleMonitor = new IdleShutdownMonitor({
+      getIdleExitMs: () =>
+        this.idleExitMsOverride ?? this.scheduler.getConfig().daemon.idleExitMs,
+      hasActiveWork: () =>
+        this.scheduler.getActiveCount() > 0 || this.getActiveConnectionCount() > 0,
+      onIdleExit: async () => {
+        await this.stop("idle");
+      }
+    });
+
+    this.scheduler = new RunScheduler({
+      store: this.store,
+      config,
+      executor: options.executor ?? defaultUnconfiguredExecutor,
+      onActivity: () => {
+        this.idleMonitor.touch();
+      }
+    });
+
+    this.unsubscribeScheduler = this.scheduler.subscribe((notification) => {
+      this.broadcastNotification(notification);
+    });
+
+    this.server = http.createServer((req, res) => {
+      void this.handleRequest(req, res);
+    });
+  }
+
+  public getLock(): DaemonLock | undefined {
+    return this.lock ? { ...this.lock } : undefined;
+  }
+
+  public getActiveConnectionCount(): number {
+    return this.sseClients.size;
+  }
+
+  public async start(): Promise<DaemonLock> {
+    if (this.lock) {
+      return { ...this.lock };
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const onError = (err: Error): void => {
+        this.server.off("listening", onListening);
+        reject(err);
+      };
+      const onListening = (): void => {
+        this.server.off("error", onError);
+        resolve();
+      };
+      this.server.once("error", onError);
+      this.server.once("listening", onListening);
+      this.server.listen(this.requestedPort, this.host);
+    });
+
+    const address = this.server.address() as AddressInfo | null;
+    if (!address || typeof address === "string") {
+      throw new Error("Failed to determine bound daemon address.");
+    }
+
+    this.startedAtMs = Date.now();
+    const lock: DaemonLock = {
+      pid: process.pid,
+      port: address.port,
+      token: generateDaemonToken(),
+      version: this.version,
+      startedAt: new Date(this.startedAtMs).toISOString()
+    };
+    this.lock = writeDaemonLock(this.dataDir, lock);
+    this.idleMonitor.evaluate();
+
+    return { ...this.lock };
+  }
+
+  public async stop(reason: DaemonShutdownReason = "manual"): Promise<void> {
+    if (this.stopPromise) {
+      return this.stopPromise;
+    }
+
+    this.stopPromise = (async () => {
+      this.idleMonitor.stop();
+      this.unsubscribeScheduler();
+
+      for (const client of this.sseClients) {
+        try {
+          client.end();
+        } catch {
+          // Ignore stream errors during shutdown.
+        }
+      }
+      this.sseClients.clear();
+
+      if (this.server.listening) {
+        await new Promise<void>((resolve) => {
+          this.server.close(() => resolve());
+          this.server.closeAllConnections?.();
+        });
+      }
+
+      if (this.lock) {
+        removeDaemonLockIfOwned(this.dataDir, this.lock);
+        this.lock = undefined;
+      }
+
+      this.onShutdown?.(reason);
+    })();
+
+    return this.stopPromise;
+  }
+
+  private broadcastNotification(notification: SchedulerNotification): void {
+    for (const client of this.sseClients) {
+      writeSseEvent(client, notification.type, notification);
+    }
+  }
+
+  private async handleRequest(
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ): Promise<void> {
+    const method = (req.method ?? "GET").toUpperCase();
+    const url = new URL(req.url ?? "/", `http://${this.host}`);
+    const pathname = url.pathname;
+
+    try {
+      // Optional static Web UI entrypoint (populated in M3).
+      if (method === "GET" && pathname === "/") {
+        if (this.uiHtmlPath && fs.existsSync(this.uiHtmlPath)) {
+          const html = fs.readFileSync(this.uiHtmlPath, "utf8");
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store"
+          });
+          res.end(html);
+          this.idleMonitor.touch();
+          return;
+        }
+        sendJson(res, 404, {
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Web UI bundle is not built yet."
+          }
+        });
+        return;
+      }
+
+      // Invariant 8: enforce strict Bearer token auth on every API & health endpoint.
+      if (!this.lock || !timingSafeBearerEquals(req.headers.authorization, this.lock.token)) {
+        throw new SubmuxError("UNAUTHORIZED", "Missing or invalid Bearer token.", 401);
+      }
+
+      this.idleMonitor.touch();
+
+      if (method === "GET" && pathname === "/health") {
+        const health: DaemonHealthResponse = {
+          ok: true,
+          pid: process.pid,
+          port: this.lock.port,
+          version: this.version,
+          startedAt: this.lock.startedAt,
+          uptimeMs: Date.now() - this.startedAtMs,
+          activeRuns: this.scheduler.getActiveCount(),
+          runningRuns: this.scheduler.getRunningCount(),
+          queuedRuns: this.scheduler.getQueuedCount(),
+          activeConnections: this.getActiveConnectionCount(),
+          recoveredStaleRunIds: this.store.getRecoveredStaleRunIds()
+        };
+        sendJson(res, 200, health);
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/snapshot") {
+        sendJson(res, 200, this.scheduler.getSnapshot());
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/config") {
+        sendJson(res, 200, { config: this.scheduler.getConfig() });
+        return;
+      }
+
+      if (method === "PUT" && pathname === "/api/config") {
+        const raw = await readJsonBody(req);
+        const validated: SubmuxConfig = SubmuxConfigSchema.parse(raw);
+        const saved = this.store.saveConfig(validated);
+        this.scheduler.updateConfig(saved);
+        this.idleMonitor.touch();
+        sendJson(res, 200, { config: saved });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/events") {
+        this.handleSseStream(res);
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/shutdown") {
+        sendJson(res, 200, { ok: true, shuttingDown: true });
+        setImmediate(() => {
+          void this.stop("manual");
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/runs") {
+        sendJson(res, 200, {
+          runs: this.scheduler.listRuns(),
+          sessions: this.store.listSessions()
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/runs") {
+        const raw = await readJsonBody(req);
+        const parsed = EnqueueRunRequestSchema.parse(raw);
+
+        let inheritedProfileId: string | undefined;
+        if (parsed.sessionId) {
+          const session = this.store.getSession(parsed.sessionId);
+          if (!session) {
+            throw new SubmuxError(
+              "SESSION_NOT_FOUND",
+              `Session '${parsed.sessionId}' does not exist.`,
+              404,
+              { sessionId: parsed.sessionId }
+            );
+          }
+          inheritedProfileId = session.profileId;
+        }
+
+        const resolvedPolicy = resolveRunPolicy(this.scheduler.getConfig(), parsed, {
+          ...(this.getBackendProbe ? { getBackendProbe: this.getBackendProbe } : {}),
+          ...(inheritedProfileId ? { inheritedProfileId } : {})
+        });
+
+        const enqueued = this.scheduler.enqueue({
+          prompt: parsed.prompt,
+          cwd: parsed.cwd,
+          ...(resolvedPolicy.profileId !== undefined
+            ? { profileId: resolvedPolicy.profileId }
+            : {}),
+          backend: resolvedPolicy.backend,
+          model: resolvedPolicy.model,
+          reasoningEffort: resolvedPolicy.reasoningEffort,
+          permission: resolvedPolicy.permission,
+          ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
+          ...(parsed.batchId !== undefined ? { batchId: parsed.batchId } : {}),
+          ...(parsed.timeoutMs !== undefined ? { timeoutMs: parsed.timeoutMs } : {}),
+          ...(parsed.idleTimeoutMs !== undefined
+            ? { idleTimeoutMs: parsed.idleTimeoutMs }
+            : {})
+        });
+
+        const shouldWait = !parsed.async && parsed.waitMs !== undefined && parsed.waitMs > 0;
+        if (shouldWait) {
+          const waitAbort = new AbortController();
+          res.once("close", () => {
+            if (!res.writableEnded) {
+              waitAbort.abort();
+            }
+          });
+          const waited = await this.scheduler.wait({
+            runIds: [enqueued.run.runId],
+            waitMs: parsed.waitMs,
+            signal: waitAbort.signal
+          });
+          sendJson(res, 201, {
+            run: waited.runs[0] ?? enqueued.run,
+            session: this.store.getSession(enqueued.session.sessionId) ?? enqueued.session,
+            waited: {
+              done: waited.done,
+              timedOut: waited.timedOut,
+              aborted: waited.aborted
+            }
+          });
+          return;
+        }
+
+        sendJson(res, 201, enqueued);
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/runs/wait") {
+        const raw = await readJsonBody(req);
+        const parsed = WaitRunsRequestSchema.parse(raw);
+
+        const waitAbort = new AbortController();
+        res.once("close", () => {
+          if (!res.writableEnded) {
+            waitAbort.abort();
+          }
+        });
+
+        const result = await this.scheduler.wait({
+          ...(parsed.runIds ? { runIds: parsed.runIds } : {}),
+          ...(parsed.batchId ? { batchId: parsed.batchId } : {}),
+          until: parsed.until,
+          waitMs: parsed.waitMs,
+          signal: waitAbort.signal
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/runs/clear-finished") {
+        const cleared = this.store.clearFinished();
+        sendJson(res, 200, cleared);
+        return;
+      }
+
+      const cancelMatch = /^\/api\/runs\/([^/]+)\/cancel$/.exec(pathname);
+      if (method === "POST" && cancelMatch) {
+        const runId = decodeURIComponent(cancelMatch[1]!);
+        const result = await this.scheduler.cancel(runId);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const runDetailMatch = /^\/api\/runs\/([^/]+)$/.exec(pathname);
+      if (method === "GET" && runDetailMatch) {
+        const runId = decodeURIComponent(runDetailMatch[1]!);
+        const run = this.scheduler.getRun(runId);
+        if (!run) {
+          throw new SubmuxError("RUN_NOT_FOUND", `Run '${runId}' not found.`, 404, { runId });
+        }
+        const includeEvents = url.searchParams.get("includeEvents") === "true";
+        if (!includeEvents) {
+          sendJson(res, 200, { run });
+          return;
+        }
+        const afterSeqRaw = url.searchParams.get("afterSeq");
+        const limitRaw = url.searchParams.get("limit");
+        const afterSeq = afterSeqRaw !== null ? Number.parseInt(afterSeqRaw, 10) : undefined;
+        const limit = limitRaw !== null ? Number.parseInt(limitRaw, 10) : undefined;
+        const events = this.scheduler.getEvents(runId, {
+          ...(afterSeq !== undefined && Number.isFinite(afterSeq) ? { afterSeq } : {}),
+          ...(limit !== undefined && Number.isFinite(limit) && limit > 0 ? { limit } : {})
+        });
+        sendJson(res, 200, { run, events });
+        return;
+      }
+
+      throw new SubmuxError("INVALID_REQUEST", `Unknown route: ${method} ${pathname}`, 404);
+    } catch (err) {
+      if (err instanceof SubmuxError) {
+        sendJson(res, err.httpStatus, err.toJSON());
+        return;
+      }
+      if (err instanceof ZodError) {
+        sendJson(res, 400, {
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Request validation failed.",
+            details: { issues: err.issues }
+          }
+        });
+        return;
+      }
+      const message = err instanceof Error ? err.message : "Unexpected daemon error.";
+      sendJson(res, 500, {
+        error: {
+          code: "INTERNAL_ERROR",
+          message
+        }
+      });
+    }
+  }
+
+  private handleSseStream(res: http.ServerResponse): void {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive"
+    });
+    res.flushHeaders?.();
+    res.write(": connected\n\n");
+
+    this.sseClients.add(res);
+    this.idleMonitor.touch();
+
+    writeSseEvent(res, "ready", {
+      pid: process.pid,
+      version: this.version,
+      timestamp: new Date().toISOString()
+    });
+
+    res.once("close", () => {
+      this.sseClients.delete(res);
+      this.idleMonitor.touch();
+    });
+  }
+}
+
+export function createDaemonServer(options?: DaemonServerOptions): DaemonServer {
+  return new DaemonServer(options);
+}
