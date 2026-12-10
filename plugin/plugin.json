@@ -1,0 +1,13 @@
+{
+  "name": "submux",
+  "description": "Cross-host MCP Subagent Router & Concurrency Control Plane (Antigravity MCP App + Localhost Web UI)",
+  "author": {
+    "name": "harrisliangsu",
+    "url": "https://github.com/harrisliangsu"
+  },
+  "homepage": "https://github.com/harrisliangsu/submux",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/harrisliangsu/submux"
+  }
+}

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import { CodexCliAdapter } from "../adapters/codex-cli.js";
 import { AdapterRegistry } from "../adapters/types.js";
 import {
@@ -11,6 +12,12 @@ import {
 import { createDaemonServer } from "../daemon/server.js";
 import { resolveDefaultUiHtmlPath, runStdioMcpServer } from "../mcp/server.js";
 import { SUBMUX_VERSION } from "../shared/schema.js";
+import {
+  INIT_TARGETS,
+  inspectHostInstallations,
+  runInit,
+  type InitTarget
+} from "./init.js";
 
 function parseFlagValue(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
@@ -96,6 +103,76 @@ async function runUiCommand(args: string[]): Promise<void> {
   }
 }
 
+async function runInitCommand(args: string[]): Promise<void> {
+  const targetRaw = parseFlagValue(args, "--target") ?? "antigravity";
+  const homeDir = parseFlagValue(args, "--home");
+  const dryRun = args.includes("--dry-run");
+
+  if (targetRaw !== "all" && !INIT_TARGETS.includes(targetRaw as InitTarget)) {
+    throw new Error(
+      `Invalid --target '${targetRaw}'. Expected one of: ${INIT_TARGETS.join(", ")}, all.`
+    );
+  }
+
+  const results = runInit({
+    target: targetRaw as InitTarget | "all",
+    ...(homeDir ? { homeDir } : {}),
+    dryRun
+  });
+
+  console.log(
+    JSON.stringify(
+      {
+        dryRun,
+        results
+      },
+      null,
+      2
+    )
+  );
+}
+
+async function runDoctorCommand(args: string[]): Promise<void> {
+  const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
+  const homeDir = parseFlagValue(args, "--home");
+  const uiPath = resolveDefaultUiHtmlPath();
+  const uiExists = fs.existsSync(uiPath);
+  const uiBytes = uiExists ? fs.statSync(uiPath).size : 0;
+
+  const lock = readDaemonLock(dataDir);
+  const health = lock ? await probeDaemonHealth(lock) : undefined;
+
+  const codex = new CodexCliAdapter();
+  const codexProbe = await codex.probe({ force: true });
+
+  const hosts = inspectHostInstallations(homeDir);
+
+  console.log(
+    JSON.stringify(
+      {
+        version: SUBMUX_VERSION,
+        node: process.version,
+        platform: process.platform,
+        dataDir,
+        uiBundle: {
+          path: uiPath,
+          built: uiExists,
+          bytes: uiBytes
+        },
+        daemon: health
+          ? { running: true, pid: health.pid, port: health.port, version: health.version }
+          : { running: false, staleLock: Boolean(lock) },
+        backends: {
+          codex: codexProbe
+        },
+        hosts
+      },
+      null,
+      2
+    )
+  );
+}
+
 async function runStatusCommand(args: string[]): Promise<void> {
   const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
   const lock = readDaemonLock(dataDir);
@@ -124,17 +201,27 @@ async function main(): Promise<void> {
     case "ui":
       await runUiCommand(rest);
       return;
+    case "init":
+      await runInitCommand(rest);
+      return;
     case "status":
       await runStatusCommand(rest);
       return;
-    case "init":
     case "doctor":
-      console.error(`submux ${command} is scheduled for milestone M4.`);
-      process.exitCode = 1;
+      await runDoctorCommand(rest);
       return;
     default:
       console.log(
-        `submux v${SUBMUX_VERSION}\nUsage: submux <daemon|mcp|ui|status|init|doctor>`
+        [
+          `submux v${SUBMUX_VERSION}`,
+          "Usage:",
+          "  submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]",
+          "  submux mcp [--data-dir <dir>]",
+          "  submux ui [--data-dir <dir>] [--no-open]",
+          "  submux init --target <antigravity|codex|claude|cursor|all> [--dry-run]",
+          "  submux status [--data-dir <dir>]",
+          "  submux doctor [--data-dir <dir>]"
+        ].join("\n")
       );
   }
 }
