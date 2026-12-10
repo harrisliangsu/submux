@@ -5,6 +5,8 @@ import {
   type AutoRoutingStrategySchema,
   type BackendModelInfoSchema,
   type BackendProbeResultSchema,
+  type BenchmarkLeaderboardRowSchema,
+  type BenchmarkPresetSchema,
   type CapabilityCatalogSnapshotSchema,
   type CapabilitySourceSchema,
   type ConcurrencyConfigSchema,
@@ -13,18 +15,20 @@ import {
   type DecisionHttpFormatSchema,
   type DecisionProviderConfigSchema,
   type DecisionProviderModeSchema,
-  type DecisionToolKindSchema,
   type DefaultsConfigSchema,
   type DiscoveredDecisionToolSchema,
+  type EffortCapabilityScoresSchema,
   type EnqueueRunRequestSchema,
   type FeedbackRatingSchema,
   type FeedbackTagSchema,
+  type HostRoleSchema,
   type ModelCapabilityEntrySchema,
   type ModelCapabilityOverrideSchema,
   type ModelCapabilityScoresSchema,
   type ModelPerformanceStatsSchema,
   type PermissionLevelSchema,
   type PersistedStoreStateSchema,
+  type PreviewRoutingRequestSchema,
   type ProfileSchema,
   type ReplayRoutingRequestSchema,
   type RoutingConfigSchema,
@@ -57,9 +61,12 @@ import {
 export type TriggerMode = z.infer<typeof TriggerModeSchema>;
 export type TaskScenario = z.infer<typeof TaskScenarioSchema>;
 export type AutoRoutingStrategy = z.infer<typeof AutoRoutingStrategySchema>;
+export type HostRole = z.infer<typeof HostRoleSchema>;
 export type DecisionProviderMode = z.infer<typeof DecisionProviderModeSchema>;
 export type DecisionHttpFormat = z.infer<typeof DecisionHttpFormatSchema>;
-export type DecisionToolKind = z.infer<typeof DecisionToolKindSchema>;
+export type BenchmarkPreset = z.infer<typeof BenchmarkPresetSchema>;
+export type EffortCapabilityScores = z.infer<typeof EffortCapabilityScoresSchema>;
+export type BenchmarkLeaderboardRow = z.infer<typeof BenchmarkLeaderboardRowSchema>;
 export type DiscoveredDecisionTool = z.infer<typeof DiscoveredDecisionToolSchema>;
 export type CapabilitySource = z.infer<typeof CapabilitySourceSchema>;
 export type UiLocale = z.infer<typeof UiLocaleSchema>;
@@ -81,6 +88,7 @@ export type ModelCapabilityEntry = z.infer<typeof ModelCapabilityEntrySchema>;
 export type CapabilityCatalogSnapshot = z.infer<typeof CapabilityCatalogSnapshotSchema>;
 export type SyncBenchmarksRequest = z.infer<typeof SyncBenchmarksRequestSchema>;
 export type ReplayRoutingRequest = z.infer<typeof ReplayRoutingRequestSchema>;
+export type PreviewRoutingRequest = z.infer<typeof PreviewRoutingRequestSchema>;
 export type SubmuxConfig = z.infer<typeof SubmuxConfigSchema>;
 
 export type RunUsage = z.infer<typeof RunUsageSchema>;
@@ -255,6 +263,28 @@ export interface RoutingReplayReport {
     positivePreserved: number;
     cases: HistoricalReplayCase[];
   };
+}
+
+export interface RoutingPreviewResult {
+  classification: {
+    scenario: TaskScenario;
+    complexity: TaskComplexity;
+    confidence: number;
+    source: RoutingDecisionSource;
+    signals: string[];
+    reason: string;
+    decisionMs: number;
+    fallbackReason?: string;
+  };
+  selected: {
+    backend: string;
+    profileId?: string;
+    model: string;
+    reasoningEffort: string;
+    permission: PermissionLevel;
+  };
+  hostRole: HostRole;
+  decision: RoutingDecision;
 }
 
 export interface DaemonSnapshot {

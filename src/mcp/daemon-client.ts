@@ -13,7 +13,9 @@ import {
   type DaemonLock,
   type DaemonSnapshot,
   type EnqueueRunRequest,
+  type PreviewRoutingRequest,
   type ReplayRoutingRequest,
+  type RoutingPreviewResult,
   type RoutingReplayReport,
   type RunRecord,
   type RunStreamEvent,
@@ -342,14 +344,25 @@ export class DaemonClient {
     syncedCount: number;
     syncedAt: string;
     syncSource: string;
+    syncSourceLabel: string;
     capabilities: CapabilityCatalogSnapshot;
   }> {
     return this.requestJson<{
       syncedCount: number;
       syncedAt: string;
       syncSource: string;
+      syncSourceLabel: string;
       capabilities: CapabilityCatalogSnapshot;
     }>("POST", "/api/capabilities/sync", {
+      body: req,
+      retryOnConnectError: false
+    });
+  }
+
+  public async previewRouting(
+    req: PreviewRoutingRequest
+  ): Promise<{ preview: RoutingPreviewResult }> {
+    return this.requestJson<{ preview: RoutingPreviewResult }>("POST", "/api/routing/preview", {
       body: req,
       retryOnConnectError: false
     });

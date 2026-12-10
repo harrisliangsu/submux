@@ -2,7 +2,9 @@ import type {
   BackendProbeResult,
   CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  PreviewRoutingRequest,
   ReplayRoutingRequest,
+  RoutingPreviewResult,
   RoutingReplayReport,
   RunRecord,
   RunStreamEvent,
@@ -51,8 +53,10 @@ export interface TransportAdapter {
     syncedCount: number;
     syncedAt: string;
     syncSource: string;
+    syncSourceLabel?: string;
     capabilities: CapabilityCatalogSnapshot;
   }>;
+  previewRouting(req: PreviewRoutingRequest): Promise<{ preview: RoutingPreviewResult }>;
   replayRouting(req?: ReplayRoutingRequest): Promise<{ report: RoutingReplayReport }>;
   openWebUi?(): Promise<{ url: string; opened: boolean }>;
 }

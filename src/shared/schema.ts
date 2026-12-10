@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.3.1";
+export const SUBMUX_VERSION = "0.3.2";
 
 export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);
@@ -9,21 +9,70 @@ export const TriggerModeSchema = z.enum(TRIGGER_MODES);
 export const TASK_SCENARIOS = ["coding", "review", "research", "testing"] as const;
 export const TaskScenarioSchema = z.enum(TASK_SCENARIOS);
 
+export const TASK_COMPLEXITIES = ["low", "medium", "high", "extreme"] as const;
+export const TaskComplexitySchema = z.enum(TASK_COMPLEXITIES);
+
 export const AUTO_ROUTING_STRATEGIES = ["balanced", "quality", "fast"] as const;
 export const AutoRoutingStrategySchema = z.enum(AUTO_ROUTING_STRATEGIES);
+
+export const HOST_ROLES = ["host-plan-sub-exec", "sub-full", "collaborative"] as const;
+export const HostRoleSchema = z.enum(HOST_ROLES);
 
 export const DECISION_PROVIDER_MODES = ["rules", "skill", "http", "command"] as const;
 export const DecisionProviderModeSchema = z.enum(DECISION_PROVIDER_MODES);
 
-export const DECISION_HTTP_FORMATS = ["generic", "servo-decision", "typesafe-ai"] as const;
+export const DECISION_HTTP_FORMATS = ["generic", "systemone"] as const;
 export const DecisionHttpFormatSchema = z.enum(DECISION_HTTP_FORMATS);
 
-export const DECISION_TOOL_KINDS = [
-  "servo-decision-skill",
-  "typesafe-ai-skill",
-  "custom-skill"
+export const BENCHMARK_PRESETS = [
+  "artificial-analysis",
+  "lmarena",
+  "swe-bench",
+  "livecodebench"
 ] as const;
-export const DecisionToolKindSchema = z.enum(DECISION_TOOL_KINDS);
+export const BenchmarkPresetSchema = z.enum(BENCHMARK_PRESETS);
+
+export interface BenchmarkPresetMeta {
+  id: z.infer<typeof BenchmarkPresetSchema>;
+  label: string;
+  shortLabel: string;
+  url: string;
+  siteUrl: string;
+}
+
+export const BENCHMARK_PRESET_META: Record<
+  z.infer<typeof BenchmarkPresetSchema>,
+  BenchmarkPresetMeta
+> = {
+  "artificial-analysis": {
+    id: "artificial-analysis",
+    label: "Artificial Analysis · Coding Agents",
+    shortLabel: "Artificial Analysis",
+    url: "https://artificialanalysis.ai/agents/coding-agents",
+    siteUrl: "https://artificialanalysis.ai/agents/coding-agents"
+  },
+  lmarena: {
+    id: "lmarena",
+    label: "LMArena · Coding Arena",
+    shortLabel: "LMArena",
+    url: "https://raw.githubusercontent.com/lmarena/arena-catalog/main/data/leaderboard-text.json",
+    siteUrl: "https://huggingface.co/spaces/lmarena-ai/arena-leaderboard"
+  },
+  "swe-bench": {
+    id: "swe-bench",
+    label: "SWE-bench Verified",
+    shortLabel: "SWE-bench",
+    url: "https://raw.githubusercontent.com/swe-bench/swe-bench.github.io/master/data/leaderboards.json",
+    siteUrl: "https://www.swebench.com/"
+  },
+  livecodebench: {
+    id: "livecodebench",
+    label: "LiveCodeBench",
+    shortLabel: "LiveCodeBench",
+    url: "https://raw.githubusercontent.com/EvanZhouDev/ai-model-index/main/data/llm/livecodebench.json",
+    siteUrl: "https://livecodebench.github.io/"
+  }
+};
 
 export const CAPABILITY_SOURCES = ["curated", "synced", "inferred", "override"] as const;
 export const CapabilitySourceSchema = z.enum(CAPABILITY_SOURCES);
@@ -202,7 +251,7 @@ export const DecisionProviderConfigSchema = z.strictObject({
     .trim()
     .regex(
       /^[A-Z_][A-Z0-9_]{0,63}$/,
-      "tokenEnvVar must be an environment variable name (e.g. HMBA_PROD_TOKEN), never a secret value"
+      "tokenEnvVar must be an environment variable name (e.g. DECISION_API_TOKEN), never a secret value"
     )
     .optional(),
   command: NonEmptyTrimmedString.max(260).optional(),
@@ -213,24 +262,29 @@ export const DecisionProviderConfigSchema = z.strictObject({
 export const DiscoveredDecisionToolSchema = z.object({
   id: NonEmptyTrimmedString,
   name: NonEmptyTrimmedString,
-  displayName: NonEmptyTrimmedString,
-  kind: DecisionToolKindSchema,
   description: z.string(),
   hosts: z.array(z.string()).default([]),
   skillDir: NonEmptyTrimmedString,
-  scriptPath: z.string().optional(),
-  defaultEndpointUrl: z.string().optional(),
-  defaultTokenEnvVar: z.string().optional(),
-  available: z.boolean(),
-  credentialReady: z.boolean()
+  recommended: z.boolean().default(false)
 });
 
 export const DEFAULT_DECISION_PROVIDER_CONFIG = DecisionProviderConfigSchema.parse({});
 
 export const RoutingConfigSchema = z.strictObject({
   strategy: AutoRoutingStrategySchema.default("balanced"),
+  hostRole: HostRoleSchema.default("sub-full"),
   enableEmpiricalCalibration: z.boolean().default(true),
   empiricalMinSamples: z.number().int().min(1).max(50).default(2),
+  benchmarkPreset: BenchmarkPresetSchema.default("artificial-analysis"),
+  benchmarkCustomUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(
+      (val) => /^https?:\/\//i.test(val),
+      "benchmarkCustomUrl must start with http:// or https://"
+    )
+    .optional(),
   decisionProvider: DecisionProviderConfigSchema.default(DEFAULT_DECISION_PROVIDER_CONFIG),
   modelOverrides: z
     .record(
@@ -245,12 +299,36 @@ export const RoutingConfigSchema = z.strictObject({
 
 export const DEFAULT_ROUTING_CONFIG = RoutingConfigSchema.parse({});
 
+export const EffortCapabilityScoresSchema = z.object({
+  coding: Score0To100Schema.optional(),
+  review: Score0To100Schema.optional(),
+  research: Score0To100Schema.optional(),
+  testing: Score0To100Schema.optional(),
+  speed: Score0To100Schema.optional(),
+  costEfficiency: Score0To100Schema.optional()
+});
+
+export const BenchmarkLeaderboardRowSchema = z.object({
+  rank: z.number().int().min(1),
+  model: NonEmptyTrimmedString,
+  displayName: NonEmptyTrimmedString,
+  agent: z.string().optional(),
+  effort: z.string().optional(),
+  headlineScore: z.number().finite(),
+  headlineUnit: z.string(),
+  scores: ModelCapabilityScoresSchema,
+  wallTimeSec: z.number().nonnegative().optional(),
+  costUsd: z.number().nonnegative().optional(),
+  sourceLabel: z.string()
+});
+
 export const ModelCapabilityEntrySchema = z.object({
   model: NonEmptyTrimmedString,
   family: NonEmptyTrimmedString,
   source: CapabilitySourceSchema,
   sourceLabel: z.string(),
   scores: ModelCapabilityScoresSchema,
+  effortScores: z.record(NonEmptyTrimmedString, EffortCapabilityScoresSchema).optional(),
   recommendedScenarios: z.array(TaskScenarioSchema).default([]),
   recommendedEfforts: z
     .object({
@@ -268,13 +346,15 @@ export const ModelCapabilityEntrySchema = z.object({
 export const CapabilityCatalogSnapshotSchema = z.object({
   syncedAt: z.string().optional(),
   syncSource: z.string().optional(),
+  syncSourceLabel: z.string().optional(),
   syncSourceUrl: z.string().optional(),
   syncedModelCount: z.number().int().nonnegative().default(0),
-  entries: z.array(ModelCapabilityEntrySchema)
+  entries: z.array(ModelCapabilityEntrySchema),
+  leaderboard: z.array(BenchmarkLeaderboardRowSchema).default([])
 });
 
 export const SyncBenchmarksRequestSchema = z.strictObject({
-  preset: z.enum(["swe-bench"]).optional(),
+  preset: BenchmarkPresetSchema.optional(),
   url: z
     .string()
     .trim()
@@ -287,6 +367,16 @@ export const SyncBenchmarksRequestSchema = z.strictObject({
 export const ReplayRoutingRequestSchema = z.strictObject({
   strategy: AutoRoutingStrategySchema.optional(),
   useEmpiricalCalibration: z.boolean().optional()
+});
+
+export const PreviewRoutingRequestSchema = z.strictObject({
+  prompt: NonEmptyTrimmedString,
+  permission: PermissionLevelSchema.optional(),
+  taskScenario: TaskScenarioSchema.optional(),
+  taskComplexity: TaskComplexitySchema.optional(),
+  decisionConfidence: z.number().min(0).max(1).optional(),
+  decisionSource: NonEmptyTrimmedString.max(80).optional(),
+  decisionReason: NonEmptyTrimmedString.max(300).optional()
 });
 
 export const SubmuxConfigSchema = z
@@ -420,9 +510,6 @@ export const ROUTING_DECISION_SOURCES = [
 ] as const;
 export const RoutingDecisionSourceSchema = z.enum(ROUTING_DECISION_SOURCES);
 
-export const TASK_COMPLEXITIES = ["low", "medium", "high", "extreme"] as const;
-export const TaskComplexitySchema = z.enum(TASK_COMPLEXITIES);
-
 export const RoutingDecisionCandidateSchema = z.object({
   profileId: ProfileIdSchema.optional(),
   backend: NonEmptyTrimmedString,
@@ -524,7 +611,11 @@ export const ModelPerformanceStatsSchema = z.object({
   medianQueuedMs: z.number().int().nonnegative().optional(),
   avgCacheHitRate: z.number().min(0).max(1).optional(),
   positiveFeedback: z.number().int().nonnegative(),
-  negativeFeedback: z.number().int().nonnegative()
+  negativeFeedback: z.number().int().nonnegative(),
+  tooSlowCount: z.number().int().nonnegative().default(0),
+  overthinkingCount: z.number().int().nonnegative().default(0),
+  lowQualityCount: z.number().int().nonnegative().default(0),
+  wrongModelCount: z.number().int().nonnegative().default(0)
 });
 
 export const TelemetrySummarySchema = z.object({
@@ -627,7 +718,12 @@ export const EnqueueRunRequestSchema = z.strictObject({
   async: z.boolean().optional(),
   waitMs: WaitMsSchema.optional(),
   timeoutMs: z.number().int().min(100).max(86_400_000).optional(),
-  idleTimeoutMs: z.number().int().min(100).max(86_400_000).optional()
+  idleTimeoutMs: z.number().int().min(100).max(86_400_000).optional(),
+  taskScenario: TaskScenarioSchema.optional(),
+  taskComplexity: TaskComplexitySchema.optional(),
+  decisionConfidence: z.number().min(0).max(1).optional(),
+  decisionSource: NonEmptyTrimmedString.max(80).optional(),
+  decisionReason: NonEmptyTrimmedString.max(300).optional()
 });
 
 export const WaitRunsRequestSchema = z

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { BENCHMARK_PRESETS, BENCHMARK_PRESET_META } from "../../../src/shared/schema.js";
 import type {
   BackendProbeResult,
+  BenchmarkPreset,
   CapabilityCatalogSnapshot,
   ModelCapabilityEntry,
   ModelCapabilityOverride,
@@ -21,7 +23,7 @@ export interface AgentsViewProps {
   saving: boolean;
   onProbeBackends: (force: boolean) => Promise<void>;
   onSyncBenchmarks: (req?: SyncBenchmarksRequest) => Promise<void>;
-  onSaveConfig: (next: SubmuxConfig) => Promise<void>;
+  onSaveConfig: (next: SubmuxConfig) => Promise<boolean>;
 }
 
 const ALL_SCENARIOS: TaskScenario[] = ["coding", "review", "research", "testing"];
@@ -74,7 +76,11 @@ export function AgentsView({
   const handleSync = async (): Promise<void> => {
     setSyncing(true);
     try {
-      await onSyncBenchmarks({ preset: "swe-bench" });
+      if (config.routing.benchmarkCustomUrl) {
+        await onSyncBenchmarks({ url: config.routing.benchmarkCustomUrl });
+      } else {
+        await onSyncBenchmarks({ preset: config.routing.benchmarkPreset });
+      }
     } finally {
       setSyncing(false);
     }
@@ -106,7 +112,10 @@ export function AgentsView({
   const saveTuneModal = async (): Promise<void> => {
     if (!tuneDraft) return;
     const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+    // Preserve untouched existing override fields (e.g. costEfficiency, note).
+    const existing = config.routing.modelOverrides[tuneDraft.model];
     const override: ModelCapabilityOverride = {
+      ...(existing ?? {}),
       coding: clamp(tuneDraft.coding),
       review: clamp(tuneDraft.review),
       research: clamp(tuneDraft.research),
@@ -115,7 +124,7 @@ export function AgentsView({
       recommendedScenarios: tuneDraft.recommendedScenarios,
       disabledForAuto: tuneDraft.disabledForAuto
     };
-    await onSaveConfig({
+    const ok = await onSaveConfig({
       ...config,
       routing: {
         ...config.routing,
@@ -125,21 +134,25 @@ export function AgentsView({
         }
       }
     });
-    setTuneDraft(null);
+    if (ok) {
+      setTuneDraft(null);
+    }
   };
 
   const resetTuneOverride = async (): Promise<void> => {
     if (!tuneDraft) return;
     const nextOverrides = { ...config.routing.modelOverrides };
     delete nextOverrides[tuneDraft.model];
-    await onSaveConfig({
+    const ok = await onSaveConfig({
       ...config,
       routing: {
         ...config.routing,
         modelOverrides: nextOverrides
       }
     });
-    setTuneDraft(null);
+    if (ok) {
+      setTuneDraft(null);
+    }
   };
 
   const toggleBackendModels = (backendId: string): void => {
@@ -199,18 +212,37 @@ export function AgentsView({
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <section className="smx-panel">
         <div className="smx-section-head">
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              <h2 className="smx-section-title">{a.title}</h2>
-              {capabilities?.syncSource && (
-                <span className="smx-badge smx-badge-info">
-                  {a.syncedBadge(capabilities.syncSource)}
-                </span>
-              )}
-            </div>
-            <div className="smx-muted">{a.desc}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <h2 className="smx-section-title">{a.title}</h2>
+            {capabilities?.syncSourceLabel && (
+              <span className="smx-badge smx-badge-success">
+                {a.syncedBadge(capabilities.syncSourceLabel)}
+              </span>
+            )}
           </div>
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+            <select
+              id="select-agents-benchmark-source"
+              className="smx-select"
+              style={{ width: "210px", maxWidth: "100%" }}
+              value={config.routing.benchmarkPreset}
+              onChange={(e) => {
+                const { benchmarkCustomUrl: _clearCustom, ...restRouting } = config.routing;
+                void onSaveConfig({
+                  ...config,
+                  routing: {
+                    ...restRouting,
+                    benchmarkPreset: e.target.value as BenchmarkPreset
+                  }
+                });
+              }}
+            >
+              {BENCHMARK_PRESETS.map((presetId) => (
+                <option key={presetId} value={presetId}>
+                  {BENCHMARK_PRESET_META[presetId].shortLabel}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               id="btn-sync-benchmarks"

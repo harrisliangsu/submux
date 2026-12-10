@@ -167,6 +167,7 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       "app_get_snapshot",
       "app_get_telemetry",
       "app_open_web_ui",
+      "app_preview_routing",
       "app_probe_backends",
       "app_replay_routing",
       "app_reset_telemetry",
@@ -191,11 +192,13 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
 
     const openUiResult = await client.callTool({ name: "submux_open_ui", arguments: {} });
     expect(openUiResult.isError).not.toBe(true);
-    const openPayload = parseToolJson<{ view: string; snapshot: { config: { enabled: boolean } } }>(
+    const openPayload = parseToolJson<{ view: string; snapshot?: unknown; decisionTools?: unknown }>(
       openUiResult
     );
     expect(openPayload.view).toBe("queue");
-    expect(openPayload.snapshot.config.enabled).toBe(true);
+    // Model-visible submux_open_ui must not leak runs or local skill inventory into LLM context.
+    expect(openPayload.snapshot).toBeUndefined();
+    expect(openPayload.decisionTools).toBeUndefined();
 
     // Verify ui://submux/app.html resource MIME type & self-contained CSP (Invariant 9).
     const { resources } = await client.listResources();
@@ -510,6 +513,26 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       replay.report.golden.before.scenarioMatchRate
     );
     expect(replay.report.golden.after.invalidModelRate).toBe(0);
+
+    // app_preview_routing dry-runs auto routing and preserves host-delegated complexity without mutating queue state.
+    const previewRes = parseToolJson<{
+      preview: {
+        classification: { scenario: string; complexity: string };
+        selected: { backend: string; model: string; reasoningEffort: string; permission: string };
+      };
+    }>(
+      await client.callTool({
+        name: "app_preview_routing",
+        arguments: {
+          prompt: "Perform a strict read-only security audit of the scheduler",
+          taskComplexity: "extreme"
+        }
+      })
+    );
+    expect(previewRes.preview.classification.scenario).toBe("review");
+    expect(previewRes.preview.classification.complexity).toBe("extreme");
+    expect(previewRes.preview.selected.permission).toBe("read-only");
+    expect(previewRes.preview.selected.model).toBeTruthy();
   });
 
   it("compacts oversized snapshots structurally below 512 KiB while preserving active runs and valid DaemonSnapshot shape", () => {
@@ -560,7 +583,29 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
         positiveFeedback: 5,
         negativeFeedback: 1,
         byModelEffort: []
-      }
+      },
+      capabilities: {
+        syncedModelCount: 1400,
+        entries: [],
+        leaderboard: Array.from({ length: 1400 }, (_, i) => ({
+          rank: i + 1,
+          model: `model-${i}`,
+          displayName: `Model Display Name ${i} ${"z".repeat(40)}`,
+          agent: "Agent",
+          headlineScore: 90,
+          headlineUnit: "%",
+          scores: { coding: 90, review: 90, research: 90, testing: 90, speed: 80, costEfficiency: 80 },
+          sourceLabel: "LargeBoard"
+        }))
+      },
+      decisionTools: Array.from({ length: 150 }, (_, i) => ({
+        id: `skill-${i}`,
+        name: `skill-${i}`,
+        description: `Long description ${"d".repeat(220)}`,
+        hosts: ["antigravity", "codex"],
+        skillDir: `/home/user/.codex/skills/skill-${i}`,
+        recommended: i < 3
+      }))
     };
 
     expect(Buffer.byteLength(JSON.stringify(oversized), "utf8")).toBeGreaterThan(

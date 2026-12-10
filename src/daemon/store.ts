@@ -102,6 +102,26 @@ export class RunStore {
     if (fs.existsSync(this.configPath)) {
       const raw = fs.readFileSync(this.configPath, "utf8");
       const parsedJson: unknown = JSON.parse(raw);
+      // Migrate legacy v0.3.0/v0.3.1 non-generic httpFormat aliases cleanly to standard "systemone".
+      if (parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson)) {
+        const root = parsedJson as Record<string, unknown>;
+        const routing =
+          root.routing && typeof root.routing === "object"
+            ? (root.routing as Record<string, unknown>)
+            : undefined;
+        const dp =
+          routing?.decisionProvider && typeof routing.decisionProvider === "object"
+            ? (routing.decisionProvider as Record<string, unknown>)
+            : undefined;
+        if (
+          dp &&
+          typeof dp.httpFormat === "string" &&
+          dp.httpFormat !== "generic" &&
+          dp.httpFormat !== "systemone"
+        ) {
+          dp.httpFormat = "systemone";
+        }
+      }
       return SubmuxConfigSchema.parse(parsedJson);
     }
     const defaults = createDefaultConfig();

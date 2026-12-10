@@ -1,5 +1,6 @@
 import type {
   AutoRoutingStrategy,
+  HostRole,
   ModelCapabilityEntry,
   ModelCapabilityScores,
   ModelPerformanceStats,
@@ -71,32 +72,51 @@ export function applyReasoningEffortCurve(
   };
 }
 
-export function targetEffortRankFor(scenario: TaskScenario, complexity: TaskComplexity): number {
+export function targetEffortRankFor(
+  scenario: TaskScenario,
+  complexity: TaskComplexity,
+  hostRole: HostRole = "sub-full"
+): number {
+  let base: number;
   if (complexity === "low") {
-    return scenario === "research" ? 1 : 1.3;
+    base = scenario === "research" ? 1 : 1.3;
+  } else if (complexity === "medium") {
+    if (scenario === "research") base = 1.5;
+    else if (scenario === "review") base = 2.8;
+    else base = 2.2;
+  } else if (complexity === "high") {
+    if (scenario === "review") base = 4.2;
+    else if (scenario === "research") base = 2.5;
+    else base = 3.2;
+  } else {
+    if (scenario === "review") base = 5.0;
+    else if (scenario === "research") base = 3.2;
+    else base = 4.3;
   }
-  if (complexity === "medium") {
-    if (scenario === "research") return 1.5;
-    if (scenario === "review") return 2.8;
-    return 2.2;
+
+  // Adjust subagent target reasoning effort based on host/subagent division of labor:
+  // - host-plan-sub-exec: host already planned/reasoned -> subagent executes with lighter thinking
+  // - collaborative: shared load -> slight reduction on heavy execution turns
+  // - sub-full: subagent owns both thinking & execution -> full effort target
+  if (hostRole === "host-plan-sub-exec") {
+    const reduction = scenario === "review" ? 0.5 : 1.0;
+    return Math.max(1.0, Number((base - reduction).toFixed(2)));
   }
-  if (complexity === "high") {
-    if (scenario === "review") return 4.2;
-    if (scenario === "research") return 2.5;
-    return 3.2;
+  if (hostRole === "collaborative") {
+    const reduction = complexity === "high" || complexity === "extreme" ? 0.35 : 0.15;
+    return Math.max(1.0, Number((base - reduction).toFixed(2)));
   }
-  if (scenario === "review") return 5.0;
-  if (scenario === "research") return 3.2;
-  return 4.3;
+  return base;
 }
 
 export function computeEffortFit(
   effort: string,
   scenario: TaskScenario,
-  complexity: TaskComplexity
+  complexity: TaskComplexity,
+  hostRole: HostRole = "sub-full"
 ): number {
   const rank = getReasoningEffortRank(effort);
-  const target = targetEffortRankFor(scenario, complexity);
+  const target = targetEffortRankFor(scenario, complexity, hostRole);
   const dist = Math.abs(rank - target);
   const asymmetry = complexity === "low" && rank > target ? 1.35 : 1.0;
   return Math.max(0.15, Number((1 - Math.min(0.85, dist * 0.24 * asymmetry)).toFixed(4)));
@@ -115,33 +135,44 @@ export function buildEmpiricalIndex(
   recentRecords?: readonly TelemetryRecord[]
 ): Map<string, EmpiricalLookup> {
   const map = new Map<string, EmpiricalLookup>();
+  let summaryHasTagCounts = false;
   for (const stat of summary?.byModelEffort ?? []) {
     const key = `${stat.backend}\0${stat.model}\0${stat.reasoningEffort}`;
+    const tooSlow = stat.tooSlowCount ?? 0;
+    const overthinking = stat.overthinkingCount ?? 0;
+    const lowQuality = stat.lowQualityCount ?? 0;
+    const wrongModel = stat.wrongModelCount ?? 0;
+    if (tooSlow + overthinking + lowQuality + wrongModel > 0) {
+      summaryHasTagCounts = true;
+    }
     map.set(key, {
       stats: stat,
-      tooSlowCount: 0,
-      overthinkingCount: 0,
-      lowQualityCount: 0,
-      wrongModelCount: 0
+      tooSlowCount: tooSlow,
+      overthinkingCount: overthinking,
+      lowQualityCount: lowQuality,
+      wrongModelCount: wrongModel
     });
   }
 
-  for (const rec of recentRecords ?? []) {
-    if (!rec.feedback) continue;
-    const key = `${rec.backend}\0${rec.model}\0${rec.reasoningEffort}`;
-    const entry = map.get(key) ?? {
-      tooSlowCount: 0,
-      overthinkingCount: 0,
-      lowQualityCount: 0,
-      wrongModelCount: 0
-    };
-    for (const tag of rec.feedback.tags) {
-      if (tag === "too_slow") entry.tooSlowCount += 1;
-      else if (tag === "overthinking") entry.overthinkingCount += 1;
-      else if (tag === "low_quality") entry.lowQualityCount += 1;
-      else if (tag === "wrong_model") entry.wrongModelCount += 1;
+  // Fallback for legacy summaries without per-tag aggregates
+  if (!summaryHasTagCounts) {
+    for (const rec of recentRecords ?? []) {
+      if (!rec.feedback) continue;
+      const key = `${rec.backend}\0${rec.model}\0${rec.reasoningEffort}`;
+      const entry = map.get(key) ?? {
+        tooSlowCount: 0,
+        overthinkingCount: 0,
+        lowQualityCount: 0,
+        wrongModelCount: 0
+      };
+      for (const tag of rec.feedback.tags) {
+        if (tag === "too_slow") entry.tooSlowCount += 1;
+        else if (tag === "overthinking") entry.overthinkingCount += 1;
+        else if (tag === "low_quality") entry.lowQualityCount += 1;
+        else if (tag === "wrong_model") entry.wrongModelCount += 1;
+      }
+      map.set(key, entry);
     }
-    map.set(key, entry);
   }
 
   return map;
@@ -203,6 +234,7 @@ export function scoreCandidateCombination(params: {
   scenario: TaskScenario;
   complexity: TaskComplexity;
   strategy: AutoRoutingStrategy;
+  hostRole?: HostRole;
   enableEmpiricalCalibration: boolean;
   empiricalMinSamples: number;
   empiricalLookup?: EmpiricalLookup;
@@ -214,15 +246,27 @@ export function scoreCandidateCombination(params: {
     scenario,
     complexity,
     strategy,
+    hostRole = "sub-full",
     enableEmpiricalCalibration,
     empiricalMinSamples,
     empiricalLookup
   } = params;
 
   const weights = STRATEGY_WEIGHTS[strategy];
-  const effScores = applyReasoningEffortCurve(capability.scores, effort);
+  const curvedScores = applyReasoningEffortCurve(capability.scores, effort);
+  const measuredEffort = capability.effortScores?.[effort.toLowerCase()];
+  const effScores: ModelCapabilityScores = measuredEffort
+    ? {
+        coding: measuredEffort.coding ?? curvedScores.coding,
+        review: measuredEffort.review ?? curvedScores.review,
+        research: measuredEffort.research ?? curvedScores.research,
+        testing: measuredEffort.testing ?? curvedScores.testing,
+        speed: measuredEffort.speed ?? curvedScores.speed,
+        costEfficiency: measuredEffort.costEfficiency ?? curvedScores.costEfficiency
+      }
+    : curvedScores;
   const scenarioRaw = effScores[scenario];
-  const effortFit = computeEffortFit(effort, scenario, complexity);
+  const effortFit = computeEffortFit(effort, scenario, complexity, hostRole);
   const scenarioBonus = capability.recommendedScenarios.includes(scenario) ? 0.035 : 0;
 
   const emp = enableEmpiricalCalibration

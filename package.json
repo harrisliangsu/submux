@@ -1,6 +1,6 @@
 {
   "name": "submux",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Cross-host MCP Subagent Router & Concurrency Control Plane",
   "type": "module",
   "engines": {

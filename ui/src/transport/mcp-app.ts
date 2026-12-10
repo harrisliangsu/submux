@@ -9,7 +9,9 @@ import type {
   BackendProbeResult,
   CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  PreviewRoutingRequest,
   ReplayRoutingRequest,
+  RoutingPreviewResult,
   RoutingReplayReport,
   RunRecord,
   SubmitFeedbackRequest,
@@ -82,7 +84,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.3.1" },
+      { name: "submux", version: "0.3.2" },
       {},
       { autoResize: true }
     );
@@ -271,14 +273,32 @@ export class McpAppTransport implements TransportAdapter {
     syncedCount: number;
     syncedAt: string;
     syncSource: string;
+    syncSourceLabel?: string;
     capabilities: CapabilityCatalogSnapshot;
   }> {
     return this.callTool<{
       syncedCount: number;
       syncedAt: string;
       syncSource: string;
+      syncSourceLabel?: string;
       capabilities: CapabilityCatalogSnapshot;
     }>("app_sync_benchmarks", { ...req });
+  }
+
+  public async previewRouting(
+    req: PreviewRoutingRequest
+  ): Promise<{ preview: RoutingPreviewResult }> {
+    return this.callTool<{ preview: RoutingPreviewResult }>("app_preview_routing", {
+      prompt: req.prompt,
+      ...(req.permission !== undefined ? { permission: req.permission } : {}),
+      ...(req.taskScenario !== undefined ? { taskScenario: req.taskScenario } : {}),
+      ...(req.taskComplexity !== undefined ? { taskComplexity: req.taskComplexity } : {}),
+      ...(req.decisionConfidence !== undefined
+        ? { decisionConfidence: req.decisionConfidence }
+        : {}),
+      ...(req.decisionSource !== undefined ? { decisionSource: req.decisionSource } : {}),
+      ...(req.decisionReason !== undefined ? { decisionReason: req.decisionReason } : {})
+    });
   }
 
   public async replayRouting(

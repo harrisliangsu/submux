@@ -24,7 +24,6 @@ function parseSkillFrontmatter(content: string): { name?: string; description?: 
   const nameMatch = /^name:\s*(.+)$/m.exec(block);
   const name = nameMatch?.[1]?.trim().replace(/^["']|["']$/g, "");
 
-  // Extract single-line or folded/block `description:`.
   let description: string | undefined;
   const lines = block.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -53,40 +52,25 @@ function parseSkillFrontmatter(content: string): { name?: string; description?: 
   };
 }
 
-function findPrimaryExecutableScript(skillDir: string): string | undefined {
-  const scriptsDir = path.join(skillDir, "scripts");
-  if (!fs.existsSync(scriptsDir)) return undefined;
-  try {
-    const entries = fs.readdirSync(scriptsDir, { withFileTypes: true });
-    // Prefer explicit decision/classifier scripts first.
-    const candidates = entries
-      .filter((e) => e.isFile() && /\.(py|mjs|js|sh)$/i.test(e.name) && !e.name.startsWith("__") && !/credentials/i.test(e.name))
-      .map((e) => e.name)
-      .sort((a, b) => {
-        const score = (n: string) =>
-          /decision|systemone|classify|route/i.test(n) ? 0 : 1;
-        return score(a) - score(b) || a.localeCompare(b);
-      });
-    return candidates[0] ? path.join(scriptsDir, candidates[0]) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-const DECISION_NAME_REGEX =
-  /(decision|system[-_]?one|\bjev\b|typesafe|classif|triage|judge|prompt[-_]?rout)/i;
+// Generic semantic hint for sorting decision-oriented skills first in the picker;
+// never filters out other skills and contains zero vendor/private skill names.
+const DECISION_NAME_HINT_REGEX =
+  /(decision|system[-_ ]?one|classif|triage|judge|prompt[-_ ]?rout|typesafe)/i;
+const DECISION_DESC_HINT_REGEX =
+  /(system\s*one|typed\s+question|prompt\s*rout|task\s*classif|决策判断|决策模型|任务打标)/i;
 
 /**
- * Discovers locally installed decision-capable Agent skills/tools across
- * Antigravity, Codex CLI, Claude Code, and Cursor skill directories.
- * Deduplicates by skill name (merging hosts) and never reads or returns secrets.
+ * Dynamically scans locally installed Agent skills across Antigravity, Codex CLI,
+ * Claude Code, and Cursor skill directories.
+ *
+ * - Zero hardcoded skill names, URLs, or credential env vars.
+ * - Never guesses or executes arbitrary files inside skill directories.
+ * - Deduplicates by skill name (merging hosts) and skips `submux` itself.
  */
 export function discoverLocalDecisionTools(options: {
   homeDir?: string;
-  env?: NodeJS.ProcessEnv;
 } = {}): DiscoveredDecisionTool[] {
   const homeDir = options.homeDir ?? os.homedir();
-  const env = options.env ?? process.env;
   const roots = getDefaultSkillRoots(homeDir);
 
   const bySkillName = new Map<
@@ -96,7 +80,7 @@ export function discoverLocalDecisionTools(options: {
       description: string;
       skillDir: string;
       hosts: Set<string>;
-      scriptPath?: string;
+      recommended: boolean;
     }
   >();
 
@@ -130,26 +114,24 @@ export function discoverLocalDecisionTools(options: {
       }
 
       const fm = parseSkillFrontmatter(rawMd);
-      const name = fm.name || entry.name;
+      const name = (fm.name || entry.name).trim();
       const key = name.toLowerCase();
-      const description = fm.description || "";
-
-      const isKnownDecisionSkill =
-        key === "servo-decision" ||
-        key === "typesafe-ai" ||
-        DECISION_NAME_REGEX.test(name);
-      if (!isKnownDecisionSkill) {
+      if (!key || key === "submux") {
         continue;
       }
 
-      const scriptPath = findPrimaryExecutableScript(realDir);
+      const description = fm.description || "";
+      const recommended =
+        DECISION_NAME_HINT_REGEX.test(name) || DECISION_DESC_HINT_REGEX.test(description);
+
       const existing = bySkillName.get(key);
       if (existing) {
         existing.hosts.add(root.host);
-        // Prefer the copy that includes a runnable script if the first copy did not.
-        if (!existing.scriptPath && scriptPath) {
-          existing.skillDir = realDir;
-          existing.scriptPath = scriptPath;
+        if (!existing.description && description) {
+          existing.description = description;
+        }
+        if (recommended) {
+          existing.recommended = true;
         }
         continue;
       }
@@ -159,82 +141,24 @@ export function discoverLocalDecisionTools(options: {
         description,
         skillDir: realDir,
         hosts: new Set([root.host]),
-        ...(scriptPath ? { scriptPath } : {})
+        recommended
       });
     }
   }
 
-  const tools: DiscoveredDecisionTool[] = [];
+  const tools: DiscoveredDecisionTool[] = Array.from(bySkillName.values()).map((item) => ({
+    id: item.name,
+    name: item.name,
+    description: item.description,
+    hosts: Array.from(item.hosts).sort(),
+    skillDir: item.skillDir,
+    recommended: item.recommended
+  }));
 
-  for (const item of bySkillName.values()) {
-    const hosts = Array.from(item.hosts).sort();
-
-    if (item.name === "servo-decision") {
-      const apiScript = path.join(item.skillDir, "scripts", "servo_decision_api.py");
-      const hasScript = fs.existsSync(apiScript);
-      const hasEnvToken = Boolean(env.HMBA_PROD_TOKEN || env.HMBA_API_TOKEN || env.HMBA_OPENAPI_KEY);
-      const hasCredFile =
-        fs.existsSync(path.join(homeDir, ".hmba", "cloudagent", "env", "hmba_openapi_token.v1.env")) ||
-        fs.existsSync(path.join(homeDir, ".servo", "current"));
-      const available = hasScript;
-      tools.push({
-        id: "servo-decision",
-        name: "servo-decision",
-        displayName: "/servo-decision (System One)",
-        kind: "servo-decision-skill",
-        description:
-          item.description ||
-          "调用本机 servo-decision 技能脚本（System One choice/score/noul，不传 model，自动读取预置凭证）。",
-        hosts,
-        skillDir: item.skillDir,
-        ...(hasScript ? { scriptPath: apiScript } : {}),
-        defaultEndpointUrl: "https://hmba-claw.alibaba-inc.com",
-        defaultTokenEnvVar: env.HMBA_PROD_TOKEN ? "HMBA_PROD_TOKEN" : "HMBA_API_TOKEN",
-        available,
-        credentialReady: hasEnvToken || hasCredFile
-      });
-      continue;
-    }
-
-    if (item.name === "typesafe-ai") {
-      const hasApiKey = Boolean(env.TYPESAFE_API_KEY);
-      tools.push({
-        id: "typesafe-ai",
-        name: "typesafe-ai",
-        displayName: "/typesafe-ai (TypeSafe Jev)",
-        kind: "typesafe-ai-skill",
-        description:
-          item.description ||
-          "TypeSafe / Jev System One 官方接口（choice/score/noul，显式选择后使用环境变量 TYPESAFE_API_KEY 调用）。",
-        hosts,
-        skillDir: item.skillDir,
-        defaultEndpointUrl: "https://api.typesafe.ai/v1/ask",
-        defaultTokenEnvVar: "TYPESAFE_API_KEY",
-        available: true,
-        credentialReady: hasApiKey
-      });
-      continue;
-    }
-
-    // Generic local decision skill (only runnable directly if a script was detected)
-    tools.push({
-      id: item.name,
-      name: item.name,
-      displayName: `/${item.name}`,
-      kind: "custom-skill",
-      description: item.description || `Local Agent skill at ${item.skillDir}`,
-      hosts,
-      skillDir: item.skillDir,
-      ...(item.scriptPath ? { scriptPath: item.scriptPath } : {}),
-      available: Boolean(item.scriptPath),
-      credentialReady: true
-    });
-  }
-
-  // Sort: servo-decision first, typesafe-ai second, then available custom skills alphabetically.
-  const rank = (kind: DiscoveredDecisionTool["kind"]): number =>
-    kind === "servo-decision-skill" ? 0 : kind === "typesafe-ai-skill" ? 1 : 2;
-
-  tools.sort((a, b) => rank(a.kind) - rank(b.kind) || a.name.localeCompare(b.name));
+  tools.sort(
+    (a, b) =>
+      Number(b.recommended) - Number(a.recommended) ||
+      a.name.localeCompare(b.name)
+  );
   return tools;
 }

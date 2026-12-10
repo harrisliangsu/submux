@@ -5,7 +5,7 @@ description: Delegate coding, review, research, and testing subtasks through the
 
 # `submux` Subagent Routing & Concurrency Workflow
 
-`submux` routes subtasks to configured local subagent backends (v0.1: Codex CLI) through a single shared local daemon (`submuxd`) with global concurrency limits, FIFO queuing, and same-workspace write serialization.
+`submux` routes subtasks to configured local subagent backends through a single shared local daemon (`submuxd`) with global concurrency limits, FIFO queuing, and same-workspace write serialization.
 
 ## 1. Check Policy Before Delegating
 
@@ -14,8 +14,13 @@ Before calling `submux_run`, call `submux_status` (once per session or when unsu
 - `triggerMode`:
   - **`explicit`**: Delegate **only** when the user explicitly asks to invoke an external subagent / Codex / `submux`.
   - **`profile`** *(recommended default)*: Delegate **only** using an enabled Profile listed in `enabledProfiles` (`coding`, `review`, `research`, `testing`, or user-defined custom profiles). Never retry a disabled profile (`PROFILE_DISABLED`).
-  - **`auto`** *(Smart Auto Routing)*: Autonomously delegate well-scoped subtasks; omit `profile` (or pass `profile: "auto"`) to let `submuxd` classify scenario & complexity, score probed `(model, reasoningEffort)` pairs via capability priors + local telemetry calibration, and enforce permission ceilings automatically.
-- `concurrency`, `routing`, & `enabledProfiles`: Pick the matching Profile in `profile` mode, or omit `profile` in `auto` mode.
+  - **`auto`** *(Smart Auto Routing)*: Autonomously delegate well-scoped subtasks; omit `profile` (or pass `profile: "auto"`) to let `submuxd` classify scenario & complexity, score probed `(model, reasoningEffort)` pairs via synced benchmarks + local telemetry calibration, and enforce permission ceilings automatically.
+- `routing.hostRole` *(Host / Subagent Division of Labor)*:
+  - **`host-plan-sub-exec`**: You (the host Agent) perform architecture analysis, design, and task decomposition first, then hand concrete, well-scoped execution instructions to `submux_run` (auto-routing shifts its target reasoning effort preference lower to reduce redundant thinking).
+  - **`sub-full`**: Act as a lightweight dispatcher/coordinator and delegate end-to-end thinking + execution directly to `submux_run` (subagent receives full complexity-matched reasoning effort).
+  - **`collaborative`**: Participate actively alongside subagents—handle quick local work or synthesis yourself while delegating parallel/specialized subtasks or second-opinion reviews via `submux_run`.
+- `routing.preferredDecisionSkill` *(Optional Host-Agent Skill Delegation)*:
+  - When `triggerMode === "auto"` and `routing.preferredDecisionSkill` is present (e.g. `{ name: "<skill>" }`), invoke that installed local skill following its own `SKILL.md` (preserving its own auth, endpoint, and flags) to classify `taskScenario` (`coding|review|research|testing`) and `taskComplexity` (`low|medium|high|extreme`), then pass `taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource: "skill:<name>"`, and `decisionReason` into `submux_run`.
 
 ## 2. Dispatching & Waiting Cleanly
 
@@ -41,4 +46,4 @@ Never work around or hide structured errors from `submux`:
 
 ## 4. Visual Console
 
-- Call `submux_open_ui({})` when the user wants to inspect live queues, streaming logs, file diffs, or adjust Profiles and concurrency settings (or tell terminal-host users to run `submux ui`).
+- Call `submux_open_ui({})` when the user wants to inspect live queues, streaming logs, file diffs, or adjust Profiles, benchmarks, and concurrency settings (or tell terminal-host users to run `submux ui`).
