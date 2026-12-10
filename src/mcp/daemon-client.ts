@@ -190,6 +190,14 @@ export class DaemonClient {
     throw new SubmuxError("INTERNAL_ERROR", "Daemon request exhausted retries.", 500);
   }
 
+  public async getWebUiUrl(): Promise<{ url: string; port: number }> {
+    const lock = await this.getLock();
+    return {
+      url: `http://127.0.0.1:${lock.port}/#token=${lock.token}`,
+      port: lock.port
+    };
+  }
+
   public async getHealth(): Promise<DaemonHealthResponse> {
     return this.requestJson<DaemonHealthResponse>("GET", "/health");
   }

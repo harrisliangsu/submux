@@ -7,7 +7,7 @@ import type {
 } from "../../../src/shared/types.js";
 
 export type TransportMode = "mcp-app" | "http-daemon";
-export type SubmuxViewId = "queue" | "profiles" | "settings";
+export type SubmuxViewId = "queue" | "profiles" | "agents" | "settings";
 
 export interface RunDetailResponse {
   run: RunRecord;
@@ -26,6 +26,7 @@ export interface TransportAdapter {
   disconnect(): void;
   onInitialOpen?(listener: (ctx: InitialOpenContext) => void): () => void;
   onLiveUpdate?(listener: () => void): () => void;
+  onHostLocaleChange?(listener: (locale: string) => void): () => void;
   getSnapshot(): Promise<DaemonSnapshot>;
   getRunDetail(
     runId: string,
@@ -35,6 +36,7 @@ export interface TransportAdapter {
   probeBackends(force?: boolean): Promise<Record<string, BackendProbeResult>>;
   cancelRun(runId: string): Promise<{ cancelled: boolean; run: RunRecord }>;
   clearFinished(): Promise<{ removedRunIds: string[]; removedSessionIds: string[] }>;
+  openWebUi?(): Promise<{ url: string; opened: boolean }>;
 }
 
 interface BrowserWindowLike {

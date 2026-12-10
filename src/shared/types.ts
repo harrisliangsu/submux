@@ -21,10 +21,13 @@ import {
   type SubmuxConfigSchema,
   type SubmuxErrorCodeSchema,
   type TriggerModeSchema,
+  type UiConfigSchema,
+  type UiLocaleSchema,
   type WaitRunsRequestSchema
 } from "./schema.js";
 
 export type TriggerMode = z.infer<typeof TriggerModeSchema>;
+export type UiLocale = z.infer<typeof UiLocaleSchema>;
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;
 export type RunStatus = z.infer<typeof RunStatusSchema>;
 export type RunStreamEventType = z.infer<typeof RunStreamEventTypeSchema>;
@@ -34,6 +37,7 @@ export type ProfileConfig = z.infer<typeof ProfileSchema>;
 export type ConcurrencyConfig = z.infer<typeof ConcurrencyConfigSchema>;
 export type DefaultsConfig = z.infer<typeof DefaultsConfigSchema>;
 export type DaemonRuntimeConfig = z.infer<typeof DaemonRuntimeConfigSchema>;
+export type UiConfig = z.infer<typeof UiConfigSchema>;
 export type SubmuxConfig = z.infer<typeof SubmuxConfigSchema>;
 
 export type RunUsage = z.infer<typeof RunUsageSchema>;

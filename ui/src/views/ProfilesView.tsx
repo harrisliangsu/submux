@@ -7,9 +7,12 @@ import type {
   TriggerMode
 } from "../../../src/shared/types.js";
 
+import type { UiMessages } from "../i18n.js";
+
 export interface ProfilesViewProps {
   config: SubmuxConfig;
   backends: Record<string, BackendProbeResult>;
+  messages: UiMessages;
   saving: boolean;
   onSaveConfig: (next: SubmuxConfig) => Promise<void>;
 }
@@ -21,29 +24,9 @@ const PERMISSION_OPTIONS: PermissionLevel[] = [
   "full-access"
 ];
 
-const FALLBACK_EFFORTS = ["minimal", "low", "medium", "high", "max"];
+const TRIGGER_MODES_ORDER: TriggerMode[] = ["explicit", "profile", "auto"];
 
-const TRIGGER_MODE_META: Array<{
-  mode: TriggerMode;
-  label: string;
-  desc: string;
-}> = [
-  {
-    mode: "explicit",
-    label: "Explicit Only",
-    desc: "Delegate only when the user explicitly requests an external subagent."
-  },
-  {
-    mode: "profile",
-    label: "Profile Routing (Recommended)",
-    desc: "Only enabled profiles may run; disabled profiles are hard-rejected with PROFILE_DISABLED."
-  },
-  {
-    mode: "auto",
-    label: "Autonomous",
-    desc: "Host agent decides when to delegate following the installed SKILL.md policy."
-  }
-];
+const FALLBACK_EFFORTS = ["minimal", "low", "medium", "high", "max"];
 
 function getModelChoices(
   backendId: string,
@@ -61,12 +44,42 @@ function getModelChoices(
   return list;
 }
 
+function formatAgentLabel(backendId: string): string {
+  if (backendId === "codex") return "Codex CLI";
+  if (backendId === "claude") return "Claude Code CLI";
+  if (backendId === "direct-api") return "Direct-API";
+  return backendId;
+}
+
+function generateProfileId(name: string, existingProfiles: ProfileConfig[]): string {
+  const used = new Set(existingProfiles.map((p) => p.id.toLowerCase()));
+  const asciiSlug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+
+  const base = asciiSlug.length >= 2 && /^[a-z0-9]/.test(asciiSlug) ? asciiSlug : "custom";
+  if (!used.has(base)) {
+    return base;
+  }
+  for (let suffix = 2; suffix < 10_000; suffix++) {
+    const candidate = `${base}-${suffix}`;
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `custom-${Date.now().toString(36)}`;
+}
+
 export function ProfilesView({
   config,
   backends,
+  messages,
   saving,
   onSaveConfig
 }: ProfilesViewProps) {
+  const pm = messages.profiles;
   const [editingProfile, setEditingProfile] = useState<ProfileConfig | null>(null);
   const [isNewProfile, setIsNewProfile] = useState(false);
 
@@ -113,13 +126,16 @@ export function ProfilesView({
 
   const saveModalProfile = async (): Promise<void> => {
     if (!editingProfile) return;
-    const trimmedId = editingProfile.id.trim();
     const trimmedName = editingProfile.name.trim();
-    if (!trimmedId || !trimmedName) return;
+    if (!trimmedName) return;
+
+    const resolvedId = isNewProfile
+      ? generateProfileId(trimmedName, config.profiles)
+      : editingProfile.id.trim();
 
     const normalized: ProfileConfig = {
       ...editingProfile,
-      id: trimmedId,
+      id: resolvedId,
       name: trimmedName,
       whenToUse: editingProfile.whenToUse.trim()
     };
@@ -137,37 +153,36 @@ export function ProfilesView({
       <section className="smx-panel">
         <div className="smx-section-head">
           <div>
-            <h2 className="smx-section-title">Trigger Mode</h2>
-            <div className="smx-muted">
-              Controls when host agents are permitted to delegate tasks through submux.
-            </div>
+            <h2 className="smx-section-title">{pm.triggerTitle}</h2>
+            <div className="smx-muted">{pm.triggerDesc}</div>
           </div>
-          {saving && <span className="smx-badge smx-badge-info">Saving...</span>}
+          {saving && <span className="smx-badge smx-badge-info">{pm.saving}</span>}
         </div>
 
         <div className="smx-grid-3">
-          {TRIGGER_MODE_META.map((item) => (
-            <button
-              key={item.mode}
-              type="button"
-              id={`trigger-mode-${item.mode}`}
-              className={`smx-mode-card${config.triggerMode === item.mode ? " is-selected" : ""}`}
-              onClick={() => void updateTriggerMode(item.mode)}
-            >
-              <strong style={{ fontSize: "12.5px" }}>{item.label}</strong>
-              <span className="smx-muted">{item.desc}</span>
-            </button>
-          ))}
+          {TRIGGER_MODES_ORDER.map((mode) => {
+            const item = pm.triggerModes[mode];
+            return (
+              <button
+                key={mode}
+                type="button"
+                id={`trigger-mode-${mode}`}
+                className={`smx-mode-card${config.triggerMode === mode ? " is-selected" : ""}`}
+                onClick={() => void updateTriggerMode(mode)}
+              >
+                <strong style={{ fontSize: "12.5px" }}>{item.label}</strong>
+                <span className="smx-muted">{item.desc}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
       <section className="smx-panel">
         <div className="smx-section-head">
           <div>
-            <h2 className="smx-section-title">Routing Profiles ({config.profiles.length})</h2>
-            <div className="smx-muted">
-              Each Profile pins backend, model, reasoning effort, and permission ceiling with zero silent fallback.
-            </div>
+            <h2 className="smx-section-title">{pm.profilesTitle(config.profiles.length)}</h2>
+            <div className="smx-muted">{pm.profilesDesc}</div>
           </div>
           <button
             type="button"
@@ -175,7 +190,7 @@ export function ProfilesView({
             className="smx-btn smx-btn-primary"
             onClick={openCreateModal}
           >
-            + New Profile
+            {pm.newProfile}
           </button>
         </div>
 
@@ -197,8 +212,7 @@ export function ProfilesView({
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                       <strong>{profile.name}</strong>
-                      <code className="smx-badge smx-mono">{profile.id}</code>
-                      {profile.builtin && <span className="smx-badge">Built-in</span>}
+                      {profile.builtin && <span className="smx-badge">{pm.builtinBadge}</span>}
                     </div>
                     {profile.whenToUse && (
                       <div className="smx-muted" style={{ marginTop: "3px" }}>
@@ -207,7 +221,7 @@ export function ProfilesView({
                     )}
                   </div>
 
-                  <label className="smx-switch" title="Enable or disable this profile">
+                  <label className="smx-switch" title={pm.toggleProfileTitle}>
                     <input
                       type="checkbox"
                       id={`toggle-profile-${profile.id}`}
@@ -222,7 +236,7 @@ export function ProfilesView({
 
                 <div className="smx-grid-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}>
                   <label className="smx-label">
-                    Model
+                    {pm.modelLabel}
                     <select
                       className="smx-select smx-mono"
                       value={profile.model}
@@ -248,7 +262,7 @@ export function ProfilesView({
                   </label>
 
                   <label className="smx-label">
-                    Reasoning Effort
+                    {pm.effortLabel}
                     <select
                       className="smx-select smx-mono"
                       value={profile.reasoningEffort}
@@ -265,7 +279,7 @@ export function ProfilesView({
                   </label>
 
                   <label className="smx-label">
-                    Permission
+                    {pm.permissionLabel}
                     <select
                       className="smx-select"
                       value={profile.permission}
@@ -277,7 +291,7 @@ export function ProfilesView({
                     >
                       {PERMISSION_OPTIONS.map((perm) => (
                         <option key={perm} value={perm}>
-                          {perm}
+                          {messages.permissions[perm]}
                         </option>
                       ))}
                     </select>
@@ -285,22 +299,26 @@ export function ProfilesView({
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="smx-muted smx-mono">backend: {profile.backend}</span>
+                  <span className="smx-muted">
+                    {pm.backendPrefix}: {formatAgentLabel(profile.backend)}
+                  </span>
                   <div style={{ display: "flex", gap: "6px" }}>
                     <button
                       type="button"
                       className="smx-btn smx-btn-ghost"
+                      data-action="edit-profile"
                       onClick={() => openEditModal(profile)}
                     >
-                      Edit
+                      {pm.edit}
                     </button>
                     {!profile.builtin && (
                       <button
                         type="button"
                         className="smx-btn smx-btn-danger"
+                        data-action="delete-profile"
                         onClick={() => void deleteCustomProfile(profile.id)}
                       >
-                        Delete
+                        {pm.delete}
                       </button>
                     )}
                   </div>
@@ -315,30 +333,17 @@ export function ProfilesView({
         <div className="smx-modal-backdrop" role="dialog" aria-modal="true">
           <div className="smx-modal">
             <h3 className="smx-section-title">
-              {isNewProfile ? "Create Custom Profile" : `Edit Profile: ${editingProfile.id}`}
+              {isNewProfile ? pm.modalCreateTitle : pm.modalEditTitle(editingProfile.name)}
             </h3>
 
             <label className="smx-label">
-              Profile ID (slug)
-              <input
-                id="modal-profile-id"
-                className="smx-input smx-mono"
-                value={editingProfile.id}
-                disabled={!isNewProfile}
-                placeholder="e.g. docs-writer"
-                onChange={(e) =>
-                  setEditingProfile({ ...editingProfile, id: e.target.value })
-                }
-              />
-            </label>
-
-            <label className="smx-label">
-              Display Name
+              {pm.modalNameLabel}
               <input
                 id="modal-profile-name"
                 className="smx-input"
                 value={editingProfile.name}
-                placeholder="e.g. Documentation & Release Notes"
+                placeholder={pm.modalNamePlaceholder}
+                autoFocus
                 onChange={(e) =>
                   setEditingProfile({ ...editingProfile, name: e.target.value })
                 }
@@ -346,13 +351,13 @@ export function ProfilesView({
             </label>
 
             <label className="smx-label">
-              When To Use
+              {pm.modalWhenLabel}
               <textarea
                 id="modal-profile-when"
                 className="smx-textarea"
                 rows={2}
                 value={editingProfile.whenToUse}
-                placeholder="Guidance shown to host agents when selecting this profile"
+                placeholder={pm.modalWhenPlaceholder}
                 onChange={(e) =>
                   setEditingProfile({ ...editingProfile, whenToUse: e.target.value })
                 }
@@ -379,7 +384,7 @@ export function ProfilesView({
               return (
                 <div className="smx-grid-3" style={{ gridTemplateColumns: "1fr 1fr" }}>
                   <label className="smx-label">
-                    Model
+                    {pm.modelLabel}
                     <select
                       className="smx-select smx-mono"
                       value={editingProfile.model}
@@ -406,7 +411,7 @@ export function ProfilesView({
                   </label>
 
                   <label className="smx-label">
-                    Reasoning Effort
+                    {pm.effortLabel}
                     <select
                       className="smx-select smx-mono"
                       value={editingProfile.reasoningEffort}
@@ -429,7 +434,7 @@ export function ProfilesView({
             })()}
 
             <label className="smx-label">
-              Permission Level
+              {pm.modalPermissionLabel}
               <select
                 className="smx-select"
                 value={editingProfile.permission}
@@ -442,7 +447,7 @@ export function ProfilesView({
               >
                 {PERMISSION_OPTIONS.map((perm) => (
                   <option key={perm} value={perm}>
-                    {perm}
+                    {messages.permissions[perm]}
                   </option>
                 ))}
               </select>
@@ -454,16 +459,16 @@ export function ProfilesView({
                 className="smx-btn"
                 onClick={() => setEditingProfile(null)}
               >
-                Cancel
+                {pm.cancel}
               </button>
               <button
                 type="button"
                 id="btn-save-profile-modal"
                 className="smx-btn smx-btn-primary"
-                disabled={!editingProfile.id.trim() || !editingProfile.name.trim() || saving}
+                disabled={!editingProfile.name.trim() || saving}
                 onClick={() => void saveModalProfile()}
               >
-                {saving ? "Saving..." : "Save Profile"}
+                {saving ? pm.saving : pm.saveProfile}
               </button>
             </div>
           </div>

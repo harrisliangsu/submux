@@ -6,6 +6,9 @@ export const SUBMUX_VERSION = "0.1.0";
 export const TRIGGER_MODES = ["explicit", "profile", "auto"] as const;
 export const TriggerModeSchema = z.enum(TRIGGER_MODES);
 
+export const UI_LOCALES = ["zh-CN", "en", "auto"] as const;
+export const UiLocaleSchema = z.enum(UI_LOCALES);
+
 export const PERMISSION_LEVELS = [
   "read-only",
   "workspace-write",
@@ -129,6 +132,12 @@ export const DaemonRuntimeConfigSchema = z.strictObject({
 
 export const DEFAULT_DAEMON_RUNTIME_CONFIG = DaemonRuntimeConfigSchema.parse({});
 
+export const UiConfigSchema = z.strictObject({
+  locale: UiLocaleSchema.default("zh-CN")
+});
+
+export const DEFAULT_UI_CONFIG = UiConfigSchema.parse({});
+
 export const SubmuxConfigSchema = z
   .strictObject({
     schemaVersion: z.literal(SUBMUX_CONFIG_SCHEMA_VERSION).default(SUBMUX_CONFIG_SCHEMA_VERSION),
@@ -147,6 +156,7 @@ export const SubmuxConfigSchema = z
       allowCallerOverride: false
     }),
     daemon: DaemonRuntimeConfigSchema.default(DEFAULT_DAEMON_RUNTIME_CONFIG),
+    ui: UiConfigSchema.default(DEFAULT_UI_CONFIG),
     profiles: z.array(ProfileSchema).min(1)
   })
   .superRefine((cfg, ctx) => {
@@ -235,6 +245,7 @@ export function createDefaultConfig(): z.infer<typeof SubmuxConfigSchema> {
       allowCallerOverride: false
     },
     daemon: DEFAULT_DAEMON_RUNTIME_CONFIG,
+    ui: DEFAULT_UI_CONFIG,
     profiles: createBuiltinProfiles()
   });
 }

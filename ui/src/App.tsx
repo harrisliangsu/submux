@@ -4,6 +4,7 @@ import type {
   DaemonSnapshot,
   SubmuxConfig
 } from "../../src/shared/types.js";
+import { getUiMessages, resolveUiLocale } from "./i18n.js";
 import {
   detectTransportMode,
   extractHashToken,
@@ -12,6 +13,7 @@ import {
 } from "./transport/index.js";
 import { HttpDaemonTransport } from "./transport/http-daemon.js";
 import { McpAppTransport } from "./transport/mcp-app.js";
+import { AgentsView } from "./views/AgentsView.js";
 import { ProfilesView } from "./views/ProfilesView.js";
 import { QueueView } from "./views/QueueView.js";
 import { SettingsView } from "./views/SettingsView.js";
@@ -22,6 +24,7 @@ export function App() {
 
   const [manualToken, setManualToken] = useState(initialToken ?? "");
   const [authToken, setAuthToken] = useState(initialToken ?? "");
+  const [hostLocale, setHostLocale] = useState<string | undefined>(undefined);
   const [activeView, setActiveView] = useState<SubmuxViewId>("queue");
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<DaemonSnapshot | null>(null);
@@ -32,6 +35,18 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const transportRef = useRef<TransportAdapter | null>(null);
+
+  const resolvedLocale = useMemo(
+    () => resolveUiLocale(snapshot?.config.ui?.locale, hostLocale),
+    [snapshot?.config.ui?.locale, hostLocale]
+  );
+  const t = useMemo(() => getUiMessages(resolvedLocale), [resolvedLocale]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = resolvedLocale;
+    }
+  }, [resolvedLocale]);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -98,6 +113,16 @@ export function App() {
       );
     }
 
+    if (transport.onHostLocaleChange) {
+      unsubs.push(
+        transport.onHostLocaleChange((locale) => {
+          if (!cancelled) {
+            setHostLocale(locale);
+          }
+        })
+      );
+    }
+
     const bootstrap = async (): Promise<void> => {
       try {
         await transport.connect();
@@ -147,7 +172,8 @@ export function App() {
       try {
         const saved = await transport.saveConfig(nextConfig);
         setSnapshot((prev) => (prev ? { ...prev, config: saved } : prev));
-        showNotice("Configuration saved");
+        const nextMessages = getUiMessages(resolveUiLocale(saved.ui?.locale, hostLocale));
+        showNotice(nextMessages.app.noticeSaved);
         await refreshSnapshot();
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -155,7 +181,7 @@ export function App() {
         setSaving(false);
       }
     },
-    [refreshSnapshot, showNotice]
+    [hostLocale, refreshSnapshot, showNotice]
   );
 
   const handleProbeBackends = useCallback(
@@ -166,12 +192,12 @@ export function App() {
       try {
         const probed = await transport.probeBackends(force);
         setBackends(probed);
-        showNotice("Backend probe updated");
+        showNotice(t.app.noticeProbeUpdated);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [showNotice]
+    [showNotice, t.app.noticeProbeUpdated]
   );
 
   const handleCancelRun = useCallback(
@@ -181,13 +207,13 @@ export function App() {
       setError(null);
       try {
         await transport.cancelRun(runId);
-        showNotice(`Stopped ${runId}`);
+        showNotice(t.app.noticeStopped(runId));
         await refreshSnapshot();
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [refreshSnapshot, showNotice]
+    [refreshSnapshot, showNotice, t.app]
   );
 
   const handleClearFinished = useCallback(async () => {
@@ -196,20 +222,35 @@ export function App() {
     setError(null);
     try {
       const res = await transport.clearFinished();
-      showNotice(`Cleared ${res.removedRunIds.length} finished run(s)`);
+      showNotice(t.app.noticeCleared(res.removedRunIds.length));
       await refreshSnapshot();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [refreshSnapshot, showNotice]);
+  }, [refreshSnapshot, showNotice, t.app]);
 
-  const handleFetchRunDetail = useCallback(async (runId: string) => {
+  const handleFetchRunDetail = useCallback(
+    async (runId: string) => {
+      const transport = transportRef.current;
+      if (!transport) {
+        throw new Error(t.app.transportDisconnected);
+      }
+      return transport.getRunDetail(runId);
+    },
+    [t.app.transportDisconnected]
+  );
+
+  const handleOpenWebUi = useCallback(async () => {
     const transport = transportRef.current;
-    if (!transport) {
-      throw new Error("Transport not connected.");
+    if (!transport?.openWebUi) return;
+    setError(null);
+    try {
+      const res = await transport.openWebUi();
+      showNotice(res.opened ? t.app.noticeWebOpened : t.app.noticeWebFallback);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
-    return transport.getRunDetail(runId);
-  }, []);
+  }, [showNotice, t.app.noticeWebFallback, t.app.noticeWebOpened]);
 
   if (mode === "http-daemon" && !authToken) {
     return (
@@ -221,20 +262,23 @@ export function App() {
                 <path d="M2 4h12M2 8h8M2 12h12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
               </svg>
             </span>
-            <h1>Submux Local Console</h1>
+            <h1>{t.app.authTitle}</h1>
           </div>
           <p className="smx-muted" style={{ margin: 0 }}>
-            Open via <code className="smx-mono">submux ui</code> to authenticate automatically, or paste the Bearer token from{" "}
-            <code className="smx-mono">~/.submux/daemon.lock</code>.
+            {t.app.authDescPart1}
+            <code className="smx-mono">submux ui</code>
+            {t.app.authDescPart2}
+            <code className="smx-mono">~/.submux/daemon.lock</code>
+            {t.app.authDescPart3}
           </p>
           <label className="smx-label">
-            Daemon Bearer Token
+            {t.app.authTokenLabel}
             <input
               id="input-daemon-token"
               type="password"
               className="smx-input smx-mono"
               value={manualToken}
-              placeholder="64-character hex token"
+              placeholder={t.app.authTokenPlaceholder}
               onChange={(e) => setManualToken(e.target.value)}
             />
           </label>
@@ -245,7 +289,7 @@ export function App() {
             disabled={!manualToken.trim()}
             onClick={() => setAuthToken(manualToken.trim())}
           >
-            Connect to Local Daemon
+            {t.app.authConnectButton}
           </button>
         </section>
       </main>
@@ -268,32 +312,63 @@ export function App() {
           <h1>submux</h1>
           <span className="smx-badge">
             <span className="smx-dot" style={{ color: "var(--smx-success)" }} />
-            {mode === "mcp-app" ? "MCP App" : "Localhost UI"}
+            {mode === "mcp-app" ? t.app.modeMcpApp : t.app.modeLocalhost}
           </span>
         </div>
 
         <div className="smx-header-actions">
           {snapshot && (
-            <label className="smx-switch" title="Global submux enable switch">
-              <input
-                id="toggle-global-enabled"
-                type="checkbox"
-                checked={snapshot.config.enabled}
-                onChange={(e) =>
+            <>
+              {mode === "mcp-app" && (
+                <button
+                  type="button"
+                  id="btn-open-web-ui"
+                  className="smx-btn"
+                  title={t.app.openWebTitle}
+                  onClick={() => void handleOpenWebUi()}
+                >
+                  {t.app.openWebButton}
+                </button>
+              )}
+              <button
+                type="button"
+                id="btn-toggle-locale"
+                className="smx-btn smx-btn-ghost"
+                title={t.app.switchLangTitle}
+                disabled={saving}
+                onClick={() =>
                   void handleSaveConfig({
                     ...snapshot.config,
-                    enabled: e.target.checked
+                    ui: {
+                      ...snapshot.config.ui,
+                      locale: resolvedLocale === "zh-CN" ? "en" : "zh-CN"
+                    }
                   })
                 }
-              />
-              <span className="smx-switch-track" />
-              <span>{snapshot.config.enabled ? "Enabled" : "Paused"}</span>
-            </label>
+              >
+                {t.app.switchLangLabel}
+              </button>
+              <label className="smx-switch" title={t.app.globalSwitchTitle}>
+                <input
+                  id="toggle-global-enabled"
+                  type="checkbox"
+                  checked={snapshot.config.enabled}
+                  onChange={(e) =>
+                    void handleSaveConfig({
+                      ...snapshot.config,
+                      enabled: e.target.checked
+                    })
+                  }
+                />
+                <span className="smx-switch-track" />
+                <span>{snapshot.config.enabled ? t.app.enabled : t.app.paused}</span>
+              </label>
+            </>
           )}
         </div>
       </header>
 
-      <nav className="smx-tabs" role="tablist" aria-label="Submux views">
+      <nav className="smx-tabs" role="tablist" aria-label={t.app.tabsAriaLabel}>
         <button
           type="button"
           role="tab"
@@ -302,7 +377,7 @@ export function App() {
           aria-selected={activeView === "queue"}
           onClick={() => setActiveView("queue")}
         >
-          Queue &amp; Runs
+          {t.app.tabQueue}
           {activeCount > 0 && <span className="smx-tab-count">{activeCount}</span>}
         </button>
         <button
@@ -313,7 +388,17 @@ export function App() {
           aria-selected={activeView === "profiles"}
           onClick={() => setActiveView("profiles")}
         >
-          Profiles &amp; Routing
+          {t.app.tabProfiles}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-agents"
+          className="smx-tab"
+          aria-selected={activeView === "agents"}
+          onClick={() => setActiveView("agents")}
+        >
+          {t.app.tabAgents}
         </button>
         <button
           type="button"
@@ -323,7 +408,7 @@ export function App() {
           aria-selected={activeView === "settings"}
           onClick={() => setActiveView("settings")}
         >
-          Settings &amp; Backends
+          {t.app.tabSettings}
         </button>
       </nav>
 
@@ -335,7 +420,7 @@ export function App() {
             className="smx-btn smx-btn-ghost"
             onClick={() => setError(null)}
           >
-            Dismiss
+            {t.app.dismiss}
           </button>
         </div>
       )}
@@ -347,12 +432,13 @@ export function App() {
       )}
 
       {loading && !snapshot ? (
-        <div className="smx-panel smx-muted">Connecting to submux daemon...</div>
+        <div className="smx-panel smx-muted">{t.app.connecting}</div>
       ) : snapshot ? (
         <>
           {activeView === "queue" && (
             <QueueView
               snapshot={snapshot}
+              messages={t}
               initialSelectedRunId={selectedRunId}
               onRefresh={refreshSnapshot}
               onCancelRun={handleCancelRun}
@@ -364,27 +450,39 @@ export function App() {
             <ProfilesView
               config={snapshot.config}
               backends={backends}
+              messages={t}
               saving={saving}
               onSaveConfig={handleSaveConfig}
+            />
+          )}
+          {activeView === "agents" && (
+            <AgentsView
+              config={snapshot.config}
+              backends={backends}
+              messages={t}
+              onProbeBackends={handleProbeBackends}
             />
           )}
           {activeView === "settings" && (
             <SettingsView
               config={snapshot.config}
-              backends={backends}
+              messages={t}
+              mode={mode}
               saving={saving}
               onSaveConfig={handleSaveConfig}
-              onProbeBackends={handleProbeBackends}
+              onOpenWebUi={mode === "mcp-app" ? handleOpenWebUi : undefined}
             />
           )}
         </>
       ) : (
         <div className="smx-panel">
           <p className="smx-muted" style={{ marginTop: 0 }}>
-            Unable to load daemon snapshot. Ensure <code className="smx-mono">submuxd</code> is running.
+            {t.app.snapshotFailedBeforeCode}
+            <code className="smx-mono">submuxd</code>
+            {t.app.snapshotFailedAfterCode}
           </p>
           <button type="button" className="smx-btn" onClick={() => void refreshSnapshot()}>
-            Retry
+            {t.app.retry}
           </button>
         </div>
       )}

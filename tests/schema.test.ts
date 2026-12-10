@@ -18,6 +18,7 @@ describe("SubmuxConfigSchema", () => {
     expect(cfg.defaults.permissionCeiling).toBe("workspace-write");
     expect(cfg.defaults.allowCallerOverride).toBe(false);
     expect(cfg.daemon.idleExitMs).toBe(600_000);
+    expect(cfg.ui.locale).toBe("zh-CN");
     expect(cfg.profiles.map((p) => p.id)).toEqual([
       "coding",
       "review",
@@ -51,6 +52,7 @@ describe("SubmuxConfigSchema", () => {
     const parsed = SubmuxConfigSchema.parse(raw);
     expect(parsed.daemon.idleExitMs).toBe(600_000);
     expect(parsed.daemon.cancelGraceMs).toBe(3_000);
+    expect(parsed.ui.locale).toBe("zh-CN");
   });
 
   it("rejects duplicate profile ids case-insensitively", () => {
@@ -91,6 +93,15 @@ describe("SubmuxConfigSchema", () => {
       }
     };
     expect(SubmuxConfigSchema.safeParse(cfgWithSecretLimitKey).success).toBe(false);
+
+    const cfgWithSecretInUi = {
+      ...createDefaultConfig(),
+      ui: {
+        locale: "en",
+        token: "secret"
+      }
+    };
+    expect(SubmuxConfigSchema.safeParse(cfgWithSecretInUi).success).toBe(false);
   });
 });
 

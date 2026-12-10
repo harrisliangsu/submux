@@ -5,10 +5,12 @@ import type {
   RunStatus,
   RunStreamEvent
 } from "../../../src/shared/types.js";
+import type { UiMessages } from "../i18n.js";
 import type { RunDetailResponse } from "../transport/index.js";
 
 export interface QueueViewProps {
   snapshot: DaemonSnapshot;
+  messages: UiMessages;
   initialSelectedRunId?: string;
   onRefresh: () => Promise<void>;
   onCancelRun: (runId: string) => Promise<void>;
@@ -58,12 +60,14 @@ function formatDuration(run: RunRecord): string {
 
 export function QueueView({
   snapshot,
+  messages,
   initialSelectedRunId,
   onRefresh,
   onCancelRun,
   onClearFinished,
   onFetchRunDetail
 }: QueueViewProps) {
+  const q = messages.queue;
   const [filter, setFilter] = useState<RunFilter>("all");
   const [expandedRunId, setExpandedRunId] = useState<string | undefined>(initialSelectedRunId);
   const [detailsByRunId, setDetailsByRunId] = useState<Record<string, RunDetailResponse>>({});
@@ -124,6 +128,14 @@ export function QueueView({
     });
   }, [sortedRuns, filter]);
 
+  const profileNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of snapshot.config.profiles) {
+      map.set(p.id, p.name);
+    }
+    return map;
+  }, [snapshot.config.profiles]);
+
   const finishedCount = snapshot.runs.filter((r) => !isActive(r.status)).length;
   const { running, queued, maxConcurrent, serializeSameWorkspaceWrites, activeLocks } =
     snapshot.concurrency;
@@ -150,15 +162,18 @@ export function QueueView({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      <section className="smx-panel" aria-label="Concurrency summary">
+      <section className="smx-panel" aria-label={q.summaryAriaLabel}>
         <div className="smx-meter-row">
           <div>
-            <h2 className="smx-section-title">Concurrency Pool</h2>
+            <h2 className="smx-section-title">{q.poolTitle}</h2>
             <div className="smx-muted smx-mono" id="smx-concurrency-summary">
-              Running {running} / {maxConcurrent} · Queued {queued}
-              {serializeSameWorkspaceWrites
-                ? ` · Write Locks ${activeLocks.length}`
-                : " · Parallel Writes"}
+              {q.poolStats(
+                running,
+                maxConcurrent,
+                queued,
+                serializeSameWorkspaceWrites,
+                activeLocks.length
+              )}
             </div>
           </div>
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
@@ -168,7 +183,7 @@ export function QueueView({
               className="smx-btn"
               onClick={() => void onRefresh()}
             >
-              Refresh
+              {q.refresh}
             </button>
             <button
               type="button"
@@ -176,9 +191,9 @@ export function QueueView({
               className="smx-btn"
               disabled={finishedCount === 0 || clearing}
               onClick={() => void handleClear()}
-              title="Removes finished sessions while preserving queued and running sessions"
+              title={q.clearFinishedTitle}
             >
-              {clearing ? "Clearing..." : `Clear Finished (${finishedCount})`}
+              {clearing ? q.clearing : q.clearFinished(finishedCount)}
             </button>
           </div>
         </div>
@@ -190,15 +205,18 @@ export function QueueView({
         </div>
       </section>
 
-      <div className="smx-filters" role="tablist" aria-label="Filter runs">
+      <div className="smx-filters" role="tablist" aria-label={q.filtersAriaLabel}>
         {(
           [
-            ["all", `All (${snapshot.runs.length})`],
-            ["active", `Active (${running + queued})`],
-            ["completed", `Completed (${snapshot.runs.filter((r) => r.status === "completed").length})`],
+            ["all", q.filterAll(snapshot.runs.length)],
+            ["active", q.filterActive(running + queued)],
+            [
+              "completed",
+              q.filterCompleted(snapshot.runs.filter((r) => r.status === "completed").length)
+            ],
             [
               "issues",
-              `Stopped / Issues (${
+              q.filterIssues(
                 snapshot.runs.filter(
                   (r) =>
                     r.status === "failed" ||
@@ -206,7 +224,7 @@ export function QueueView({
                     r.status === "timed_out" ||
                     r.status === "stale"
                 ).length
-              })`
+              )
             ]
           ] as const
         ).map(([id, label]) => (
@@ -224,8 +242,9 @@ export function QueueView({
 
       {filteredRuns.length === 0 ? (
         <div className="smx-empty" id="smx-empty-runs">
-          No runs in this view yet. Delegate a task via <code className="smx-mono">submux_run</code>{" "}
-          to monitor concurrency, streaming logs, and diffs here.
+          {q.emptyBeforeCode}
+          <code className="smx-mono">submux_run</code>
+          {q.emptyAfterCode}
         </div>
       ) : (
         <div className="smx-run-list">
@@ -238,19 +257,21 @@ export function QueueView({
               <article key={run.runId} className="smx-run-card" data-run-id={run.runId}>
                 <div className="smx-run-top">
                   <div className="smx-run-meta">
-                    <span className={statusBadgeClass(run.status)}>
+                    <span className={statusBadgeClass(run.status)} data-run-status={run.status}>
                       <span className="smx-dot" />
-                      {run.status === "queued" && run.queuePosition
-                        ? `queued #${run.queuePosition}`
-                        : run.status}
+                      {q.statusLabel(run.status, run.queuePosition)}
                     </span>
-                    {run.profileId && <span className="smx-badge">{run.profileId}</span>}
+                    {run.profileId && (
+                      <span className="smx-badge">
+                        {profileNameById.get(run.profileId) ?? run.profileId}
+                      </span>
+                    )}
                     <span className="smx-badge smx-mono">
                       {run.model} · {run.reasoningEffort}
                     </span>
-                    <span className="smx-badge">{run.permission}</span>
+                    <span className="smx-badge">{messages.permissions[run.permission]}</span>
                     <span className="smx-muted smx-mono" title={run.cwd}>
-                      {basenamePath(run.cwd)} · turn {run.turnIndex} · {formatDuration(run)}
+                      {basenamePath(run.cwd)} · {q.turnLabel(run.turnIndex)} · {formatDuration(run)}
                     </span>
                   </div>
 
@@ -259,18 +280,20 @@ export function QueueView({
                       <button
                         type="button"
                         className="smx-btn smx-btn-danger"
+                        data-action="stop-run"
                         disabled={stoppingRunId === run.runId}
                         onClick={() => void handleStop(run.runId)}
                       >
-                        {stoppingRunId === run.runId ? "Stopping..." : "Stop"}
+                        {stoppingRunId === run.runId ? q.stopping : q.stop}
                       </button>
                     )}
                     <button
                       type="button"
                       className="smx-btn"
+                      data-action="toggle-detail"
                       onClick={() => setExpandedRunId(expanded ? undefined : run.runId)}
                     >
-                      {expanded ? "Hide Detail" : "Inspect"}
+                      {expanded ? q.hideDetail : q.inspect}
                     </button>
                   </div>
                 </div>
@@ -287,18 +310,18 @@ export function QueueView({
                 {expanded && (
                   <div className="smx-run-detail">
                     <div className="smx-muted smx-mono" style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-                      <span>runId: {run.runId}</span>
-                      <span>sessionId: {run.sessionId}</span>
-                      {run.backendThreadId && <span>thread: {run.backendThreadId}</span>}
+                      <span>{q.runIdLabel}: {run.runId}</span>
+                      <span>{q.sessionIdLabel}: {run.sessionId}</span>
+                      {run.backendThreadId && <span>{q.threadLabel}: {run.backendThreadId}</span>}
                       {run.usage?.totalTokens !== undefined && (
-                        <span>tokens: {run.usage.totalTokens}</span>
+                        <span>{q.tokensLabel}: {run.usage.totalTokens}</span>
                       )}
                     </div>
 
                     {(detail?.run.resultText ?? run.resultText) && (
                       <div>
                         <div className="smx-muted" style={{ marginBottom: "4px" }}>
-                          Result
+                          {q.resultHeading}
                         </div>
                         <pre className="smx-code-block">
                           {detail?.run.resultText ?? run.resultText}
@@ -309,7 +332,7 @@ export function QueueView({
                     {(detail?.run.errorMessage ?? run.errorMessage) && (
                       <div>
                         <div className="smx-muted" style={{ marginBottom: "4px", color: "var(--smx-danger)" }}>
-                          Error ({detail?.run.errorCode ?? run.errorCode ?? "ERROR"})
+                          {q.errorHeading(detail?.run.errorCode ?? run.errorCode)}
                         </div>
                         <pre className="smx-code-block">
                           {detail?.run.errorMessage ?? run.errorMessage}
@@ -320,7 +343,7 @@ export function QueueView({
                     {(detail?.run.diffSummary ?? run.diffSummary) && (
                       <div>
                         <div className="smx-muted" style={{ marginBottom: "4px" }}>
-                          File Diff Summary
+                          {q.diffHeading}
                         </div>
                         <pre className="smx-code-block">
                           {detail?.run.diffSummary ?? run.diffSummary}
@@ -338,7 +361,7 @@ export function QueueView({
                         }}
                       >
                         <span className="smx-muted">
-                          Streaming Events ({detail?.events.length ?? run.eventCount})
+                          {q.eventsHeading(detail?.events.length ?? run.eventCount)}
                         </span>
                         <button
                           type="button"
@@ -346,7 +369,7 @@ export function QueueView({
                           disabled={loadingDetailId === run.runId}
                           onClick={() => void loadDetail(run.runId)}
                         >
-                          {loadingDetailId === run.runId ? "Loading..." : "Reload Logs"}
+                          {loadingDetailId === run.runId ? q.loading : q.reloadLogs}
                         </button>
                       </div>
 
@@ -361,9 +384,7 @@ export function QueueView({
                           ))
                         ) : (
                           <div className="smx-muted">
-                            {loadingDetailId === run.runId
-                              ? "Fetching event stream..."
-                              : "No events recorded yet."}
+                            {loadingDetailId === run.runId ? q.fetchingEvents : q.noEvents}
                           </div>
                         )}
                       </div>
