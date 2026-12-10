@@ -1030,6 +1030,114 @@ body {
   margin-top: 2px;
 }
 
+.smx-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.smx-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.smx-page-btn {
+  appearance: none;
+  border: 1px solid var(--smx-border-subtle);
+  background: var(--smx-surface);
+  color: var(--smx-text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--smx-radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.smx-page-btn:hover:not(:disabled) {
+  background: var(--smx-surface-alt);
+  color: var(--smx-text);
+  border-color: var(--smx-border);
+}
+
+.smx-page-btn.is-active {
+  background: var(--smx-info-bg);
+  color: var(--smx-info);
+  border-color: var(--smx-info);
+  font-weight: 650;
+}
+
+.smx-page-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.smx-replay-box {
+  border-color: var(--smx-info);
+}
+
+.smx-replay-details {
+  border-top: 1px solid var(--smx-border-subtle);
+  padding-top: 6px;
+}
+
+.smx-replay-summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--smx-info);
+  user-select: none;
+}
+
+.smx-replay-cases {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.smx-replay-case-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--smx-radius-sm);
+  background: var(--smx-surface);
+  border: 1px solid var(--smx-border-subtle);
+  font-size: 11.5px;
+}
+
+.smx-replay-case-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-weight: 550;
+}
+
+.smx-replay-case-diff {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+
 .smx-sim-input-row {
   display: flex;
   gap: 8px;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.4.0";
+export const SUBMUX_VERSION = "0.4.1";
 
 export const BACKEND_STATUSES = [
   "ready",
