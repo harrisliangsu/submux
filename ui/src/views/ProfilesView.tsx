@@ -62,6 +62,23 @@ const STRATEGIES_ORDER: AutoRoutingStrategy[] = ["balanced", "quality", "fast"];
 const HOST_ROLES_ORDER: HostRole[] = ["host-plan-sub-exec", "sub-full", "collaborative"];
 const PROVIDER_MODES_ORDER: DecisionProviderMode[] = ["rules", "skill", "http", "command"];
 const SCENARIOS_ORDER: TaskScenario[] = ["coding", "review", "research", "testing"];
+const RANKING_PAGE_SIZE = 10;
+
+function buildPaginationItems(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const items: Array<number | "ellipsis"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) items.push("ellipsis");
+  for (let p = start; p <= end; p++) {
+    items.push(p);
+  }
+  if (end < total - 1) items.push("ellipsis");
+  items.push(total);
+  return items;
+}
 
 type RankingScope = "installed" | "full";
 type InstalledBoardSort = "overall" | TaskScenario;
@@ -294,9 +311,9 @@ export function ProfilesView({
   const [rankingScope, setRankingScope] = useState<RankingScope>("installed");
   const [installedSort, setInstalledSort] = useState<InstalledBoardSort>("overall");
   const [installedAgentFilter, setInstalledAgentFilter] = useState<string>("all");
-  const [showAllInstalledRows, setShowAllInstalledRows] = useState(false);
+  const [installedPage, setInstalledPage] = useState(1);
   const [fullBoardSort, setFullBoardSort] = useState<FullBoardSort>("overall");
-  const [showAllFullRows, setShowAllFullRows] = useState(false);
+  const [fullPage, setFullPage] = useState(1);
 
   // Dry-run simulator state
   const [simPrompt, setSimPrompt] = useState("");
@@ -764,13 +781,21 @@ export function ProfilesView({
     }
   };
 
-  const displayedInstalledRows = showAllInstalledRows
-    ? installedRankings
-    : installedRankings.slice(0, 12);
+  const totalInstalledPages = Math.max(1, Math.ceil(installedRankings.length / RANKING_PAGE_SIZE));
+  const safeInstalledPage = Math.min(installedPage, totalInstalledPages);
+  const installedStartIdx = (safeInstalledPage - 1) * RANKING_PAGE_SIZE;
+  const displayedInstalledRows = installedRankings.slice(
+    installedStartIdx,
+    installedStartIdx + RANKING_PAGE_SIZE
+  );
 
-  const displayedFullRows = showAllFullRows
-    ? fullLeaderboardRows
-    : fullLeaderboardRows.slice(0, 12);
+  const totalFullPages = Math.max(1, Math.ceil(fullLeaderboardRows.length / RANKING_PAGE_SIZE));
+  const safeFullPage = Math.min(fullPage, totalFullPages);
+  const fullStartIdx = (safeFullPage - 1) * RANKING_PAGE_SIZE;
+  const displayedFullRows = fullLeaderboardRows.slice(
+    fullStartIdx,
+    fullStartIdx + RANKING_PAGE_SIZE
+  );
 
   const activeSavedProviderLabel =
     routing.decisionProvider.mode === "skill" && routing.decisionProvider.skillName
@@ -816,6 +841,7 @@ export function ProfilesView({
               type="button"
               id="btn-run-replay"
               className="smx-btn"
+              title={pm.replayButtonTitle}
               disabled={replaying}
               onClick={() => void handleRunReplay()}
             >
@@ -824,6 +850,101 @@ export function ProfilesView({
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {replayReport && (
+              <div className="smx-obs-box smx-replay-box" id="smx-replay-report">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: "12px" }}>
+                    {pm.replayHeading(replayReport.golden.totalCases)}
+                  </strong>
+                  <button
+                    type="button"
+                    id="btn-close-replay"
+                    className="smx-btn smx-btn-ghost"
+                    style={{ padding: "2px 7px", fontSize: "11px" }}
+                    onClick={() => setReplayReport(null)}
+                  >
+                    {messages.app.dismiss}
+                  </button>
+                </div>
+                <div className="smx-metrics-strip smx-mono">
+                  <span className="smx-metric-pill">
+                    {pm.replayMatchRate(
+                      Math.round(replayReport.golden.before.scenarioMatchRate * 100),
+                      Math.round(replayReport.golden.after.scenarioMatchRate * 100)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayOverthinkRate(
+                      Math.round(replayReport.golden.before.overthinkingWasteRate * 100),
+                      Math.round(replayReport.golden.after.overthinkingWasteRate * 100)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayUnderProvisionRate(
+                      Math.round(replayReport.golden.before.underProvisionRate * 100),
+                      Math.round(replayReport.golden.after.underProvisionRate * 100)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayRelLatency(
+                      replayReport.golden.before.estimatedRelativeLatency.toFixed(2),
+                      replayReport.golden.after.estimatedRelativeLatency.toFixed(2)
+                    )}
+                  </span>
+                  <span className="smx-metric-pill">
+                    {pm.replayInvalidRate(
+                      Math.round(replayReport.golden.after.invalidModelRate * 100)
+                    )}
+                  </span>
+                </div>
+                {replayReport.historical.totalFeedbackRuns > 0 && (
+                  <div className="smx-muted smx-mono">
+                    {pm.replayHistorical(
+                      replayReport.historical.negativeRerouted,
+                      replayReport.historical.negativeRuns,
+                      replayReport.historical.positivePreserved,
+                      replayReport.historical.positiveRuns
+                    )}
+                  </div>
+                )}
+                {replayReport.golden.cases.length > 0 && (
+                  <details className="smx-replay-details">
+                    <summary className="smx-replay-summary">
+                      {pm.replayCasesToggle(replayReport.golden.cases.length)}
+                    </summary>
+                    <div className="smx-replay-cases">
+                      {replayReport.golden.cases.map((c) => (
+                        <div key={c.id} className="smx-replay-case-row">
+                          <div className="smx-replay-case-title">
+                            <span>{c.title}</span>
+                            <span className="smx-badge">
+                              {messages.agents.scenarioLabels[c.expectedScenario]} ·{" "}
+                              {messages.queue.complexityShort[c.expectedComplexity]}
+                            </span>
+                          </div>
+                          <div className="smx-replay-case-diff smx-mono">
+                            <span className="smx-muted">
+                              {pm.replayBeforeLabel}: {c.before.model} · {c.before.reasoningEffort}
+                            </span>
+                            <span aria-hidden="true">→</span>
+                            <span
+                              className={`smx-badge smx-mono ${
+                                c.after.matched ? "smx-badge-success" : "smx-badge-warning"
+                              }`}
+                            >
+                              {c.after.matched ? "✓ " : ""}
+                              {c.after.model} · {c.after.reasoningEffort} ·{" "}
+                              {messages.permissions[c.after.permission]}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
+
             {/* Preference + Empirical row */}
             <div className="smx-setting-row" style={{ paddingTop: 0 }}>
               <strong style={{ fontSize: "12.5px" }}>{pm.autoStrategyLabel}</strong>
@@ -1514,7 +1635,10 @@ export function ProfilesView({
                         className="smx-select"
                         style={{ width: "auto", padding: "3px 8px", fontSize: "11.5px" }}
                         value={installedAgentFilter}
-                        onChange={(e) => setInstalledAgentFilter(e.target.value)}
+                        onChange={(e) => {
+                          setInstalledAgentFilter(e.target.value);
+                          setInstalledPage(1);
+                        }}
                       >
                         <option value="all">{pm.rankingAllAgentsOption}</option>
                         {readyBackendIds.map((id) => (
@@ -1530,7 +1654,10 @@ export function ProfilesView({
                         type="button"
                         data-rank-scenario={sortKey}
                         className={`smx-chip${installedSort === sortKey ? " is-selected" : ""}`}
-                        onClick={() => setInstalledSort(sortKey)}
+                        onClick={() => {
+                          setInstalledSort(sortKey);
+                          setInstalledPage(1);
+                        }}
                       >
                         {sortKey === "overall"
                           ? pm.rankingSortOverall
@@ -1546,7 +1673,10 @@ export function ProfilesView({
                         type="button"
                         data-board-sort={sortKey}
                         className={`smx-chip${fullBoardSort === sortKey ? " is-selected" : ""}`}
-                        onClick={() => setFullBoardSort(sortKey)}
+                        onClick={() => {
+                          setFullBoardSort(sortKey);
+                          setFullPage(1);
+                        }}
                       >
                         {sortKey === "overall"
                           ? pm.rankingSortOverall
@@ -1568,16 +1698,18 @@ export function ProfilesView({
                         <span role="columnheader">{pm.rankingColSource}</span>
                         <span role="columnheader">{pm.rankingColEmpirical}</span>
                       </div>
-                      {displayedInstalledRows.map((item, idx) => (
+                      {displayedInstalledRows.map((item, idx) => {
+                        const globalRank = installedStartIdx + idx + 1;
+                        return (
                         <div
                           key={item.canonicalKey}
-                          className={`smx-ranking-row${idx === 0 ? " is-top" : ""}`}
+                          className={`smx-ranking-row${globalRank === 1 ? " is-top" : ""}`}
                           role="row"
                         >
                           <div className="smx-model-cell-stack" role="cell">
                             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                              <span className={`smx-badge smx-mono${idx === 0 ? " smx-badge-info" : ""}`}>
-                                #{idx + 1}
+                              <span className={`smx-badge smx-mono${globalRank === 1 ? " smx-badge-info" : ""}`}>
+                                #{globalRank}
                               </span>
                               <code className="smx-mono" style={{ fontWeight: 550 }}>
                                 {item.displayModel}
@@ -1649,19 +1781,58 @@ export function ProfilesView({
                               : pm.rankingNoLocalRuns}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
-                    {installedRankings.length > 12 && (
-                      <div style={{ display: "flex", justifyContent: "center" }}>
-                        <button
-                          type="button"
-                          className="smx-btn smx-btn-ghost"
-                          onClick={() => setShowAllInstalledRows((v) => !v)}
-                        >
-                          {showAllInstalledRows
-                            ? messages.queue.hideDetail
-                            : `+ ${installedRankings.length - 12}`}
-                        </button>
+                    {totalInstalledPages > 1 && (
+                      <div className="smx-pagination" id="pagination-installed">
+                        <span className="smx-muted smx-mono">
+                          {pm.paginationRange(
+                            installedStartIdx + 1,
+                            Math.min(installedStartIdx + RANKING_PAGE_SIZE, installedRankings.length),
+                            installedRankings.length
+                          )}
+                        </span>
+                        <div className="smx-pagination-controls">
+                          <button
+                            type="button"
+                            className="smx-page-btn"
+                            disabled={safeInstalledPage <= 1}
+                            onClick={() => setInstalledPage((p) => Math.max(1, p - 1))}
+                          >
+                            {pm.paginationPrev}
+                          </button>
+                          {buildPaginationItems(safeInstalledPage, totalInstalledPages).map(
+                            (entry, i) =>
+                              entry === "ellipsis" ? (
+                                <span key={`ie-${i}`} className="smx-muted" style={{ padding: "0 3px" }}>
+                                  …
+                                </span>
+                              ) : (
+                                <button
+                                  key={entry}
+                                  type="button"
+                                  aria-current={entry === safeInstalledPage ? "page" : undefined}
+                                  className={`smx-page-btn smx-mono${
+                                    entry === safeInstalledPage ? " is-active" : ""
+                                  }`}
+                                  onClick={() => setInstalledPage(entry)}
+                                >
+                                  {entry}
+                                </button>
+                              )
+                          )}
+                          <button
+                            type="button"
+                            className="smx-page-btn"
+                            disabled={safeInstalledPage >= totalInstalledPages}
+                            onClick={() =>
+                              setInstalledPage((p) => Math.min(totalInstalledPages, p + 1))
+                            }
+                          >
+                            {pm.paginationNext}
+                          </button>
+                        </div>
                       </div>
                     )}
                   </>
@@ -1681,6 +1852,7 @@ export function ProfilesView({
                         <span role="columnheader">{pm.rankingColStatus}</span>
                       </div>
                       {displayedFullRows.map((row, idx) => {
+                        const globalRank = fullStartIdx + idx + 1;
                         let matchedAgents: string[] | undefined;
                         for (const key of buildUiModelMatchKeys(row.model)) {
                           matchedAgents = installedModelToAgents.get(key);
@@ -1696,8 +1868,8 @@ export function ProfilesView({
                           >
                             <div className="smx-model-cell-stack" role="cell">
                               <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                                <span className={`smx-badge smx-mono${idx === 0 ? " smx-badge-info" : ""}`}>
-                                  #{idx + 1}
+                                <span className={`smx-badge smx-mono${globalRank === 1 ? " smx-badge-info" : ""}`}>
+                                  #{globalRank}
                                 </span>
                                 <span style={{ fontWeight: 550 }}>{row.displayName}</span>
                                 {row.effort && (
@@ -1757,17 +1929,52 @@ export function ProfilesView({
                         );
                       })}
                     </div>
-                    {fullLeaderboardRows.length > 12 && (
-                      <div style={{ display: "flex", justifyContent: "center" }}>
-                        <button
-                          type="button"
-                          className="smx-btn smx-btn-ghost"
-                          onClick={() => setShowAllFullRows((v) => !v)}
-                        >
-                          {showAllFullRows
-                            ? messages.queue.hideDetail
-                            : `+ ${fullLeaderboardRows.length - 12}`}
-                        </button>
+                    {totalFullPages > 1 && (
+                      <div className="smx-pagination" id="pagination-full">
+                        <span className="smx-muted smx-mono">
+                          {pm.paginationRange(
+                            fullStartIdx + 1,
+                            Math.min(fullStartIdx + RANKING_PAGE_SIZE, fullLeaderboardRows.length),
+                            fullLeaderboardRows.length
+                          )}
+                        </span>
+                        <div className="smx-pagination-controls">
+                          <button
+                            type="button"
+                            className="smx-page-btn"
+                            disabled={safeFullPage <= 1}
+                            onClick={() => setFullPage((p) => Math.max(1, p - 1))}
+                          >
+                            {pm.paginationPrev}
+                          </button>
+                          {buildPaginationItems(safeFullPage, totalFullPages).map((entry, i) =>
+                            entry === "ellipsis" ? (
+                              <span key={`fe-${i}`} className="smx-muted" style={{ padding: "0 3px" }}>
+                                …
+                              </span>
+                            ) : (
+                              <button
+                                key={entry}
+                                type="button"
+                                aria-current={entry === safeFullPage ? "page" : undefined}
+                                className={`smx-page-btn smx-mono${
+                                  entry === safeFullPage ? " is-active" : ""
+                                }`}
+                                onClick={() => setFullPage(entry)}
+                              >
+                                {entry}
+                              </button>
+                            )
+                          )}
+                          <button
+                            type="button"
+                            className="smx-page-btn"
+                            disabled={safeFullPage >= totalFullPages}
+                            onClick={() => setFullPage((p) => Math.min(totalFullPages, p + 1))}
+                          >
+                            {pm.paginationNext}
+                          </button>
+                        </div>
                       </div>
                     )}
                   </>
@@ -1785,55 +1992,6 @@ export function ProfilesView({
                   </div>
                 ))}
             </div>
-
-            {replayReport && (
-              <div className="smx-obs-box" id="smx-replay-report">
-                <strong style={{ fontSize: "12px" }}>
-                  {pm.replayHeading(replayReport.golden.totalCases)}
-                </strong>
-                <div className="smx-metrics-strip smx-mono">
-                  <span className="smx-metric-pill">
-                    {pm.replayMatchRate(
-                      Math.round(replayReport.golden.before.scenarioMatchRate * 100),
-                      Math.round(replayReport.golden.after.scenarioMatchRate * 100)
-                    )}
-                  </span>
-                  <span className="smx-metric-pill">
-                    {pm.replayOverthinkRate(
-                      Math.round(replayReport.golden.before.overthinkingWasteRate * 100),
-                      Math.round(replayReport.golden.after.overthinkingWasteRate * 100)
-                    )}
-                  </span>
-                  <span className="smx-metric-pill">
-                    {pm.replayUnderProvisionRate(
-                      Math.round(replayReport.golden.before.underProvisionRate * 100),
-                      Math.round(replayReport.golden.after.underProvisionRate * 100)
-                    )}
-                  </span>
-                  <span className="smx-metric-pill">
-                    {pm.replayRelLatency(
-                      replayReport.golden.before.estimatedRelativeLatency.toFixed(2),
-                      replayReport.golden.after.estimatedRelativeLatency.toFixed(2)
-                    )}
-                  </span>
-                  <span className="smx-metric-pill">
-                    {pm.replayInvalidRate(
-                      Math.round(replayReport.golden.after.invalidModelRate * 100)
-                    )}
-                  </span>
-                </div>
-                {replayReport.historical.totalFeedbackRuns > 0 && (
-                  <div className="smx-muted smx-mono">
-                    {pm.replayHistorical(
-                      replayReport.historical.negativeRerouted,
-                      replayReport.historical.negativeRuns,
-                      replayReport.historical.positivePreserved,
-                      replayReport.historical.positiveRuns
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </section>
       )}

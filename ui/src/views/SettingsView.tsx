@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   PermissionLevel,
   SubmuxConfig,
@@ -39,9 +39,35 @@ export function SettingsView({
   onOpenWebUi
 }: SettingsViewProps) {
   const [resetting, setResetting] = useState(false);
+  const [selectedHostId, setSelectedHostId] = useState("antigravity");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const s = messages.settings;
   const currentLocale: UiLocale = config.ui?.locale ?? "zh-CN";
   const recordedRuns = telemetry?.totalRuns ?? 0;
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const selectedHost =
+    s.hostItems.find((item) => item.id === selectedHostId) ?? s.hostItems[0]!;
+
+  const handleCopyText = async (key: string, text: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedKey(null);
+        copyTimerRef.current = null;
+      }, 1800);
+    } catch {
+      // Clipboard may be unavailable inside restricted iframes; ignore safely.
+    }
+  };
 
   const handleReset = async (): Promise<void> => {
     setResetting(true);
@@ -276,15 +302,75 @@ export function SettingsView({
           </code>
         </div>
 
-        <div className="smx-grid-hosts">
-          {s.hostItems.map((entry) => (
-            <div key={entry.host} className="smx-profile-card" style={{ gap: "6px" }}>
-              <strong style={{ fontSize: "12px" }}>{entry.host}</strong>
+        <div className="smx-agent-row" id="host-integration-picker">
+          <div className="smx-agent-main">
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <strong>{s.hostSelectLabel}</strong>
+              <span className="smx-badge">{selectedHost.modeTag}</span>
+            </div>
+            <select
+              id="select-host-integration"
+              className="smx-select"
+              style={{ width: "260px", maxWidth: "100%" }}
+              value={selectedHost.id}
+              onChange={(e) => {
+                setSelectedHostId(e.target.value);
+                setCopiedKey(null);
+              }}
+            >
+              {s.hostItems.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.host}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selectedHost.cmd && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                <span className="smx-muted" style={{ fontSize: "11.5px" }}>
+                  {s.hostCliCommandLabel}
+                </span>
+                <button
+                  type="button"
+                  className="smx-btn smx-btn-ghost"
+                  style={{ padding: "2px 7px", fontSize: "11px" }}
+                  onClick={() => void handleCopyText("cmd", selectedHost.cmd!)}
+                >
+                  {copiedKey === "cmd" ? `✓ ${s.copiedButton}` : s.copyButton}
+                </button>
+              </div>
               <code className="smx-code-block" style={{ padding: "6px 8px" }}>
-                {entry.cmd}
+                {selectedHost.cmd}
               </code>
             </div>
-          ))}
+          )}
+
+          {selectedHost.snippet ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                <span className="smx-muted" style={{ fontSize: "11.5px" }}>
+                  {s.hostConfigLabel(selectedHost.configPath)}
+                </span>
+                <button
+                  type="button"
+                  className="smx-btn smx-btn-ghost"
+                  style={{ padding: "2px 7px", fontSize: "11px" }}
+                  onClick={() => void handleCopyText("snippet", selectedHost.snippet!)}
+                >
+                  {copiedKey === "snippet" ? `✓ ${s.copiedButton}` : s.copyButton}
+                </button>
+              </div>
+              <pre className="smx-code-block" style={{ padding: "7px 9px" }}>
+                {selectedHost.snippet}
+              </pre>
+            </div>
+          ) : (
+            <span className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
+              {selectedHost.configPath}
+            </span>
+          )}
         </div>
       </section>
     </div>

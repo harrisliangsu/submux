@@ -260,9 +260,16 @@ export interface UiMessages {
     rankingNoLeaderboard: string;
     rankingNoLocalRuns: string;
     rankingLocalRuns: (runs: number, successPct: number) => string;
+    paginationRange: (start: number, end: number, total: number) => string;
+    paginationPrev: string;
+    paginationNext: string;
     replayButton: string;
+    replayButtonTitle: string;
     replayingButton: string;
     replayHeading: (cases: number) => string;
+    replayCasesToggle: (cases: number) => string;
+    replayBeforeLabel: string;
+    replayAfterLabel: string;
     replayMatchRate: (beforePct: number, afterPct: number) => string;
     replayOverthinkRate: (beforePct: number, afterPct: number) => string;
     replayUnderProvisionRate: (beforePct: number, afterPct: number) => string;
@@ -332,10 +339,22 @@ export interface UiMessages {
     resetTelemetry: string;
     resettingTelemetry: string;
     hostsTitle: string;
+    hostSelectLabel: string;
+    hostCliCommandLabel: string;
+    hostConfigLabel: (configPath: string) => string;
+    copyButton: string;
+    copiedButton: string;
     webUiCardTitle: string;
     webUiAlreadyInBrowser: string;
     webUiOpenButton: string;
-    hostItems: Array<{ host: string; cmd: string }>;
+    hostItems: Array<{
+      id: string;
+      host: string;
+      modeTag: string;
+      configPath: string;
+      cmd?: string;
+      snippet?: string;
+    }>;
   };
 }
 
@@ -651,9 +670,16 @@ const ZH_CN: UiMessages = {
     rankingNoLeaderboard: "尚未同步公开榜单，点击上方「同步」拉取完整排行。",
     rankingNoLocalRuns: "—",
     rankingLocalRuns: (runs, successPct) => `${runs}次 · ${successPct}%`,
+    paginationRange: (start, end, total) => `第 ${start}–${end} / 共 ${total} 条`,
+    paginationPrev: "上一页",
+    paginationNext: "下一页",
     replayButton: "回放评测",
+    replayButtonTitle: "用 16 个典型任务与历史反馈离线对比：静态默认 vs 当前智能 auto 策略",
     replayingButton: "评测中...",
     replayHeading: (cases) => `回放对比（${cases} 用例 · 静态默认 → 智能 auto）`,
+    replayCasesToggle: (cases) => `查看 ${cases} 条用例分配明细`,
+    replayBeforeLabel: "静态默认",
+    replayAfterLabel: "智能 auto",
     replayMatchRate: (b, a) => `匹配率 ${b}% → ${a}%`,
     replayOverthinkRate: (b, a) => `过度思考 ${b}% → ${a}%`,
     replayUnderProvisionRate: (b, a) => `欠配 ${b}% → ${a}%`,
@@ -744,14 +770,74 @@ const ZH_CN: UiMessages = {
     resetTelemetry: "清空埋点",
     resettingTelemetry: "清空中...",
     hostsTitle: "Web 控制台与多宿主接入",
+    hostSelectLabel: "选择宿主 Agent",
+    hostCliCommandLabel: "一键接入命令",
+    hostConfigLabel: (configPath) => `MCP 配置（${configPath}）`,
+    copyButton: "复制",
+    copiedButton: "已复制",
     webUiCardTitle: "浏览器 Web 控制台",
     webUiAlreadyInBrowser: "已在浏览器打开",
     webUiOpenButton: "打开 Web 版 ↗",
     hostItems: [
-      { host: "Antigravity（原生 MCP App）", cmd: "npx submux init --target antigravity" },
-      { host: "Codex CLI（MCP + SKILL.md）", cmd: "npx submux init --target codex" },
-      { host: "Claude Code（MCP + SKILL.md）", cmd: "npx submux init --target claude" },
-      { host: "Cursor（MCP + Rules）", cmd: "npx submux init --target cursor" }
+      {
+        id: "antigravity",
+        host: "Antigravity",
+        modeTag: "原生 MCP App + Skill",
+        configPath: "~/.gemini/config/plugins/submux/",
+        cmd: "npx submux init --target antigravity"
+      },
+      {
+        id: "codex",
+        host: "Codex CLI",
+        modeTag: "MCP + SKILL.md",
+        configPath: "~/.codex/config.toml",
+        cmd: "npx submux init --target codex",
+        snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
+      },
+      {
+        id: "claude",
+        host: "Claude Code",
+        modeTag: "MCP + SKILL.md",
+        configPath: "~/.claude.json",
+        cmd: "npx submux init --target claude",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "cursor",
+        host: "Cursor",
+        modeTag: "MCP + Rules",
+        configPath: "~/.cursor/mcp.json",
+        cmd: "npx submux init --target cursor",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "opencode",
+        host: "OpenCode",
+        modeTag: "标准 MCP",
+        configPath: "~/.config/opencode/opencode.json",
+        snippet: `{\n  "mcp": {\n    "submux": {\n      "type": "local",\n      "command": ["npx", "-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "pi-omp",
+        host: "Pi / OMP",
+        modeTag: "标准 MCP",
+        configPath: "~/.omp/agent/mcp.json",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "gemini-qwen-qoder",
+        host: "Gemini / Qwen / Qoder / Kimi",
+        modeTag: "标准 MCP",
+        configPath: "settings.json · mcpServers",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "generic-mcp",
+        host: "其他 MCP 客户端（通用 stdio）",
+        modeTag: "标准 stdio MCP",
+        configPath: "mcpServers.submux",
+        snippet: `{\n  "command": "npx",\n  "args": ["-y", "submux", "mcp"]\n}`
+      }
     ]
   }
 };
@@ -1052,9 +1138,16 @@ const EN: UiMessages = {
     rankingNoLeaderboard: "Not synced yet. Click Sync to load the full leaderboard.",
     rankingNoLocalRuns: "—",
     rankingLocalRuns: (runs, successPct) => `${runs}x · ${successPct}%`,
+    paginationRange: (start, end, total) => `${start}–${end} of ${total}`,
+    paginationPrev: "Prev",
+    paginationNext: "Next",
     replayButton: "Replay Eval",
+    replayButtonTitle: "Dry-run 16 benchmark cases + local feedback: static default vs Smart Auto",
     replayingButton: "Evaluating...",
     replayHeading: (cases) => `Replay (${cases} golden cases · Static → Auto)`,
+    replayCasesToggle: (cases) => `Inspect ${cases} case assignments`,
+    replayBeforeLabel: "Static",
+    replayAfterLabel: "Auto",
     replayMatchRate: (b, a) => `Match ${b}% → ${a}%`,
     replayOverthinkRate: (b, a) => `Overthink ${b}% → ${a}%`,
     replayUnderProvisionRate: (b, a) => `Under ${b}% → ${a}%`,
@@ -1145,14 +1238,74 @@ const EN: UiMessages = {
     resetTelemetry: "Reset",
     resettingTelemetry: "Resetting...",
     hostsTitle: "Web UI & Host Integration",
+    hostSelectLabel: "Select Host Agent",
+    hostCliCommandLabel: "One-Line Setup",
+    hostConfigLabel: (configPath) => `MCP Config (${configPath})`,
+    copyButton: "Copy",
+    copiedButton: "Copied",
     webUiCardTitle: "Browser Web Console",
     webUiAlreadyInBrowser: "Active",
     webUiOpenButton: "Open Web UI ↗",
     hostItems: [
-      { host: "Antigravity (Native MCP App)", cmd: "npx submux init --target antigravity" },
-      { host: "Codex CLI (MCP + SKILL.md)", cmd: "npx submux init --target codex" },
-      { host: "Claude Code (MCP + SKILL.md)", cmd: "npx submux init --target claude" },
-      { host: "Cursor (MCP + Rules)", cmd: "npx submux init --target cursor" }
+      {
+        id: "antigravity",
+        host: "Antigravity",
+        modeTag: "Native MCP App + Skill",
+        configPath: "~/.gemini/config/plugins/submux/",
+        cmd: "npx submux init --target antigravity"
+      },
+      {
+        id: "codex",
+        host: "Codex CLI",
+        modeTag: "MCP + SKILL.md",
+        configPath: "~/.codex/config.toml",
+        cmd: "npx submux init --target codex",
+        snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
+      },
+      {
+        id: "claude",
+        host: "Claude Code",
+        modeTag: "MCP + SKILL.md",
+        configPath: "~/.claude.json",
+        cmd: "npx submux init --target claude",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "cursor",
+        host: "Cursor",
+        modeTag: "MCP + Rules",
+        configPath: "~/.cursor/mcp.json",
+        cmd: "npx submux init --target cursor",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "opencode",
+        host: "OpenCode",
+        modeTag: "Standard MCP",
+        configPath: "~/.config/opencode/opencode.json",
+        snippet: `{\n  "mcp": {\n    "submux": {\n      "type": "local",\n      "command": ["npx", "-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "pi-omp",
+        host: "Pi / OMP",
+        modeTag: "Standard MCP",
+        configPath: "~/.omp/agent/mcp.json",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "gemini-qwen-qoder",
+        host: "Gemini / Qwen / Qoder / Kimi",
+        modeTag: "Standard MCP",
+        configPath: "settings.json · mcpServers",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+      },
+      {
+        id: "generic-mcp",
+        host: "Other MCP Client (stdio)",
+        modeTag: "Standard stdio MCP",
+        configPath: "mcpServers.submux",
+        snippet: `{\n  "command": "npx",\n  "args": ["-y", "submux", "mcp"]\n}`
+      }
     ]
   }
 };
