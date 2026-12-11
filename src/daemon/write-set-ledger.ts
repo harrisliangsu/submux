@@ -11,7 +11,7 @@ import { pathsConflict } from "./workspace-lock.js";
 
 const MAX_HASHED_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_FILES = 250;
-const GIT_STATUS_TIMEOUT_MS = 120;
+const GIT_STATUS_TIMEOUT_MS = process.platform === "win32" ? 600 : 200;
 
 interface ActiveLeaseRecord {
   runId: string;

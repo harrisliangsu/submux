@@ -5,7 +5,7 @@ import { performance } from "node:perf_hooks";
 import type { RepoFactDiffSource, RepoFactSummary, TaskScenario } from "../shared/types.js";
 import { findNearestGitRoot, resolveWorkspaceKey } from "./workspace-lock.js";
 
-export const DEFAULT_REPO_FACTS_BUDGET_MS = 120;
+export const DEFAULT_REPO_FACTS_BUDGET_MS = process.platform === "win32" ? 600 : 200;
 const MAX_INSPECTED_FILES = 32;
 const MAX_DIR_ENTRIES = 24;
 const MAX_FILE_READ_BYTES = 256 * 1024;
