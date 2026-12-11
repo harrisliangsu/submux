@@ -1,0 +1,14 @@
+{
+  "name": "submux",
+  "version": "0.7.2",
+  "description": "Cross-host MCP Subagent Router & Concurrency Control Plane for Grok Build.",
+  "author": {
+    "name": "Harris Su",
+    "url": "https://github.com/harrisliangsu"
+  },
+  "homepage": "https://github.com/harrisliangsu/submux",
+  "repository": "https://github.com/harrisliangsu/submux",
+  "license": "MIT",
+  "skills": "../../shared/skills/",
+  "commands": "../commands/"
+}

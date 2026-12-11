@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/logo.svg" width="96" alt="submux">
+  <img src="plugins/shared/assets/logo.svg" width="96" alt="submux">
 </p>
 
 <h1 align="center">submux</h1>
@@ -63,24 +63,24 @@ npx -y submux doctor && npx -y submux ui
 
 更多多宿主与通用 stdio MCP 接入方式见 [docs/host-setup.md](docs/host-setup.md)。
 
-### 可复现同族模型基准评测（`N = 12`，Codex 奇偶交替 A/B 对照）
+### 可复现同族模型基准评测（`3×` 独立复测 · `N = 36` 配对 / `72` 次真机执行）
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 同族模型 12 题基准对比图：通过率持平 11/12，总耗时 -25.4%，输出 Token -38.3%，同族费用 -25.1%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 同族模型复测对比图（36 组配对 / 72 次执行）：通过率持平 34/36，总耗时 -18.1% (p=0.029)，输出 Token -29.2%，同族费用 -8.3%" />
   </picture>
 </p>
 
-在独立开源固件 `benchmarks/fixtures/mini-ledger` 上运行 12 道客观自动判分题（3 题精准定位、3 题隐藏单测实现、3 题隐藏并发/边界回归修复、3 题只读安全审计），**同一 Codex CLI 与 OpenAI Codex 模型族**奇偶交替执行、关闭历史埋点先验：
+在独立开源固件 `benchmarks/fixtures/mini-ledger` 上对 12 道客观自动判分题执行 **3 轮独立交替复测（`36` 组配对 / `72` 次 Codex 真机执行）**，跨任务与跨轮次双交替顺序，**同一 Codex CLI 与 OpenAI Codex 模型族**、关闭历史埋点先验：
 
 | 对照配置 | 通过率（护栏） | 总墙钟耗时 | 中位数单题耗时 | 输出 Token | 同族归一化费用 |
 |---|---:|---:|---:|---:|---:|
-| Control（固定 `gpt-6.2-sol @ xhigh`） | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87`（`1.00x`） |
-| **Treatment（`submux v0.7.1` 均衡档 · Top-4）** | **`11/12 (91.7%)`** | **`410.4s`（`-25.4%` / `1.34x`）** | **`33.4s`（`-27.7%`）** | **`24,721`（`-38.3%`）** | **`635.75`（`-25.1%`）** |
+| Control（固定 `gpt-6.2-sol @ xhigh`） | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85`（`1.00x`） |
+| **Treatment（`submux v0.7.2` 均衡档 · Top-4）** | **`34/36 (94.4%)`** | **`1854.9s`（`-18.1%` / `1.22x`）** | **`49.6s`（`-8.1%`）** | **`82,776`（`-29.2%`）** | **`2,174.33`（`-8.3%`）** |
 
-> **诚实说明**：12 题中有 **11 题更快**且通过率零回退；真实收益来自在简单定位与常规编码中避免 `xhigh` 过度思考，同时在并发竞态与安全审计题保留 `xhigh`。完整逐题原始数据、自动判分脚本与一行复现命令（`node benchmarks/run-same-family.mjs`）：[benchmarks/README.md](benchmarks/README.md)。
+> **统计置信度与诚实说明**：3 轮全部通过率精确持平（`11/12=11/12`、`11/12=11/12`、`12/12=12/12`），**25/36 组更快**（双侧精确符号检验 `p = 0.029`），**34/36 组输出 Token 更低**（`p < 1e-6`），且 Treatment 组 `0/36` 超时（Control 组 `1/36` 超时）。完整逐轮统计、多 CLI 混合池实测与一行复现命令（`node benchmarks/run-same-family.mjs --runs 3`）：[benchmarks/README.md](benchmarks/README.md)。
 
 ---
 

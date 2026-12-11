@@ -727,7 +727,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Console",
       description:
-        "Open the interactive Submux concurrency, routing profiles, and backend settings console.",
+        "Open the interactive Submux concurrency, routing profiles, and backend settings console. MCP Apps GUI hosts render the embedded panel automatically; terminal/CLI hosts can pass openBrowser=true to launch the localhost Web Console.",
       inputSchema: {
         view: z
           .enum(["queue", "profiles", "agents", "settings"])
@@ -738,7 +738,13 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .trim()
           .min(1)
           .optional()
-          .describe("Optional runId to highlight in the Queue & Runs view.")
+          .describe("Optional runId to highlight in the Queue & Runs view."),
+        openBrowser: z
+          .boolean()
+          .optional()
+          .describe(
+            "When true, launches the authenticated localhost Web Console directly in the user's system browser (useful for pure terminal/CLI hosts that do not render MCP Apps iframes). Never returns the daemon token to the model."
+          )
       },
       annotations: {
         readOnlyHint: true
@@ -755,10 +761,25 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args) => {
       try {
+        const view = args?.view ?? "queue";
+        if (args?.openBrowser === true) {
+          const { url, port } = await daemonClient.getWebUiUrl();
+          const targetUrl =
+            view && view !== "queue"
+              ? url.replace("#token=", `?view=${encodeURIComponent(view)}#token=`)
+              : url;
+          const openedInBrowser = openLoopbackUrlInBrowser(targetUrl);
+          return formatSuccess({
+            view,
+            ...(args?.runId ? { runId: args.runId } : {}),
+            openedInBrowser,
+            webOrigin: `http://127.0.0.1:${port}`
+          });
+        }
         // Return only view/runId to the model context; the MCP App iframe fetches
         // full state via app-only `app_get_snapshot` (never leaks other runs or local skills to LLM).
         return formatSuccess({
-          view: args?.view ?? "queue",
+          view,
           ...(args?.runId ? { runId: args.runId } : {})
         });
       } catch (err) {

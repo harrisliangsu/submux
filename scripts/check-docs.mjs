@@ -19,9 +19,12 @@ function readText(relPath) {
   return fs.readFileSync(abs, "utf8");
 }
 
-// 1. Version parity across package.json, plugin/plugin.json, src/shared/schema.ts, ui/src/transport/mcp-app.ts
+// 1. Version parity across package.json, all host plugin manifests, src/shared/schema.ts, ui/src/transport/mcp-app.ts
 const pkg = JSON.parse(readText("package.json") || "{}");
-const pluginJson = JSON.parse(readText("plugin/plugin.json") || "{}");
+const agyPluginJson = JSON.parse(readText("plugins/antigravity/plugin.json") || "{}");
+const codexPluginJson = JSON.parse(readText("plugins/codex/.codex-plugin/plugin.json") || "{}");
+const kimiPluginJson = JSON.parse(readText("plugins/kimi/kimi.plugin.json") || "{}");
+const grokPluginJson = JSON.parse(readText("plugins/grok/.claude-plugin/plugin.json") || "{}");
 const schemaTs = readText("src/shared/schema.ts");
 const mcpAppTs = readText("ui/src/transport/mcp-app.ts");
 
@@ -30,7 +33,10 @@ const schemaVerMatch = /export const SUBMUX_VERSION\s*=\s*"([^"]+)"/.exec(schema
 const uiVerMatch = /version:\s*"([^"]+)"/.exec(mcpAppTs);
 
 const versionChecks = [
-  ["plugin/plugin.json", pluginJson.version],
+  ["plugins/antigravity/plugin.json", agyPluginJson.version],
+  ["plugins/codex/.codex-plugin/plugin.json", codexPluginJson.version],
+  ["plugins/kimi/kimi.plugin.json", kimiPluginJson.version],
+  ["plugins/grok/.claude-plugin/plugin.json", grokPluginJson.version],
   ["src/shared/schema.ts", schemaVerMatch?.[1]],
   ["ui/src/transport/mcp-app.ts", uiVerMatch?.[1]]
 ];
@@ -97,6 +103,7 @@ const markdownFiles = [
   "CODE_OF_CONDUCT.md",
   "AGENTS.md",
   "CLAUDE.md",
+  "plugins/README.md",
   ...collectMarkdownFiles("docs")
 ];
 

@@ -26,6 +26,7 @@ import {
   type SubmuxConfig
 } from "../shared/types.js";
 import { isSmartDispatchRequest, previewAutoRoute, routeAutoTask } from "./auto-router.js";
+import { seedFreshConfigFromProbes } from "./config-seed.js";
 import { CapabilityCatalog } from "./capability-catalog.js";
 import { discoverLocalDecisionTools } from "./decision-tools.js";
 import {
@@ -283,9 +284,10 @@ export class DaemonServer {
     this.lock = writeDaemonLock(this.dataDir, lock);
     this.idleMonitor.evaluate();
 
-    // Warm backend probes in the background so UI/MCP snapshot reads are immediate.
+    // Warm backend probes in the background so UI/MCP snapshot reads are immediate
+    // and brand-new installs automatically seed defaults from ready local CLIs.
     if (this.adapters) {
-      void this.adapters.probeAll({ force: false }).catch(() => {
+      void this.ensureAllBackendsProbed().catch(() => {
         // Probe failures are captured inside each BackendProbeResult.
       });
     }
@@ -329,11 +331,29 @@ export class DaemonServer {
     return this.stopPromise;
   }
 
+  private maybeSeedFreshConfig(probes: Record<string, BackendProbeResult>): void {
+    if (!this.store.isFreshConfigPendingSeed()) return;
+    const result = seedFreshConfigFromProbes(
+      this.scheduler.getConfig(),
+      probes,
+      this.capabilities
+    );
+    if (!result.seeded) return;
+    if (result.changed) {
+      const saved = this.store.saveConfig(result.config);
+      this.scheduler.updateConfig(saved);
+    } else {
+      this.store.markFreshConfigSeeded();
+    }
+  }
+
   private async ensureAllBackendsProbed(): Promise<Record<string, BackendProbeResult>> {
     if (!this.adapters) return {};
     // Always delegate to probeAll({ force: false }) so each adapter's in-memory TTL cache
     // (60s default) serves instant hits while properly expiring stale auth/model states.
-    return this.adapters.probeAll({ force: false });
+    const probes = await this.adapters.probeAll({ force: false });
+    this.maybeSeedFreshConfig(probes);
+    return probes;
   }
 
   private getCapabilitiesSnapshot(config: SubmuxConfig): CapabilityCatalogSnapshot {
@@ -425,9 +445,10 @@ export class DaemonServer {
       }
 
       if (method === "GET" && pathname === "/api/snapshot") {
+        const backends = this.adapters ? await this.ensureAllBackendsProbed() : undefined;
         const snapshot = this.scheduler.getSnapshot();
-        if (this.adapters) {
-          snapshot.backends = await this.ensureAllBackendsProbed();
+        if (backends) {
+          snapshot.backends = backends;
         }
         snapshot.capabilities = this.getCapabilitiesSnapshot(snapshot.config);
         snapshot.decisionTools = discoverLocalDecisionTools();
@@ -514,7 +535,7 @@ export class DaemonServer {
       }
 
       if (method === "GET" && pathname === "/api/backends") {
-        const backends = this.adapters ? await this.adapters.probeAll({ force: false }) : {};
+        const backends = this.adapters ? await this.ensureAllBackendsProbed() : {};
         sendJson(res, 200, { backends });
         return;
       }
@@ -533,11 +554,15 @@ export class DaemonServer {
           return;
         }
         const backends = await this.adapters.probeAll({ force });
+        this.maybeSeedFreshConfig(backends);
         sendJson(res, 200, { backends });
         return;
       }
 
       if (method === "GET" && pathname === "/api/config") {
+        if (this.store.isFreshConfigPendingSeed() && this.adapters) {
+          await this.ensureAllBackendsProbed();
+        }
         sendJson(res, 200, { config: this.scheduler.getConfig() });
         return;
       }
@@ -595,10 +620,14 @@ export class DaemonServer {
         let probeLookup = this.getBackendProbe;
         let allProbes: Record<string, BackendProbeResult> | undefined;
         if (!probeLookup && this.adapters) {
+          if (this.store.isFreshConfigPendingSeed()) {
+            allProbes = await this.ensureAllBackendsProbed();
+            currentConfig = this.scheduler.getConfig();
+          }
           const isSmartRun = isSmartDispatchRequest(currentConfig, parsed, inheritedProfileId);
 
           if (isSmartRun) {
-            allProbes = await this.ensureAllBackendsProbed();
+            allProbes = allProbes ?? (await this.ensureAllBackendsProbed());
             currentConfig = this.scheduler.getConfig();
             probeLookup = (id) => allProbes?.[id] ?? this.adapters?.getCachedProbe(id);
           } else {

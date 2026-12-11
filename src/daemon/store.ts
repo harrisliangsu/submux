@@ -77,6 +77,7 @@ export class RunStore {
   private readonly runs = new Map<string, RunRecord>();
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly recoveredStaleRunIds: string[] = [];
+  private freshConfigPendingSeed = false;
 
   constructor(options: RunStoreOptions) {
     this.dataDir = path.resolve(options.dataDir);
@@ -101,18 +102,34 @@ export class RunStore {
 
   public loadOrCreateConfig(): SubmuxConfig {
     if (fs.existsSync(this.configPath)) {
+      this.freshConfigPendingSeed = false;
       const raw = fs.readFileSync(this.configPath, "utf8");
       const parsedJson: unknown = JSON.parse(raw);
       return SubmuxConfigSchema.parse(migrateLegacySubmuxConfig(parsedJson));
     }
     const defaults = createDefaultConfig();
-    this.saveConfig(defaults);
+    this.saveConfig(defaults, { keepFreshSeedPending: true });
+    this.freshConfigPendingSeed = true;
     return defaults;
   }
 
-  public saveConfig(config: unknown): SubmuxConfig {
+  public isFreshConfigPendingSeed(): boolean {
+    return this.freshConfigPendingSeed;
+  }
+
+  public markFreshConfigSeeded(): void {
+    this.freshConfigPendingSeed = false;
+  }
+
+  public saveConfig(
+    config: unknown,
+    options?: { keepFreshSeedPending?: boolean }
+  ): SubmuxConfig {
     const validated = SubmuxConfigSchema.parse(migrateLegacySubmuxConfig(config));
     atomicWriteFileSync(this.configPath, `${JSON.stringify(validated, null, 2)}\n`, 0o600);
+    if (!options?.keepFreshSeedPending) {
+      this.freshConfigPendingSeed = false;
+    }
     return cloneRecord(validated);
   }
 

@@ -124,5 +124,5 @@ node dist/cli/index.js init --target opencode --local
 Register a standard stdio MCP server with:
 - **Command**: `npx`
 - **Args**: `["-y", "submux", "mcp"]` (or `node` with `["<abs-path>/dist/cli/index.js", "mcp"]` from source)
-- **Optional agent guidance**: Load [plugin/skills/submux/SKILL.md](../plugin/skills/submux/SKILL.md) as a project skill or system rule.
-- **Visual Console**: Run `npx -y submux ui` to open `http://127.0.0.1:<port>/#token=<token>` (the `#token=` fragment is scrubbed from the browser address bar immediately on load).
+- **Optional agent guidance**: Load [plugins/shared/skills/submux/SKILL.md](../plugins/shared/skills/submux/SKILL.md) as a project skill or system rule.
+- **Visual Console**: On standard MCP Apps GUI hosts (Antigravity IDE, Codex Desktop App, OpenCode Desktop/Web, VS Code), `submux_open_ui({})` renders the embedded panel directly inside the host. On terminal/CLI hosts (`codex`, `kimi`, `grok`, `opencode`, `agy`), call `submux_open_ui({ openBrowser: true })` or run `npx -y submux ui` to open `http://127.0.0.1:<port>/#token=<token>` (the `#token=` fragment is scrubbed from the browser address bar immediately on load).

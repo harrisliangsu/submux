@@ -4,6 +4,14 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.7.2
+
+- **首次运行动态选配（彻底解除非 Codex 用户硬编码）。** 新增 [`src/daemon/config-seed.ts`](src/daemon/config-seed.ts)：首次启动且本地尚无 `~/.submux/config.json` 时，`DaemonServer` 在首轮探测完成后自动按本机已就绪的一期 CLI、实测模型目录、支持的思考深度与权限边界初始化默认目标和 4 条内置路由规则；对已有用户配置严格保持只读、绝不覆盖。
+- **模块化 `plugins/` 与 `src/hosts/` 宿主机抽象 + 跨宿主控制台唤起。** 将原先单宿主的 `plugin/` 与单文件安装逻辑重构为与 `src/adapters/` 对称的 [`src/hosts/`](src/hosts/) 注册表架构与顶层 [`plugins/`](plugins/) 分宿主插件目录（清晰列出 **Antigravity**、**Codex**、**OpenCode**、**Kimi Code**、**Grok Build** 与 `shared/` 公共资产）；为 `submux_open_ui` 增加 `openBrowser` 参数，MCP Apps 图形宿主（Antigravity IDE、Codex Desktop App、OpenCode Desktop/Web）原生内嵌面板，终端 CLI 宿主一键安全打开 Web 控制台且不泄露 Token。
+- **任务队列分页、检索与 2 行紧凑预览。** 优化 [`ui/src/views/QueueView.tsx`](ui/src/views/QueueView.tsx)，新增每页 5 条分页栏、顶部任务/模型/目录搜索过滤、折叠卡片 2 行 Prompt/错误截断（点击即可展开完整对话详情）以及窄屏自适应布局。
+- **实测思考深度曲线校准与 Pi 过期 OAuth 剔除。** 对齐真实多档评测曲线重新校准 [`src/shared/routing-score.ts`](src/shared/routing-score.ts) 的思考深度衰减与耗时/成本乘数，并对仅测单档（`max`）的远距外推引入保守置信惩罚，彻底修复旧代模型靠虚高外推压过当代实测模型的问题；去掉 `PiCliAdapter` 中 `pi auth check --json` 的 `--no-refresh`，自动过滤已失效 OAuth 供应商。
+- **6-CLI 真实 `resume`/`cancel` 回归与 `3×` 高置信度复测。** 完成本机 6 个已登录一期 CLI（`agy`、`codex`、`kimi`、`opencode`、`pi`、`qoder`）真实双轮 `resume` 与中途强制取消（零残留子进程）验证及 `grok --help` 全参数审计；将开源基准升级至 **`3×` 独立交替复测（36 组配对 / 72 次真机 Codex 执行）**：通过率精确持平 `34/36 (94.4%)`、总耗时 **`-18.1%`**（`25/36` 更快，$p = 0.029$）、输出 Token **`-29.2%`**（`34/36` 更低，$p < 10^{-6}$）、同族归一化成本 **`-8.3%`**、Treatment 零超时；同步新增 12 题多 CLI 混合池真机评测（`qoder` / `codex` / `agy` 跨 3 CLI 路由通过 `11/12`）与亮/暗双版 SVG 基准图。
+
 ## 0.7.1
 
 - **修复 Agents 模型目录表头文字重叠与滚动穿透。** 将 `.smx-model-table` 由纵向挤压的 flex 容器改为 block 布局，为粘性表头 `.smx-model-table-head` 补齐 `z-index: 4` 与多层不透明底色（彻底消除禁用行 `opacity < 1` 层叠覆盖及半透明宿主主题变量下的滚动穿透），并为其余限高滚动列表统一补齐 `flex-shrink: 0`。

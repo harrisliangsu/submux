@@ -1,12 +1,12 @@
 {
   "name": "submux",
   "displayName": "Submux",
-  "version": "0.7.1",
-  "description": "Cross-host MCP Subagent Router & Concurrency Control Plane (Antigravity MCP App + Localhost Web UI)",
+  "version": "0.7.2",
+  "description": "Cross-host MCP Subagent Router & Concurrency Control Plane (Standard MCP Apps + Universal Localhost Web UI)",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Open the Submux console to inspect concurrency, profiles, and active runs",
-    "Check submux status and available Codex models before delegating a task",
+    "Check submux status and available subagent models before delegating a task",
     "Run a parallel read-only code review of my current branch via submux"
   ],
   "author": {

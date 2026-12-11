@@ -95,24 +95,27 @@ function isLightweightModelEntry(capability: ModelCapabilityEntry): boolean {
   return /(flash-lite|nano|\blite\b|haiku|\bmini\b|\bluna\b|\bair\b)/.test(bare);
 }
 
+// Empirically calibrated against multi-effort Artificial Analysis curves (anchored at `high` = 1.0)
+// so extrapolating unmeasured efforts from a single `max`-only benchmark never hallucinates
+// unrealistic 7x cost drops or beats directly measured newer-generation models.
 const EFFORT_COST_MULTIPLIERS: Record<number, number> = {
-  0: 0.22,
-  1: 0.35,
-  2: 0.62,
+  0: 0.32,
+  1: 0.45,
+  2: 0.72,
   3: 1.0,
-  4: 1.65,
-  5: 2.55,
-  6: 3.6
+  4: 1.28,
+  5: 1.75,
+  6: 2.35
 };
 
 const EFFORT_TIME_MULTIPLIERS: Record<number, number> = {
-  0: 0.35,
-  1: 0.52,
-  2: 0.74,
+  0: 0.55,
+  1: 0.66,
+  2: 0.80,
   3: 1.0,
-  4: 1.45,
-  5: 2.1,
-  6: 2.9
+  4: 1.22,
+  5: 1.65,
+  6: 2.15
 };
 
 export function estimateBenchmarkCostUsd(
@@ -210,17 +213,18 @@ export function getReasoningEffortRank(effort: string): number {
   }
 }
 
+// Empirically calibrated relative to `high` (rank 3 = 0) from multi-effort benchmark curves.
 const EFFORT_CURVE_DELTAS: Record<
   number,
   { coding: number; review: number; research: number; testing: number; speed: number; cost: number }
 > = {
-  0: { coding: -11, review: -15, research: -3, testing: -8, speed: 16, cost: 16 },
-  1: { coding: -6, review: -10, research: 2, testing: -3, speed: 12, cost: 12 },
-  2: { coding: -2, review: -4, research: 1, testing: 1, speed: 5, cost: 5 },
-  3: { coding: 2, review: 1, research: 0, testing: 2, speed: -4, cost: -4 },
-  4: { coding: 4, review: 4, research: -1, testing: 1, speed: -11, cost: -10 },
-  5: { coding: 5, review: 6, research: -2, testing: 0, speed: -17, cost: -16 },
-  6: { coding: 5.5, review: 7, research: -3, testing: -1, speed: -24, cost: -22 }
+  0: { coding: -16, review: -18, research: -10, testing: -13, speed: 12, cost: 13 },
+  1: { coding: -11, review: -13, research: -6, testing: -9, speed: 8, cost: 9 },
+  2: { coding: -2.5, review: -3, research: -0.5, testing: -3, speed: 4, cost: 4 },
+  3: { coding: 0, review: 0, research: 0, testing: 0, speed: 0, cost: 0 },
+  4: { coding: 2, review: 2.5, research: 0, testing: 2, speed: -3, cost: -3 },
+  5: { coding: 3, review: 3, research: -1, testing: 3, speed: -8, cost: -7 },
+  6: { coding: 3.5, review: 3.5, research: -2, testing: 3, speed: -13, cost: -12 }
 };
 
 export function applyReasoningEffortCurve(
@@ -567,6 +571,22 @@ export function scoreCandidateCombination(params: {
     ? computeEmpiricalDelta(empiricalLookup, empiricalMinSamples, strategy)
     : { delta: 0 };
 
+  const effMap = capability.effortScores;
+  const lowerEff = effort.toLowerCase();
+  const hasDirectEffortMeasurement = Boolean(effMap && effMap[lowerEff]);
+  let extrapolationPenalty = 0;
+  if (effMap && Object.keys(effMap).length > 0 && !hasDirectEffortMeasurement) {
+    const targetRank = getReasoningEffortRank(lowerEff);
+    let minDist = Infinity;
+    for (const k of Object.keys(effMap)) {
+      minDist = Math.min(minDist, Math.abs(getReasoningEffortRank(k) - targetRank));
+    }
+    // Pessimism under uncertainty: penalize distant extrapolation from single-effort data
+    // (e.g. max-only models extrapolated 3–4 ranks down to low/medium).
+    extrapolationPenalty = Math.min(0.05, Math.max(0, minDist - 1) * 0.015);
+  }
+  const directEffortBonus = hasDirectEffortMeasurement ? 0.012 : 0;
+
   const totalScore = Number(
     (
       (scenarioRaw / 100) * weights.capability +
@@ -574,7 +594,9 @@ export function scoreCandidateCombination(params: {
       (effScores.speed / 100) * weights.speed +
       (effScores.costEfficiency / 100) * weights.cost +
       scenarioBonus +
-      nativeBonus -
+      nativeBonus +
+      directEffortBonus -
+      extrapolationPenalty -
       floorPenalty -
       lightweightHighComplexityPenalty -
       budgetPenalty +

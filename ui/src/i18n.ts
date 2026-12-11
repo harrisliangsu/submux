@@ -111,6 +111,8 @@ export interface UiMessages {
     filterActive: (count: number) => string;
     filterCompleted: (count: number) => string;
     filterIssues: (count: number) => string;
+    searchPlaceholder: string;
+    emptySearch: string;
     emptyBeforeCode: string;
     emptyAfterCode: string;
     statusLabel: (status: RunStatus, queuePosition?: number) => string;
@@ -469,6 +471,8 @@ const ZH_CN: UiMessages = {
     filterIssues: (count) => `已停止 / 异常 (${count})`,
     emptyBeforeCode: "暂无任务，通过 ",
     emptyAfterCode: " 派发后可在此查看进度、对话记录与变更。",
+    searchPlaceholder: "搜索任务、模型或目录…",
+    emptySearch: "没有匹配的任务记录。",
     statusLabel: (status, queuePosition) => {
       switch (status) {
         case "running":
@@ -1052,6 +1056,8 @@ const EN: UiMessages = {
     filterIssues: (count) => `Stopped / Issues (${count})`,
     emptyBeforeCode: "No runs yet. Delegate via ",
     emptyAfterCode: " to inspect transcripts, progress, and diffs.",
+    searchPlaceholder: "Search prompt, model, workspace…",
+    emptySearch: "No matching runs found.",
     statusLabel: (status, queuePosition) =>
       status === "queued" && queuePosition ? `queued #${queuePosition}` : status,
     turnLabel: (turnIndex) => `turn ${turnIndex}`,

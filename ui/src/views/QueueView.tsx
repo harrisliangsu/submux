@@ -25,6 +25,22 @@ export interface QueueViewProps {
 
 type RunFilter = "all" | "active" | "completed" | "issues";
 
+const RUNS_PER_PAGE = 5;
+
+function buildPageNumbers(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages: Array<number | "ellipsis"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push("ellipsis");
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < total - 1) pages.push("ellipsis");
+  pages.push(total);
+  return pages;
+}
+
 function isActive(status: RunStatus): boolean {
   return status === "queued" || status === "running";
 }
@@ -113,7 +129,10 @@ export function QueueView({
   onSubmitFeedback
 }: QueueViewProps) {
   const q = messages.queue;
+  const pm = messages.profiles;
   const [filter, setFilter] = useState<RunFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [expandedRunId, setExpandedRunId] = useState<string | undefined>(initialSelectedRunId);
   const [detailsByRunId, setDetailsByRunId] = useState<Record<string, RunDetailResponse>>({});
   const [loadingDetailId, setLoadingDetailId] = useState<string | undefined>(undefined);
@@ -159,20 +178,49 @@ export function QueueView({
   }, [snapshot.runs]);
 
   const filteredRuns = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     return sortedRuns.filter((run) => {
-      if (filter === "active") return isActive(run.status);
-      if (filter === "completed") return run.status === "completed";
-      if (filter === "issues") {
-        return (
-          run.status === "failed" ||
-          run.status === "cancelled" ||
-          run.status === "timed_out" ||
-          run.status === "stale"
-        );
+      if (filter === "active" && !isActive(run.status)) return false;
+      if (filter === "completed" && run.status !== "completed") return false;
+      if (
+        filter === "issues" &&
+        run.status !== "failed" &&
+        run.status !== "cancelled" &&
+        run.status !== "timed_out" &&
+        run.status !== "stale"
+      ) {
+        return false;
       }
-      return true;
+      if (!query) return true;
+      const haystack = `${run.prompt} ${run.model} ${run.backend} ${basenamePath(run.cwd)} ${
+        run.profileId ?? ""
+      }`.toLowerCase();
+      return haystack.includes(query);
     });
-  }, [sortedRuns, filter]);
+  }, [sortedRuns, filter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRuns.length / RUNS_PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    if (page !== safePage) {
+      setPage(safePage);
+    }
+  }, [page, safePage]);
+
+  useEffect(() => {
+    if (!initialSelectedRunId) return;
+    const idx = filteredRuns.findIndex((r) => r.runId === initialSelectedRunId);
+    if (idx >= 0) {
+      setPage(Math.floor(idx / RUNS_PER_PAGE) + 1);
+    }
+  }, [initialSelectedRunId, filteredRuns]);
+
+  const pageStartIdx = (safePage - 1) * RUNS_PER_PAGE;
+  const visibleRuns = useMemo(
+    () => filteredRuns.slice(pageStartIdx, pageStartIdx + RUNS_PER_PAGE),
+    [filteredRuns, pageStartIdx]
+  );
 
   const profileNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -286,50 +334,76 @@ export function QueueView({
         )}
       </section>
 
-      <div className="smx-filters" role="tablist" aria-label={q.filtersAriaLabel}>
-        {(
-          [
-            ["all", q.filterAll(snapshot.runs.length)],
-            ["active", q.filterActive(running + queued)],
+      <div className="smx-queue-toolbar">
+        <div className="smx-filters" role="tablist" aria-label={q.filtersAriaLabel}>
+          {(
             [
-              "completed",
-              q.filterCompleted(snapshot.runs.filter((r) => r.status === "completed").length)
-            ],
-            [
-              "issues",
-              q.filterIssues(
-                snapshot.runs.filter(
-                  (r) =>
-                    r.status === "failed" ||
-                    r.status === "cancelled" ||
-                    r.status === "timed_out" ||
-                    r.status === "stale"
-                ).length
-              )
-            ]
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            id={`filter-runs-${id}`}
-            className={`smx-chip${filter === id ? " is-selected" : ""}`}
-            onClick={() => setFilter(id)}
-          >
-            {label}
-          </button>
-        ))}
+              ["all", q.filterAll(snapshot.runs.length)],
+              ["active", q.filterActive(running + queued)],
+              [
+                "completed",
+                q.filterCompleted(snapshot.runs.filter((r) => r.status === "completed").length)
+              ],
+              [
+                "issues",
+                q.filterIssues(
+                  snapshot.runs.filter(
+                    (r) =>
+                      r.status === "failed" ||
+                      r.status === "cancelled" ||
+                      r.status === "timed_out" ||
+                      r.status === "stale"
+                  ).length
+                )
+              ]
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              id={`filter-runs-${id}`}
+              className={`smx-chip${filter === id ? " is-selected" : ""}`}
+              onClick={() => {
+                setFilter(id);
+                setPage(1);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {snapshot.runs.length > RUNS_PER_PAGE && (
+          <input
+            type="search"
+            id="input-search-runs"
+            className="smx-input smx-queue-search"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder={q.searchPlaceholder}
+            aria-label={q.searchPlaceholder}
+          />
+        )}
       </div>
 
       {filteredRuns.length === 0 ? (
         <div className="smx-empty" id="smx-empty-runs">
-          {q.emptyBeforeCode}
-          <code className="smx-mono">submux_run</code>
-          {q.emptyAfterCode}
+          {searchQuery.trim() ? (
+            q.emptySearch
+          ) : (
+            <>
+              {q.emptyBeforeCode}
+              <code className="smx-mono">submux_run</code>
+              {q.emptyAfterCode}
+            </>
+          )}
         </div>
       ) : (
-        <div className="smx-run-list">
-          {filteredRuns.map((run) => {
+        <>
+          <div className="smx-run-list">
+            {visibleRuns.map((run) => {
             const expanded = expandedRunId === run.runId;
             const detail = detailsByRunId[run.runId];
             const active = isActive(run.status);
@@ -388,7 +462,7 @@ export function QueueView({
                     </span>
                   </div>
 
-                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                  <div className="smx-run-actions">
                     {active && (
                       <button
                         type="button"
@@ -411,10 +485,18 @@ export function QueueView({
                   </div>
                 </div>
 
-                {!expanded && <p className="smx-run-prompt">{run.prompt}</p>}
+                {!expanded && (
+                  <p
+                    className="smx-run-prompt"
+                    title={run.prompt}
+                    onClick={() => setExpandedRunId(run.runId)}
+                  >
+                    {run.prompt}
+                  </p>
+                )}
 
                 {run.errorMessage && !expanded && (
-                  <div className="smx-muted" style={{ color: "var(--smx-danger)" }}>
+                  <div className="smx-muted smx-run-error-preview" title={run.errorMessage}>
                     {run.errorCode ? `[${run.errorCode}] ` : ""}
                     {run.errorMessage}
                   </div>
@@ -581,7 +663,60 @@ export function QueueView({
               </article>
             );
           })}
-        </div>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="smx-pagination" id="pagination-queue-runs">
+              <span className="smx-muted smx-mono" style={{ fontSize: "11px" }}>
+                {pm.paginationRange(
+                  pageStartIdx + 1,
+                  Math.min(pageStartIdx + RUNS_PER_PAGE, filteredRuns.length),
+                  filteredRuns.length
+                )}
+              </span>
+              <div className="smx-pagination-controls">
+                <button
+                  type="button"
+                  id="btn-queue-page-prev"
+                  className="smx-page-btn"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  {pm.paginationPrev}
+                </button>
+                {buildPageNumbers(safePage, totalPages).map((item, idx) =>
+                  item === "ellipsis" ? (
+                    <span
+                      key={`ellipsis-${idx}`}
+                      className="smx-muted"
+                      style={{ padding: "0 4px", fontSize: "11px" }}
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      className={`smx-page-btn${item === safePage ? " is-active" : ""}`}
+                      onClick={() => setPage(item)}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+                <button
+                  type="button"
+                  id="btn-queue-page-next"
+                  className="smx-page-btn"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  {pm.paginationNext}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

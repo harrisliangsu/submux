@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/logo.svg" width="96" alt="submux">
+  <img src="plugins/shared/assets/logo.svg" width="96" alt="submux">
 </p>
 
 <h1 align="center">submux</h1>
@@ -61,24 +61,24 @@ npx -y submux doctor && npx -y submux ui
 
 完整多宿主設定指南請見 [docs/host-setup.md](docs/host-setup.md)（英文）。
 
-### 可重現同族模型基準評測（`N = 12`，Codex 交替 A/B 對照）
+### 可重現同族模型基準評測（`3×` 獨立複測 · `N = 36` 配對 / `72` 次實機執行）
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 同族模型 12 題基準對比圖：通過率持平 11/12，總耗時 -25.4%，輸出 Token -38.3%，同族費用 -25.1%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 同族模型複測對比圖（36 組配對 / 72 次執行）：通過率持平 34/36，總耗時 -18.1% (p=0.029)，輸出 Token -29.2%，同族費用 -8.3%" />
   </picture>
 </p>
 
-於獨立開源測試固件 `benchmarks/fixtures/mini-ledger` 執行 12 題客觀自動評分任務（3 題定位、3 題隱藏單測實作、3 題並行/邊界修復、3 題唯讀安全審計），在**相同 Codex CLI 與同模型族**下奇偶交替執行：
+於獨立開源測試固件 `benchmarks/fixtures/mini-ledger` 對 12 題自動評分任務執行 **3 輪獨立交替複測（`36` 組配對 / `72` 次 Codex 實機執行）**，在**相同 Codex CLI 與同模型族**下跨題與跨輪交替執行：
 
 | 配置組 | 通過率（護欄） | 總耗時 | 中位數單題耗時 | 輸出 Token | 同族歸一化費用 |
 |---|---:|---:|---:|---:|---:|
-| Control（固定 `gpt-6.2-sol @ xhigh`） | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87`（`1.00x`） |
-| **Treatment（`submux v0.7.1` 均衡檔 · Top-4）** | **`11/12 (91.7%)`** | **`410.4s`（`-25.4%` / `1.34x`）** | **`33.4s`（`-27.7%`）** | **`24,721`（`-38.3%`）** | **`635.75`（`-25.1%`）** |
+| Control（固定 `gpt-6.2-sol @ xhigh`） | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85`（`1.00x`） |
+| **Treatment（`submux v0.7.2` 均衡檔 · Top-4）** | **`34/36 (94.4%)`** | **`1854.9s`（`-18.1%` / `1.22x`）** | **`49.6s`（`-8.1%`）** | **`82,776`（`-29.2%`）** | **`2,174.33`（`-8.3%`）** |
 
-> 12 題中有 **11 題更快**且零品質回退；完整逐題原始紀錄與一行重現指令（`node benchmarks/run-same-family.mjs`）：[benchmarks/README.md](benchmarks/README.md)。
+> 3 輪通過率全數精確持平，**25/36 組更快**（符號檢定 `p = 0.029`）、**34/36 組輸出 Token 更少**（`p < 1e-6`）；完整逐輪統計與一行重現指令（`node benchmarks/run-same-family.mjs --runs 3`）：[benchmarks/README.md](benchmarks/README.md)。
 
 ---
 

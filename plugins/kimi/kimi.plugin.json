@@ -1,0 +1,13 @@
+{
+  "name": "submux",
+  "version": "0.7.2",
+  "description": "Cross-host MCP Subagent Router & Concurrency Control Plane for Kimi Code.",
+  "interface": {
+    "displayName": "Submux",
+    "shortDescription": "Multi-CLI subagent router & concurrency console"
+  },
+  "skills": [
+    "../shared/skills/"
+  ],
+  "mcp": "./mcp.json"
+}
