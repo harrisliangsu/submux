@@ -1,7 +1,7 @@
 {
   "name": "submux",
-  "version": "0.6.0",
-  "description": "Stop burning flagship quota on routine tasks — route subagents across Claude Code, Codex, OpenCode & 6 more local AI CLIs by task difficulty with 5-tier Cost-Performance routing and embedded MCP App / Web UI",
+  "version": "0.7.0",
+  "description": "Stop burning flagship quota on routine tasks — route subagents across Antigravity/agy, Codex, Kimi Code, Grok Build, OpenCode, Pi & Qoder by task difficulty, with 5-tier Cost-Performance routing and embedded MCP App / Web UI",
   "author": "Harris Su",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
@@ -24,10 +24,12 @@
     "concurrency",
     "ai-coding",
     "codex",
-    "claude-code",
     "antigravity",
-    "cursor",
-    "opencode"
+    "kimi-code",
+    "grok-build",
+    "opencode",
+    "pi",
+    "qoder"
   ],
   "type": "module",
   "engines": {

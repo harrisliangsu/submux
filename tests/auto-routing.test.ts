@@ -972,8 +972,8 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
         ],
         probedAt: now
       },
-      omp: {
-        backend: "omp",
+      pi: {
+        backend: "pi",
         available: true,
         status: "ready",
         supportedPermissions: ["read-only", "workspace-write", "workspace-exec"],
@@ -995,6 +995,17 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
         probedAt: now
       }
     };
+
+    // Default topModelsPerProvider is 4 so gpt-6.1-terra is included by default alongside gpt-6.2-*!
+    const defaultCfg = createDefaultConfig();
+    expect(defaultCfg.routing.topModelsPerProvider).toBe(4);
+    const defaultPool = buildSmartCandidatePool({
+      backends: multiBackends,
+      routing: defaultCfg.routing,
+      defaultEffort: "high",
+      resolveCapability: (s) => catalog.resolveModel(s)
+    });
+    expect(defaultPool.candidates.find((c) => c.slug === "gpt-6.1-terra")?.eligible).toBe(true);
 
     const cfg = createDefaultConfig();
     cfg.triggerMode = "auto";
@@ -1083,7 +1094,7 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
 
     // 3. Codex-only Agent isolation + 5-tier monotonic cost/effort progression
     const codexOnlyCfg = structuredClone(cfg);
-    codexOnlyCfg.routing.disabledBackends = ["omp", "opencode"];
+    codexOnlyCfg.routing.disabledBackends = ["pi", "opencode"];
     codexOnlyCfg.routing.hostRole = "sub-full";
 
     const tierPrompt = "跨文件实现候选池过滤、量化档位评分并补充异常处理";

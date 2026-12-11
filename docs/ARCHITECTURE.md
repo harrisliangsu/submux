@@ -1,6 +1,6 @@
 # `submux` v0.1 架构设计文档
 
-> **一句话定位**：`submux`（SubAgent Multiplexer）是一个跨 Coding Agent 的本地子智能体路由与并发控制面——让 Antigravity、Codex CLI、Claude Code、Cursor 等任意主 Agent 共享同一套**触发策略、场景路由、并发排队与可视化控制台**。
+> **一句话定位**：`submux`（SubAgent Multiplexer）是一个跨 Coding Agent 的本地子智能体路由与并发控制面——让 Antigravity / `agy` CLI、Codex、Kimi Code、Grok Build、OpenCode 等任意主 Agent 共享同一套**触发策略、场景路由、并发排队与可视化控制台**。
 
 ---
 
@@ -8,9 +8,9 @@
 
 | 维度 | v0.1 必做 | 架构预留（v0.2+ 平滑扩展） |
 |---|---|---|
-| **执行后端** | 本机 **Codex CLI**（`CodexCliAdapter`） | 统一 `BackendAdapter` 接口，后续零重构接入 Claude Code CLI、Direct-API（OpenAI / Anthropic / Gemini / Ollama） |
+| **执行后端** | 7 款一期本地 CLI（`agy`、`codex`、`kimi`、`grok`、`opencode`、`pi`、`qoder`） | 统一 `BackendAdapter` 接口，后续可零重构扩展更多 CLI 或 Direct-API |
 | **技术栈与分发** | **Node.js (≥ 22) + TypeScript (ESM)** + Vite/React 单文件 UI，单 npm 包（`npx submux`） | 与官方 `@modelcontextprotocol/sdk` / `@modelcontextprotocol/ext-apps` 原生对齐 |
-| **UI 形态** | **一套 React 前端双模运行**：<br>① **官方 MCP App**（Antigravity 左侧栏全局页 `global` + 右侧辅助栏 `aux_pane` 原生内嵌，零 CDP 魔改）；<br>② **Localhost Web UI**（Codex CLI / Claude Code 等纯终端宿主浏览器打开） | 未来新增支持 SEP-1865 MCP Apps 的客户端自动获得原生内嵌体验 |
+| **UI 形态** | **一套 React 前端双模运行**：<br>① **官方 MCP App**（Antigravity 左侧栏全局页 `global` + 右侧辅助栏 `aux_pane` 原生内嵌，零 CDP 魔改）；<br>② **Localhost Web UI**（Codex CLI / Kimi Code / Grok Build / OpenCode 等纯终端宿主浏览器打开） | 未来新增支持 SEP-1865 MCP Apps 的客户端自动获得原生内嵌体验 |
 | **触发与路由** | 触发模式（`explicit` / `profile` / `auto`）+ 单一抽象 **Profile**（内置 4 场景 + 自定义角色） | 项目级 `.submux.json` 局部覆盖 |
 | **并发治理** | 单机全局并发池 + FIFO 队列 + 无队头阻塞同工作区写互斥 + 原子取消/Stop | 按后端/供应商独立并发限流 + 可选 Git Worktree 隔离（v0.3） |
 
@@ -18,14 +18,14 @@
 
 ## 二、总体架构与进程拓扑
 
-核心设计原则：**Thin MCP Proxy 与单机调度 Daemon 解耦**。无论用户同时打开多少个 Antigravity 窗口、Codex 终端还是 Claude Code 会话，所有请求都汇入同一个本地 Daemon 实例，彻底解决纯 stdio MCP 跨窗口无法共享并发池、无法统一取消、易受宿主残缺 `PATH` 影响的顽疾。
+核心设计原则：**Thin MCP Proxy 与单机调度 Daemon 解耦**。无论用户同时打开多少个 Antigravity 窗口、Codex / Kimi / Grok 终端还是 OpenCode 会话，所有请求都汇入同一个本地 Daemon 实例，彻底解决纯 stdio MCP 跨窗口无法共享并发池、无法统一取消、易受宿主残缺 `PATH` 影响的顽疾。
 
 ```mermaid
 flowchart TB
   subgraph Hosts["多宿主客户端（同一套配置通用）"]
     AGY["Antigravity (原生 MCP App + SKILL.md)"]
     CX["Codex CLI (MCP stdio + Browser UI)"]
-    CC["Claude Code / Cursor (MCP stdio + Browser UI)"]
+    CC["Kimi Code / Grok Build / OpenCode (MCP stdio + Browser UI)"]
   end
 
   subgraph Entry["接入层（薄代理，极低启动开销）"]
@@ -78,7 +78,7 @@ submux/
 ├── src/
 │   ├── cli/
 │   │   ├── index.ts              # submux [mcp | daemon | ui | init | status | doctor]
-│   │   └── init.ts               # 幂等写入 Antigravity 插件 / Codex / Claude / Cursor 配置
+│   │   └── init.ts               # 幂等写入 Antigravity / Codex / Kimi / Grok / OpenCode 配置
 │   ├── daemon/
 │   │   ├── server.ts             # Loopback HTTP + SSE 推流 + 静态 Web UI 托管
 │   │   ├── lifecycle.ts          # daemon.lock、按需自启、版本热换、空闲自动退出
@@ -112,7 +112,7 @@ submux/
 │   ├── plugin.json
 │   ├── mcp_config.json
 │   ├── assets/logo.svg
-│   └── skills/submux/SKILL.md    # 通用 Agent Skill（Antigravity / Codex / Claude Code 复用）
+│   └── skills/submux/SKILL.md    # 通用 Agent Skill（Antigravity / Codex / Kimi / Grok / OpenCode 复用）
 └── tests/
     ├── scheduler.test.ts
     ├── policy.test.ts

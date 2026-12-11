@@ -30,8 +30,8 @@ Implemented identically for both `submuxd` and the React Console in [src/shared/
 
 1. **Agent Layer (`routing.disabledBackends`)**: Toggle any ready Agent CLI on or off for Smart Routing directly in the **Agents** tab without affecting static routing rules.
 2. **Model Layer (Provider Top-N + Manual Pin/Exclude)**:
-   - Probed models are grouped by vendor (`openai`, `anthropic`, `google`, `moonshot`, `zhipu`, `qwen`, `deepseek`, `minimax`, `other`) with generation extraction.
-   - Default `topModelsPerProvider = 2` keeps the top 2 models per vendor, automatically penalizing superseded generations and excluding unranked inferred models whenever benchmark-verified models exist (with a safe fallback so an unverified-only setup never fails with 0 candidates).
+   - Probed models are grouped by vendor (`openai`, `anthropic`, `google`, `xai`, `moonshot`, `zhipu`, `qwen`, `deepseek`, `minimax`, `other`) with generation extraction.
+   - Default `topModelsPerProvider = 4` (configurable `Top 1..6` or `All` in **Settings** and **Routing**, with 1-click **Reset to Defaults** across Settings, Routing, Agents, and individual customized models) keeps both current and previous-generation leaders (e.g. `gpt-6.2-*` and `gpt-6.1-*`) while automatically filtering older generations and unranked inferred models whenever benchmark-verified models exist.
    - Every model row in **Agents** exposes a 1-click toggle to pin (`enabledForAuto: true`) or exclude (`disabledForAuto: true`) independently of Top-N.
 3. **Reasoning Effort Layer (`pruneInferiorEfforts` + Clickable Pills)**:
    - Uses synced benchmark per-effort score, dollar cost, and wall-time measurements to automatically prune:
@@ -58,7 +58,7 @@ Additional quantitative terms:
 - **Complexity-coupled weight modulation**: Shifts capability weight `-6%` on `low` complexity (favoring speed/cost) and `+6%` / `+12%` on `high` / `extreme` complexity (favoring capability) while keeping `sum(weights) = 1.0`.
 - **Complexity capability floor penalty**: Penalizes candidates below `Q_floor` and applies an extra penalty to lightweight model families on `high`/`extreme` tasks.
 - **Nearest-effort relative curve anchoring**: When a synced benchmark publishes only a subset of efforts (for example `xhigh` and `max`), unmeasured efforts are anchored to the nearest measured effort via relative deltas instead of double-counting boosts.
-- **First-party native CLI affinity**: Grants a small `+0.018` tie-break bonus when a model runs on its first-party CLI (`codex` for OpenAI, `claude` for Anthropic, `gemini` for Google, `kimi` for Moonshot, `qwen` for Qwen).
+- **First-party native CLI affinity**: Grants a small `+0.018` tie-break bonus when a model runs on its first-party CLI (`agy` for Google, `codex` for OpenAI, `kimi` for Moonshot, `grok` for xAI).
 - **Immediate empirical calibration**: Timeout rate penalties and cache-hit efficiency bonuses/penalties apply from the first observed run; Bayesian shrinkage over success rate and user feedback tags (`too_slow`, `overthinking`, `low_quality`, `wrong_model`) activates once `empiricalMinSamples` is reached.
 
 ---

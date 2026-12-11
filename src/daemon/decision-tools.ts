@@ -12,8 +12,9 @@ function getDefaultSkillRoots(homeDir: string): SkillRootSpec[] {
   return [
     { host: "antigravity", dir: path.join(homeDir, ".gemini", "config", "skills") },
     { host: "codex", dir: path.join(homeDir, ".codex", "skills") },
-    { host: "claude", dir: path.join(homeDir, ".claude", "skills") },
-    { host: "cursor", dir: path.join(homeDir, ".cursor", "skills") }
+    { host: "kimi", dir: path.join(homeDir, ".kimi-code", "skills") },
+    { host: "grok", dir: path.join(homeDir, ".grok", "skills") },
+    { host: "opencode", dir: path.join(homeDir, ".config", "opencode", "skills") }
   ];
 }
 
@@ -55,13 +56,13 @@ function parseSkillFrontmatter(content: string): { name?: string; description?: 
 // Generic semantic hint for sorting decision-oriented skills first in the picker;
 // never filters out other skills and contains zero vendor/private skill names.
 const DECISION_NAME_HINT_REGEX =
-  /(decision|system[-_ ]?one|classif|triage|judge|prompt[-_ ]?rout|typesafe)/i;
+  /(decision|system[-_ ]?one|classif|triage|judge|prompt[-_ ]?rout)/i;
 const DECISION_DESC_HINT_REGEX =
   /(system\s*one|typed\s+question|prompt\s*rout|task\s*classif|决策判断|决策模型|任务打标)/i;
 
 /**
- * Dynamically scans locally installed Agent skills across Antigravity, Codex CLI,
- * Claude Code, and Cursor skill directories.
+ * Dynamically scans locally installed Agent skills across Antigravity/agy, Codex CLI,
+ * Kimi Code, Grok Build, and OpenCode skill directories.
  *
  * - Zero hardcoded skill names, URLs, or credential env vars.
  * - Never guesses or executes arbitrary files inside skill directories.

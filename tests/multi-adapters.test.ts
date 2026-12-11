@@ -3,13 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  ClaudeCliAdapter,
-  GeminiCliAdapter,
-  QoderCliAdapter,
-  QwenCliAdapter,
-  parseClaudeStyleStreamJsonLine,
-  parseQoderListModelsOutput
-} from "../src/adapters/claude-family.js";
+  AgyCliAdapter,
+  parseAgyModelsOutput,
+  parseAgyStreamJsonLine
+} from "../src/adapters/agy-cli.js";
+import {
+  GrokCliAdapter,
+  parseGrokModelsOutput,
+  parseGrokStreamJsonLine
+} from "../src/adapters/grok-cli.js";
 import { KimiCliAdapter, parseKimiJsonLine, parseKimiProviderListJson } from "../src/adapters/kimi-cli.js";
 import {
   OpenCodeCliAdapter,
@@ -18,12 +20,15 @@ import {
   parseOpenCodeModelsOutput
 } from "../src/adapters/opencode-cli.js";
 import {
-  OmpCliAdapter,
   PiCliAdapter,
-  parseOmpModelsJson,
   parsePiFamilyJsonLine,
   parsePiListModelsOutput
 } from "../src/adapters/pi-family.js";
+import {
+  QoderCliAdapter,
+  parseQoderListModelsOutput,
+  parseQoderStreamJsonLine
+} from "../src/adapters/qoder-cli.js";
 import { createDefaultAdapterRegistry } from "../src/adapters/registry.js";
 import { routeAutoTask } from "../src/daemon/auto-router.js";
 import {
@@ -66,22 +71,80 @@ afterEach(() => {
 });
 
 describe("Multi-Agent Adapter Registry & Parsers", () => {
-  it("registers all 9 Agent CLI adapters in canonical order", () => {
+  it("registers all 7 Phase 1 Agent CLI adapters in canonical order", () => {
     const registry = createDefaultAdapterRegistry();
     expect(registry.listIds()).toEqual([
+      "agy",
       "codex",
-      "claude",
-      "pi",
-      "omp",
-      "opencode",
-      "gemini",
       "kimi",
-      "qwen",
+      "grok",
+      "opencode",
+      "pi",
       "qoder"
     ]);
   });
 
-  it("parses Pi & OMP model catalogs and NDJSON streaming events accurately", () => {
+  it("parses agy & grok model catalogs and NDJSON streaming events accurately", () => {
+    const agyParsed = parseAgyModelsOutput(`
+gemini-4-neon-low      Gemini 4 Neon (Low)
+gemini-4-neon-medium   Gemini 4 Neon (Medium)
+gemini-4-neon-high     Gemini 4 Neon (High)
+gemini-4-neon-xhigh    Gemini 4 Neon (XHigh)
+claude-opus-5-5-high   Claude Opus 5.5 (High)
+`);
+    expect(agyParsed.models).toHaveLength(2);
+    expect(agyParsed.models[0]).toMatchObject({
+      slug: "gemini-4-neon",
+      displayName: "Gemini 4 Neon",
+      supportedReasoningEfforts: ["low", "medium", "high", "xhigh"]
+    });
+    expect(agyParsed.suffixedEfforts.get("gemini-4-neon")?.has("xhigh")).toBe(true);
+
+    const agyResultEv = parseAgyStreamJsonLine(
+      JSON.stringify({
+        event: "result",
+        result: {
+          conversation_id: "conv-123",
+          status: "SUCCESS",
+          response: "PONG\n",
+          usage: { input_tokens: 1000, output_tokens: 12, cache_read_tokens: 600, total_tokens: 1012 }
+        }
+      })
+    );
+    expect(agyResultEv?.threadId).toBe("conv-123");
+    expect(agyResultEv?.assistantText).toBe("PONG\n");
+    expect(agyResultEv?.usage).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 12,
+      cachedInputTokens: 600
+    });
+
+    const grokUnauth = parseGrokModelsOutput(`
+You are not authenticated.
+
+Default model: grok-4.6
+
+Available models:
+  * grok-4.6 (default)
+  - grok-4.5
+`);
+    expect(grokUnauth.authenticated).toBe(false);
+    expect(grokUnauth.models.map((m) => m.slug)).toEqual(["grok-4.6", "grok-4.5"]);
+
+    const grokEv = parseGrokStreamJsonLine(
+      JSON.stringify({
+        type: "result",
+        session_id: "grok-sess-1",
+        result: "Done",
+        usage: { input_tokens: 500, output_tokens: 40 }
+      })
+    );
+    expect(grokEv?.threadId).toBe("grok-sess-1");
+    expect(grokEv?.assistantText).toBe("Done");
+    expect(grokEv?.usage).toMatchObject({ inputTokens: 500, outputTokens: 40 });
+  });
+
+  it("parses Pi model catalog and NDJSON streaming events accurately", () => {
     const piRows = parsePiListModelsOutput(`
 provider         model                      context  max-out  thinking  images
 google-ai-ultra  gemini-4-neon              1.0M     65.5K    yes       yes
@@ -94,34 +157,6 @@ openai-codex     gpt-6.2-astra              272K     128K     yes       no
       slug: "google-ai-ultra/gemini-4-neon",
       thinking: true
     });
-
-    const ompParsed = parseOmpModelsJson(
-      JSON.stringify({
-        models: [
-          {
-            provider: "google-ai-ultra",
-            kind: "chat",
-            id: "gemini-4-neon",
-            selector: "google-ai-ultra/gemini-4-neon",
-            name: "Gemini 4 Neon",
-            thinking: ["low", "medium", "high", "xhigh"]
-          },
-          {
-            provider: "google-ai-ultra",
-            kind: "embedding",
-            id: "embed-1"
-          }
-        ]
-      })
-    );
-    expect(ompParsed.providers).toEqual(["google-ai-ultra"]);
-    expect(ompParsed.models).toHaveLength(1);
-    expect(ompParsed.models[0]?.supportedReasoningEfforts).toEqual([
-      "low",
-      "medium",
-      "high",
-      "xhigh"
-    ]);
 
     const sessEv = parsePiFamilyJsonLine(
       JSON.stringify({ type: "session", id: "sess-pi-123" })
@@ -190,7 +225,7 @@ anthropic/claude-sonnet-4-6
     });
   });
 
-  it("parses Kimi, Qoder, and Claude-style stream-json outputs cleanly", () => {
+  it("parses Kimi and Qoder stream-json outputs cleanly", () => {
     const kimi = parseKimiProviderListJson(
       JSON.stringify({
         providers: { "managed:kimi-code": {}, DeepSeek: {} },
@@ -208,7 +243,7 @@ anthropic/claude-sonnet-4-6
     const qoderModels = parseQoderListModelsOutput("MODEL\n旗舰（Ultra）\nDeepSeek-V4-Pro\nQwen4-Max\n");
     expect(qoderModels.map((m) => m.slug)).toEqual(["DeepSeek-V4-Pro", "Qwen4-Max"]);
 
-    const claudeRes = parseClaudeStyleStreamJsonLine(
+    const qoderRes = parseQoderStreamJsonLine(
       JSON.stringify({
         type: "result",
         session_id: "c_123",
@@ -217,12 +252,12 @@ anthropic/claude-sonnet-4-6
         usage: { input_tokens: 200, output_tokens: 15, cache_read_input_tokens: 50 }
       })
     );
-    expect(claudeRes?.threadId).toBe("c_123");
-    expect(claudeRes?.resultText).toBe("ALL GOOD");
-    expect(claudeRes?.usage?.cachedInputTokens).toBe(50);
+    expect(qoderRes?.threadId).toBe("c_123");
+    expect(qoderRes?.resultText).toBe("ALL GOOD");
+    expect(qoderRes?.usage?.cachedInputTokens).toBe(50);
   });
 
-  it("detects unauthenticated Pi / OMP / OpenCode / Qwen / Claude / Gemini CLIs truthfully", async () => {
+  it("detects unauthenticated Pi / Grok / agy / OpenCode / Kimi / Qoder CLIs truthfully", async () => {
     const dir = makeTempDir("submux-unauth-");
 
     // 1. Pi installed, but `pi auth check` reports not_ready
@@ -251,24 +286,39 @@ if (args[0] === "auth" && args[1] === "check") {
     expect(piProbe.status).toBe("unauthenticated");
     expect(piProbe.models).toEqual([]);
 
-    // 2. OMP installed, returns empty models: []
-    const fakeOmp = makeFakeCliScript(
+    // 2. Grok installed, prints 'You are not authenticated.' -> unauthenticated
+    const fakeGrokHome = makeTempDir("submux-grok-home-");
+    const fakeGrok = makeFakeCliScript(
       dir,
-      "fake-omp",
+      "fake-grok",
       `
 const args = process.argv.slice(2);
-if (args[0] === "--version") { console.log("omp/19.4.10"); process.exit(0); }
-if (args[0] === "models") { console.log(JSON.stringify({ models: [] })); process.exit(0); }
+if (args[0] === "--version") { console.log("grok 0.9.0"); process.exit(0); }
+if (args[0] === "models") { console.log("You are not authenticated.\\n\\nDefault model: grok-4.6\\n\\nAvailable models:\\n  * grok-4.6 (default)"); process.exit(0); }
 `
     );
-    const ompProbe = await new OmpCliAdapter({
-      binaryPath: fakeOmp,
+    const grokProbe = await new GrokCliAdapter({
+      binaryPath: fakeGrok,
+      env: { HOME: fakeGrokHome, PATH: process.env.PATH },
       enableLoginShellFallback: false
     }).probe({ force: true });
-    expect(ompProbe.available).toBe(false);
-    expect(ompProbe.status).toBe("unauthenticated");
+    expect(grokProbe.available).toBe(false);
+    expect(grokProbe.status).toBe("unauthenticated");
 
-    // 3. OpenCode installed with free models ONLY -> ready per confirmed user policy!
+    // 3. agy installed, unauthenticated error -> unauthenticated
+    const fakeAgyUnauth = makeFakeCliScript(
+      dir,
+      "fake-agy-unauth",
+      `console.error("Not logged in. Run agy login."); process.exit(1);`
+    );
+    const agyProbe = await new AgyCliAdapter({
+      binaryPath: fakeAgyUnauth,
+      enableLoginShellFallback: false
+    }).probe({ force: true });
+    expect(agyProbe.available).toBe(false);
+    expect(agyProbe.status).toBe("unauthenticated");
+
+    // 4. OpenCode installed with free models ONLY -> ready per confirmed user policy!
     const fakeOpenCodeFree = makeFakeCliScript(
       dir,
       "fake-opencode-free",
@@ -287,48 +337,7 @@ if (args[0] === "models") { console.log("opencode/deepseek-v4.1-flash-free"); pr
     expect(ocFreeProbe.status).toBe("ready");
     expect(ocFreeProbe.configuredProviders).toContain("opencode (free)");
 
-    // 4. Qwen installed with oauth_creds.json BUT missing selectedAuthType in settings.json -> unauthenticated!
-    const fakeHome = makeTempDir("submux-qwen-home-");
-    fs.mkdirSync(path.join(fakeHome, ".qwen"), { recursive: true });
-    fs.writeFileSync(path.join(fakeHome, ".qwen", "oauth_creds.json"), '{"token":"x"}', "utf8");
-    const fakeQwen = makeFakeCliScript(
-      dir,
-      "fake-qwen",
-      `if (process.argv[2] === "--version") { console.log("0.20.0"); process.exit(0); }`
-    );
-    const qwenProbe = await new QwenCliAdapter({
-      binaryPath: fakeQwen,
-      homeDir: fakeHome,
-      env: { HOME: fakeHome, PATH: process.env.PATH },
-      enableLoginShellFallback: false
-    }).probe({ force: true });
-    expect(qwenProbe.available).toBe(false);
-    expect(qwenProbe.status).toBe("unauthenticated");
-
-    // 5. Claude installed & crashes on --version -> status: "error"
-    const fakeClaudeCrash = makeFakeCliScript(
-      dir,
-      "fake-claude-crash",
-      `console.error("codesign failure"); process.exit(137);`
-    );
-    const claudeProbe = await new ClaudeCliAdapter({
-      binaryPath: fakeClaudeCrash,
-      homeDir: fakeHome,
-      env: { HOME: fakeHome },
-      enableLoginShellFallback: false
-    }).probe({ force: true });
-    expect(claudeProbe.available).toBe(false);
-    expect(claudeProbe.status).toBe("error");
-
-    // 6. Gemini missing -> not_installed
-    const geminiProbe = await new GeminiCliAdapter({
-      binaryPath: path.join(dir, "definitely-does-not-exist"),
-      enableLoginShellFallback: false
-    }).probe({ force: true });
-    expect(geminiProbe.available).toBe(false);
-    expect(geminiProbe.status).toBe("not_installed");
-
-    // 7. Kimi with 0 providers -> unauthenticated
+    // 5. Kimi with 0 providers -> unauthenticated
     const fakeKimiEmpty = makeFakeCliScript(
       dir,
       "fake-kimi-empty",
@@ -458,11 +467,11 @@ describe("Multi-Agent Capability Normalization & AutoRouter", () => {
         models: [],
         probedAt: new Date().toISOString()
       },
-      omp: {
-        backend: "omp",
+      grok: {
+        backend: "grok",
         available: false,
         status: "unauthenticated",
-        authHint: "omp login",
+        authHint: "grok login",
         supportedPermissions: ["read-only", "workspace-write"],
         models: [],
         probedAt: new Date().toISOString()
@@ -476,6 +485,6 @@ describe("Multi-Agent Capability Normalization & AutoRouter", () => {
         catalog,
         getAllBackendProbes: () => allProbes
       })
-    ).rejects.toThrow(/pi auth login.*omp login/);
+    ).rejects.toThrow(/pi auth login.*grok login/);
   });
 });

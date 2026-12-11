@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  DEFAULT_PRUNE_INFERIOR_EFFORTS,
+  DEFAULT_TOP_MODELS_PER_PROVIDER
+} from "../../../src/shared/schema.js";
 import type {
   PermissionLevel,
   SubmuxConfig,
@@ -43,8 +47,27 @@ export function SettingsView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const s = messages.settings;
+  const pm = messages.profiles;
   const currentLocale: UiLocale = config.ui?.locale ?? "zh-CN";
   const recordedRuns = telemetry?.totalRuns ?? 0;
+  const poolCustomCount =
+    (config.routing.topModelsPerProvider !== DEFAULT_TOP_MODELS_PER_PROVIDER ? 1 : 0) +
+    (config.routing.pruneInferiorEfforts !== DEFAULT_PRUNE_INFERIOR_EFFORTS ? 1 : 0) +
+    config.routing.disabledBackends.length +
+    Object.keys(config.routing.modelOverrides).length;
+
+  const handleResetPoolDefaults = async (): Promise<void> => {
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        topModelsPerProvider: DEFAULT_TOP_MODELS_PER_PROVIDER,
+        pruneInferiorEfforts: DEFAULT_PRUNE_INFERIOR_EFFORTS,
+        disabledBackends: [],
+        modelOverrides: {}
+      }
+    });
+  };
 
   useEffect(() => {
     return () => {
@@ -189,6 +212,89 @@ export function SettingsView({
         </div>
       </section>
 
+      <section className="smx-panel" id="panel-settings-candidate-pool">
+        <div className="smx-section-head">
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <h2 className="smx-section-title">{s.poolSettingsTitle}</h2>
+            <span className={`smx-badge${poolCustomCount > 0 ? " smx-badge-info" : ""}`}>
+              {poolCustomCount > 0
+                ? pm.poolResetCustomCount(poolCustomCount)
+                : s.poolAtDefaultBadge}
+            </span>
+          </div>
+        </div>
+
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.poolTopNTitle}</strong>
+            <span className="smx-muted">{s.poolTopNDesc}</span>
+          </div>
+          <select
+            id="select-settings-top-n"
+            className="smx-select"
+            style={{ width: "215px", maxWidth: "100%" }}
+            value={config.routing.topModelsPerProvider}
+            disabled={saving}
+            onChange={(e) =>
+              void onSaveConfig({
+                ...config,
+                routing: {
+                  ...config.routing,
+                  topModelsPerProvider: Number.parseInt(e.target.value, 10) || 0
+                }
+              })
+            }
+          >
+            {pm.poolTopNOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.poolPruneTitle}</strong>
+            <span className="smx-muted">{s.poolPruneDesc}</span>
+          </div>
+          <label className="smx-switch">
+            <input
+              id="toggle-settings-prune-efforts"
+              type="checkbox"
+              checked={config.routing.pruneInferiorEfforts}
+              disabled={saving}
+              onChange={(e) =>
+                void onSaveConfig({
+                  ...config,
+                  routing: {
+                    ...config.routing,
+                    pruneInferiorEfforts: e.target.checked
+                  }
+                })
+              }
+            />
+            <span className="smx-switch-track" />
+          </label>
+        </div>
+
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.poolResetTitle}</strong>
+            <span className="smx-muted">{s.poolResetDesc(poolCustomCount)}</span>
+          </div>
+          <button
+            type="button"
+            id="btn-settings-reset-pool"
+            className="smx-btn"
+            disabled={saving || poolCustomCount === 0}
+            onClick={() => void handleResetPoolDefaults()}
+          >
+            {s.poolResetButton}
+          </button>
+        </div>
+      </section>
+
       <section className="smx-panel" id="panel-settings-preferences">
         <div className="smx-section-head">
           <h2 className="smx-section-title">{s.preferencesTitle}</h2>
@@ -274,7 +380,7 @@ export function SettingsView({
         </div>
       </section>
 
-      <section className="smx-panel">
+      <section className="smx-panel" id="panel-settings-hosts">
         <div className="smx-section-head">
           <h2 className="smx-section-title">{s.hostsTitle}</h2>
         </div>

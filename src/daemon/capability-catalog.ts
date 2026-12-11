@@ -273,6 +273,38 @@ export const CURATED_CAPABILITY_SEEDS: readonly CuratedCapabilitySeed[] = [
     recommendedScenarios: ["coding", "testing"],
     recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
     benchmarkRefs: ["LiveCodeBench"]
+  },
+  {
+    model: "grok-4.6",
+    family: "grok",
+    scores: { coding: 90, review: 88, research: 89, testing: 89, speed: 84, costEfficiency: 80 },
+    recommendedScenarios: ["coding", "research", "testing"],
+    recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["Artificial Analysis"]
+  },
+  {
+    model: "grok-4.5",
+    family: "grok",
+    scores: { coding: 86, review: 84, research: 86, testing: 85, speed: 86, costEfficiency: 84 },
+    recommendedScenarios: ["coding", "research"],
+    recommendedEfforts: { coding: "medium", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["Artificial Analysis"]
+  },
+  {
+    model: "claude-opus-5-5",
+    family: "claude-opus",
+    scores: { coding: 95, review: 96, research: 92, testing: 92, speed: 62, costEfficiency: 58 },
+    recommendedScenarios: ["review", "coding"],
+    recommendedEfforts: { coding: "high", review: "high", research: "medium", testing: "high" },
+    benchmarkRefs: ["Artificial Analysis", "SWE-bench Verified"]
+  },
+  {
+    model: "claude-sonnet-5-5",
+    family: "claude-sonnet",
+    scores: { coding: 92, review: 90, research: 91, testing: 91, speed: 82, costEfficiency: 78 },
+    recommendedScenarios: ["coding", "testing", "research"],
+    recommendedEfforts: { coding: "high", review: "high", research: "low", testing: "medium" },
+    benchmarkRefs: ["Artificial Analysis", "SWE-bench Verified"]
   }
 ];
 
