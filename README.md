@@ -65,6 +65,14 @@ Full multi-host setup (including generic stdio MCP clients): [docs/host-setup.md
 
 ### Reproducible Same-Family Benchmark (`N = 12`, Interleaved Codex A/B)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 same-family N=12 benchmark: equal 11/12 pass rate, -25.4% wall time, -38.3% output tokens, -25.1% same-family cost" />
+  </picture>
+</p>
+
 Independent fixture (`benchmarks/fixtures/mini-ledger`), 12 deterministically graded tasks (3 lookups, 3 coding implementations, 3 fail-to-pass concurrency/boundary bugfixes, 3 read-only security audits), alternating Control/Treatment execution order on the **same Codex CLI & OpenAI Codex model family** with zero prior local telemetry bias:
 
 | Configuration | Pass Rate | Total Wall Time | Median Task Time | Output Tokens | Same-Family Norm. Cost |

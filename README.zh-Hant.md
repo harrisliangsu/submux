@@ -63,6 +63,14 @@ npx -y submux doctor && npx -y submux ui
 
 ### 可重現同族模型基準評測（`N = 12`，Codex 交替 A/B 對照）
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 同族模型 12 題基準對比圖：通過率持平 11/12，總耗時 -25.4%，輸出 Token -38.3%，同族費用 -25.1%" />
+  </picture>
+</p>
+
 於獨立開源測試固件 `benchmarks/fixtures/mini-ledger` 執行 12 題客觀自動評分任務（3 題定位、3 題隱藏單測實作、3 題並行/邊界修復、3 題唯讀安全審計），在**相同 Codex CLI 與同模型族**下奇偶交替執行：
 
 | 配置組 | 通過率（護欄） | 總耗時 | 中位數單題耗時 | 輸出 Token | 同族歸一化費用 |

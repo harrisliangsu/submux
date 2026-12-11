@@ -25,6 +25,16 @@ Raw per-task JSON results: [results/same-family-v0.7.1.json](results/same-family
 
 ## Latest Results (`v0.7.1`, `codex-cli 0.177.0`, 2026-12-11)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/benchmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../docs/images/benchmark-light.svg" />
+    <img src="../docs/images/benchmark-light.svg" width="840" alt="submux v0.7.1 same-family N=12 benchmark: equal 11/12 pass rate, -25.4% wall time, -38.3% output tokens, -25.1% same-family cost" />
+  </picture>
+</p>
+
+*(Chart generated programmatically and strictly to scale from [`results/same-family-v0.7.1.json`](results/same-family-v0.7.1.json) via [`scripts/generate-benchmark-svg.mjs`](../scripts/generate-benchmark-svg.mjs).)*
+
 ### Overall Summary
 
 | Metric | Control (`gpt-6.2-sol @ xhigh` pinned) | Treatment (`submux v0.7.1` Smart Balanced) | Delta |
@@ -53,7 +63,7 @@ Raw per-task JSON results: [results/same-family-v0.7.1.json](results/same-family
 | `A2` | Audit (`extreme`) | `FAIL (0/2)`* | `gpt-6.2-astra @ xhigh` · `FAIL (0/2)`* | `44.4s` / `55.81` | `30.5s` / `37.00` |
 | `A3` | Audit (`extreme`) | `PASS (2/2)` | `gpt-6.2-astra @ xhigh` · `PASS (2/2)` | `45.7s` / `89.76` | `33.2s` / `43.61` |
 
-*\*Honest note on `A2`: Both Control and Treatment failed the strict automated keyword regex identically (`11/12` vs `11/12`). We intentionally kept the grader unchanged after seeing results so there is zero moving-goalpost bias.*
+*\*Honest note on `A2`: Both Control and Treatment failed the strict English-only regex identically (`11/12` vs `11/12`). Post-hoc inspection confirmed the model actually found both planted defects (`TOCTOU` + partial debit on `notifyCredit` throw) in Chinese due to local Codex language instructions. We intentionally kept the `v0.7.1` table unedited (zero retroactive goalpost moving) while updating `run-same-family.mjs` to request English output and auto-select the top probed Codex model for future runs by external users.*
 
 ### Router Optimization Impact (`v0.7.0` → `v0.7.1`, Same 12 Tasks & Graders)
 
