@@ -5,8 +5,8 @@
 <h1 align="center">submux</h1>
 
 <p align="center">
-  <b>Route coding, review, research, and testing subtasks across your local AI CLI agents — from one shared control plane.</b><br>
-  An open-source MCP subagent router and concurrency scheduler with an embedded MCP App and Localhost Web UI.
+  <b>Stop burning flagship quota &amp; max reasoning tokens on routine coding subtasks.</b><br>
+  Route coding, review, research, and testing across <b>Claude Code, Codex, OpenCode &amp; 6 more local AI CLIs</b> by task difficulty — from one local MCP control plane with an embedded MCP App &amp; Web UI.
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/routing-console.png" width="760" alt="submux Smart Routing console with 5-tier Cost-Performance selector, Candidate Pool governance, and live benchmark rankings">
+  <img src="docs/images/demo.gif" width="800" alt="submux 24-second live demo: 5-tier Cost-Performance Smart Routing, Route Simulator, 3-layer Candidate Pool governance across 9 local AI CLIs, Queue observability with token cache rates, and multi-host MCP setup">
 </p>
 
 - **One local daemon, every host** — Connect **Antigravity**, **Codex CLI**, **Claude Code**, **Cursor**, **OpenCode**, **Pi / OMP**, or any standard stdio MCP client to one shared `submuxd` control plane with unified concurrency limits, FIFO queuing, and workspace write serialization.
@@ -44,42 +44,38 @@
 
 ---
 
-## Quick Start
+## Quick Start (Zero Build Step)
 
-Requires **Node.js 22 or newer**.
-
-### 1. Connect your host agent
+Requires **Node.js 22 or newer**. Works immediately from the prebuilt GitHub Release tarball:
 
 ```bash
-# Antigravity (native MCP App + Skill)
-npx submux init --target antigravity
+# 1. Install globally from the latest prebuilt release (no clone, no build)
+npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
 
-# Codex CLI (~/.codex/config.toml + SKILL.md)
-npx submux init --target codex
+# 2. Connect your host agent (antigravity | codex | claude | cursor | all; add --dry-run to preview)
+submux init --target all --local
 
-# Claude Code (~/.claude.json + SKILL.md)
-npx submux init --target claude
-
-# Cursor (~/.cursor/mcp.json + SKILL.md)
-npx submux init --target cursor
-
-# Configure all four hosts at once (add --dry-run to preview)
-npx submux init --target all
+# 3. Verify environment and launch the Localhost Web Console
+submux doctor && submux ui
 ```
 
-### 2. Inspect environment and open the console
-
-```bash
-# Verify Node, single-file UI bundle, daemon health, backends, and host installs
-npx submux doctor
-
-# Open the Localhost Web UI in your browser (auto-spawns submuxd on demand)
-npx submux ui
-```
-
-In **Antigravity**, open **Submux** directly from the left sidebar (`Plugins → Submux`) or right auxiliary pane (`aux_pane`) without leaving your editor, or click **Web UI ↗** in the header to pop the same console into a browser tab.
+In **Antigravity**, open **Submux** directly from the left sidebar (`Plugins → Submux`) or right auxiliary pane (`aux_pane`) without leaving your editor, or click **Web UI ↗** in the header to open the same console in a browser tab.
 
 Full multi-host setup (including OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi, and generic stdio MCP): [docs/host-setup.md](docs/host-setup.md).
+
+---
+
+## Why Pruned Tiered Routing Matters (Honest Benchmark)
+
+In our controlled 4-task benchmark (exact code lookup, 3-way parallel read-only audit, hidden fail-to-pass bugfix, and 18-test polyglot spec coding), **enabling every probed local model without filtering actually hurt reliability** — completion fell to 50% because small/legacy models hallucinated with `0` tool calls or timed out. Enabling **Provider Top-2 + Pareto Effort Pruning + 5-Tier Balanced Routing** recovered 100% completion while cutting wall time and token spend sharply versus running a single flagship `xhigh` model for everything:
+
+| Setup | Candidate Pool | Task Completion (4 Tasks) | Total Wall Clock | Output Tokens | Normalized Ref Cost |
+|---|---:|---:|---:|---:|---:|
+| Single flagship (`xhigh`) baseline | 1 model | `100% (4/4)` | `1,062s` (`17m 42s`) | `213.4k` | `1.00x` (`$6.87`) |
+| Unfiltered multi-agent pool (`v0.5`) | `397` combos (6 CLIs) | `50% (2/4)` *(hallucination + timeouts)* | `724s` *(2 failed)* | — | — |
+| **submux `v0.6` (`Balanced`, Codex pool)** | **`8` pruned combos** *(or `87` across 6 CLIs)* | **`100% (4/4)`** *(12/12 audit defects + 18/18 tests)* | **`226s` (`3m 46s`, `4.7x` faster)** | **`11.2k` (`-94.7%`)** | **`0.19x` (`$1.30`, `-81.1%`)** |
+
+> **Honest caveat:** A router does not magically make a single model cheaper or faster. The real gains come from **(1)** stopping `xhigh` flagship reasoning on routine lookups and unit coding, **(2)** offloading focused subtasks to specialized local CLIs with `75%–93%` prompt-cache hit rates, and **(3)** pruning legacy models and Pareto-dominated effort levels out of the candidate pool.
 
 ---
 
@@ -95,6 +91,10 @@ Full multi-host setup (including OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi, and g
 - **Benchmark-grounded defaults** — Groups models by vendor and keeps **Top-2 per provider** by default (automatically filtering superseded generations and unranked alpha models), while **Pareto Effort Pruning** trims dominated or diminishing-ROI effort levels using benchmark cost, wall time, and score curves.
 - **5 Cost-Performance tiers** — Switch between **Cost Saver** (`economy`), **Fast** (`fast`), **Balanced** (`balanced`), **Quality** (`quality`), and **Flagship** (`flagship`) with transparent weight formulas, reference dollar budgets, per-complexity capability floors, and live **Route Simulator** + **Replay Eval** (showing Before → After match rate, overthinking waste, latency, and relative cost multipliers).
 - **Multi-source leaderboards & pluggable classifiers** — Sync **Artificial Analysis Coding Agents**, **LMArena Coding**, **SWE-bench Verified**, **LiveCodeBench**, or any custom JSON/CSV endpoint. Classify prompts via built-in bilingual rules (`0ms`), any installed local Agent skill, an external HTTP endpoint, or a local stdio command hook.
+
+<p align="center">
+  <img src="docs/images/routing-console.png" width="760" alt="submux Smart Routing console with 5-tier Cost-Performance selector, Candidate Pool governance, and live benchmark rankings">
+</p>
 
 <p align="center">
   <img src="docs/images/agents-console.png" width="760" alt="submux Agents tab showing 3-tier readiness, per-Agent Smart Routing switches, Top-N model status, and clickable Pareto effort pills">
