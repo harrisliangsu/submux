@@ -65,6 +65,14 @@ npx -y submux doctor && npx -y submux ui
 
 ### 可复现同族模型基准评测（`N = 12`，Codex 奇偶交替 A/B 对照）
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 同族模型 12 题基准对比图：通过率持平 11/12，总耗时 -25.4%，输出 Token -38.3%，同族费用 -25.1%" />
+  </picture>
+</p>
+
 在独立开源固件 `benchmarks/fixtures/mini-ledger` 上运行 12 道客观自动判分题（3 题精准定位、3 题隐藏单测实现、3 题隐藏并发/边界回归修复、3 题只读安全审计），**同一 Codex CLI 与 OpenAI Codex 模型族**奇偶交替执行、关闭历史埋点先验：
 
 | 对照配置 | 通过率（护栏） | 总墙钟耗时 | 中位数单题耗时 | 输出 Token | 同族归一化费用 |

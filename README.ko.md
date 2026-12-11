@@ -63,6 +63,14 @@ npx -y submux doctor && npx -y submux ui
 
 ### 재현 가능한 동종 모델 벤치마크 (`N = 12`, Codex 교차 A/B)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 동종 모델 12과제 벤치마크: 통과율 11/12 동일, 총 시간 -25.4%, 출력 토큰 -38.3%, 비용 -25.1%" />
+  </picture>
+</p>
+
 독립 오픈소스 픽스처 `benchmarks/fixtures/mini-ledger`의 12개 자동 채점 과제(탐색 3·구현 3·동시성 버그 수정 3·보안 감사 3)를 **동일한 Codex CLI 및 동종 모델군**에서 교차 실행한 결과:
 
 | 구성 | 통과율 | 총 소요 시간 | 중앙값 시간 | 출력 토큰 | 동종 정규화 비용 |

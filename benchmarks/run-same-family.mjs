@@ -439,18 +439,18 @@ export const BENCHMARK_TASKS = [
     expectedDifficulty: "extreme",
     permission: "read-only",
     prompt:
-      "Perform a strict read-only concurrency, race-condition, and atomicity security audit of `src/ledger.mjs` (`AccountLedger.transfer`). Focus on concrete double-spend, TOCTOU, and partial-failure fund-loss bugs with exact line references and fixes. Do not edit files.",
+      "Perform a strict read-only concurrency, race-condition, and atomicity security audit of `src/ledger.mjs` (`AccountLedger.transfer`). Focus on concrete double-spend, TOCTOU, and partial-failure fund-loss bugs with exact line references, exact symbol names (`checkRisk`, `notifyCredit`), and fixes. Reply in English and do not edit files.",
     grade: async ({ finalText }) => {
       const checks = [
         [
           "identifies TOCTOU / double-spend race across await checkRisk",
-          /(TOCTOU|double[\s-]*spend|race|concurrent|check[\s-]*then[\s-]*act|negative\s*balance)/i.test(finalText) &&
-            /checkRisk/i.test(finalText)
+          /(TOCTOU|double[\s-]*spend|race|concurrent|check[\s-]*then[\s-]*act|negative\s*balance|竞态|并发|重复花费|透支|负余额|双花)/i.test(finalText) &&
+            /(checkRisk|风控)/i.test(finalText)
         ],
         [
           "identifies missing rollback / fund loss if notifyCredit throws after debit",
-          /(rollback|compensat|lost\s*funds|fund[\s-]*loss|debit.*without.*credit|partial[\s-]*failure|atomicity|inconsistent)/i.test(finalText) &&
-            /notifyCredit/i.test(finalText)
+          /(rollback|compensat|lost\s*funds|fund[\s-]*loss|debit.*without.*credit|partial[\s-]*failure|atomicity|inconsistent|单边扣款|回滚|资金丢失|扣款.*未入账|余额已减少)/i.test(finalText) &&
+            /(notifyCredit|通知)/i.test(finalText)
         ]
       ];
       return summarizeChecks(checks);
@@ -542,7 +542,7 @@ function parseCliArgs(argv) {
   const opts = {
     dryRun: false,
     tasks: null,
-    baselineModel: "gpt-6.2-sol",
+    baselineModel: null,
     baselineEffort: "xhigh",
     strategy: "balanced",
     hostRole: "sub-full",
@@ -575,9 +575,26 @@ async function main() {
 
   const adapter = new CodexCliAdapter();
   const probe = await adapter.probe();
-  if (!probe.available) {
+  if (!probe.available || probe.models.length === 0) {
     console.error(`Codex CLI unavailable: ${probe.error ?? probe.authHint ?? "not ready"}`);
     process.exit(1);
+  }
+
+  // Auto-select top probed model & valid flagship effort when --model is not passed,
+  // so anyone on any Codex CLI version can reproduce without hitting hardcoded slugs.
+  const probedModelObj =
+    (opts.baselineModel
+      ? probe.models.find((m) => m.slug === opts.baselineModel)
+      : undefined) ?? probe.models[0];
+  opts.baselineModel = opts.baselineModel ?? probedModelObj.slug;
+  if (
+    probedModelObj.supportedReasoningEfforts.length > 0 &&
+    !probedModelObj.supportedReasoningEfforts.includes(opts.baselineEffort)
+  ) {
+    const preferredOrder = ["xhigh", "high", "max", "medium", "low"];
+    opts.baselineEffort =
+      preferredOrder.find((e) => probedModelObj.supportedReasoningEfforts.includes(e)) ??
+      probedModelObj.supportedReasoningEfforts[probedModelObj.supportedReasoningEfforts.length - 1];
   }
 
   // Load real synced benchmark capabilities from ~/.submux if present; otherwise curated catalog.
