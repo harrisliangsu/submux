@@ -61,6 +61,17 @@ npx -y submux doctor && npx -y submux ui
 
 전체 호스트 및 일반 stdio MCP 클라이언트 연동 가이드는 [docs/host-setup.md](docs/host-setup.md)(영문)를 참고하세요.
 
+### 재현 가능한 동종 모델 벤치마크 (`N = 12`, Codex 교차 A/B)
+
+독립 오픈소스 픽스처 `benchmarks/fixtures/mini-ledger`의 12개 자동 채점 과제(탐색 3·구현 3·동시성 버그 수정 3·보안 감사 3)를 **동일한 Codex CLI 및 동종 모델군**에서 교차 실행한 결과:
+
+| 구성 | 통과율 | 총 소요 시간 | 중앙값 시간 | 출력 토큰 | 동종 정규화 비용 |
+|---|---:|---:|---:|---:|---:|
+| Control (`gpt-6.2-sol @ xhigh` 고정) | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87` (`1.00x`) |
+| **Treatment (`submux v0.7.1` Balanced · Top-4)** | **`11/12 (91.7%)`** | **`410.4s` (`-25.4%` / `1.34x`)** | **`33.4s` (`-27.7%`)** | **`24,721` (`-38.3%`)** | **`635.75` (`-25.1%`)** |
+
+> 품질 저하 없이 **12개 중 11개 과제에서 더 빠르게 완료**. 전체 원본 로그 및 원커맨드 재현(`node benchmarks/run-same-family.mjs`): [benchmarks/README.md](benchmarks/README.md).
+
 ---
 
 ## 주요 기능

@@ -1144,5 +1144,22 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
     expect(replay.golden.before.estimatedRelativeCost).toBe(1);
     expect(replay.golden.after.estimatedRelativeCost).toBeDefined();
     expect(replay.golden.after.estimatedRelativeCost!).toBeLessThanOrEqual(1);
+
+    // 5. Monotonic effort cost/time anchoring when only a single effort (e.g. max) is measured
+    const singleMaxCap = {
+      ...catalog.resolveModel("gpt-6.1-sol"),
+      costUsd: 1.51,
+      wallTimeSec: 900,
+      effortScores: { max: { coding: 88, review: 92, costUsd: 1.51, wallTimeSec: 900 } }
+    };
+    const lowUsd = estimateBenchmarkCostUsd(singleMaxCap, "low");
+    const medUsd = estimateBenchmarkCostUsd(singleMaxCap, "medium");
+    const highUsd = estimateBenchmarkCostUsd(singleMaxCap, "high");
+    const xhighUsd = estimateBenchmarkCostUsd(singleMaxCap, "xhigh");
+    const maxUsd = estimateBenchmarkCostUsd(singleMaxCap, "max");
+    expect(lowUsd).toBeLessThan(medUsd);
+    expect(medUsd).toBeLessThan(highUsd);
+    expect(highUsd).toBeLessThan(xhighUsd);
+    expect(xhighUsd).toBeLessThan(maxUsd);
   });
 });

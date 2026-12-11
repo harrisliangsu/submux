@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.7.0";
+export const SUBMUX_VERSION = "0.7.1";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -311,6 +311,8 @@ export const DiscoveredDecisionToolSchema = z.object({
 
 export const DEFAULT_DECISION_PROVIDER_CONFIG = DecisionProviderConfigSchema.parse({});
 
+const LEGACY_REMOVED_BACKENDS = new Set(["claude", "omp", "gemini", "qwen"]);
+
 export const RoutingConfigSchema = z.strictObject({
   mode: RoutingModeSchema.default("smart"),
   unmatchedPolicy: UnmatchedPolicySchema.default("smart"),
@@ -318,7 +320,21 @@ export const RoutingConfigSchema = z.strictObject({
   hostRole: HostRoleSchema.default("sub-full"),
   topModelsPerProvider: z.number().int().min(0).max(20).default(DEFAULT_TOP_MODELS_PER_PROVIDER),
   pruneInferiorEfforts: z.boolean().default(DEFAULT_PRUNE_INFERIOR_EFFORTS),
-  disabledBackends: z.array(NonEmptyTrimmedString.max(64)).max(32).default([]),
+  disabledBackends: z
+    .array(NonEmptyTrimmedString.max(64))
+    .max(32)
+    .default([])
+    .transform((list) => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const raw of list) {
+        const lower = raw.toLowerCase();
+        if (LEGACY_REMOVED_BACKENDS.has(lower) || seen.has(lower)) continue;
+        seen.add(lower);
+        out.push(raw);
+      }
+      return out;
+    }),
   enableEmpiricalCalibration: z.boolean().default(true),
   empiricalMinSamples: z.number().int().min(1).max(50).default(2),
   benchmarkPreset: BenchmarkPresetSchema.default("artificial-analysis"),

@@ -22,30 +22,30 @@ export const TIER_PROFILES: Record<AutoRoutingStrategy, CostPerformanceTierProfi
     weights: { capability: 0.28, effortFit: 0.20, speed: 0.18, cost: 0.34 },
     budgetUsd: 2.0,
     effortShift: -0.75,
-    capabilityFloors: { low: 70, medium: 78, high: 85, extreme: 89 }
+    capabilityFloors: { low: 66, medium: 73, high: 78, extreme: 82 }
   },
   fast: {
     weights: { capability: 0.30, effortFit: 0.20, speed: 0.36, cost: 0.14 },
     budgetUsd: 5.0,
     effortShift: -0.60,
-    capabilityFloors: { low: 70, medium: 79, high: 85, extreme: 89 }
+    capabilityFloors: { low: 66, medium: 74, high: 79, extreme: 83 }
   },
   balanced: {
     weights: { capability: 0.44, effortFit: 0.24, speed: 0.16, cost: 0.16 },
     budgetUsd: 8.0,
     effortShift: 0,
-    capabilityFloors: { low: 72, medium: 80, high: 86, extreme: 90 }
+    capabilityFloors: { low: 70, medium: 78, high: 83, extreme: 86 }
   },
   quality: {
     weights: { capability: 0.58, effortFit: 0.24, speed: 0.10, cost: 0.08 },
     budgetUsd: 16.0,
     effortShift: 0.35,
-    capabilityFloors: { low: 75, medium: 82, high: 88, extreme: 91 }
+    capabilityFloors: { low: 75, medium: 81, high: 86, extreme: 88 }
   },
   flagship: {
     weights: { capability: 0.72, effortFit: 0.22, speed: 0.04, cost: 0.02 },
     effortShift: 0.75,
-    capabilityFloors: { low: 78, medium: 84, high: 90, extreme: 92 }
+    capabilityFloors: { low: 78, medium: 83, high: 87, extreme: 89 }
   }
 };
 
@@ -126,6 +126,26 @@ export function estimateBenchmarkCostUsd(
   }
   const rank = getReasoningEffortRank(lower);
   const mult = EFFORT_COST_MULTIPLIERS[rank] ?? 1.0;
+
+  // Anchor to the nearest measured effort's costUsd when available so scaling is strictly
+  // monotonic across effort ranks (prevents e.g. xhigh estimating higher than a measured max).
+  if (capability.effortScores) {
+    let bestAnchor: { rank: number; costUsd: number; dist: number } | undefined;
+    for (const [k, v] of Object.entries(capability.effortScores)) {
+      if (v.costUsd !== undefined && v.costUsd > 0) {
+        const aRank = getReasoningEffortRank(k);
+        const dist = Math.abs(aRank - rank);
+        if (!bestAnchor || dist < bestAnchor.dist) {
+          bestAnchor = { rank: aRank, costUsd: v.costUsd, dist };
+        }
+      }
+    }
+    if (bestAnchor) {
+      const anchorMult = EFFORT_COST_MULTIPLIERS[bestAnchor.rank] ?? 1.0;
+      return Number(Math.max(0.05, bestAnchor.costUsd * (mult / anchorMult)).toFixed(2));
+    }
+  }
+
   if (capability.costUsd !== undefined && capability.costUsd > 0) {
     return Number((capability.costUsd * (mult / 1.3)).toFixed(2));
   }
@@ -144,6 +164,24 @@ export function estimateBenchmarkWallSec(
   }
   const rank = getReasoningEffortRank(lower);
   const mult = EFFORT_TIME_MULTIPLIERS[rank] ?? 1.0;
+
+  if (capability.effortScores) {
+    let bestAnchor: { rank: number; wallTimeSec: number; dist: number } | undefined;
+    for (const [k, v] of Object.entries(capability.effortScores)) {
+      if (v.wallTimeSec !== undefined && v.wallTimeSec > 0) {
+        const aRank = getReasoningEffortRank(k);
+        const dist = Math.abs(aRank - rank);
+        if (!bestAnchor || dist < bestAnchor.dist) {
+          bestAnchor = { rank: aRank, wallTimeSec: v.wallTimeSec, dist };
+        }
+      }
+    }
+    if (bestAnchor) {
+      const anchorMult = EFFORT_TIME_MULTIPLIERS[bestAnchor.rank] ?? 1.0;
+      return Math.max(15, Math.round(bestAnchor.wallTimeSec * (mult / anchorMult)));
+    }
+  }
+
   if (capability.wallTimeSec !== undefined && capability.wallTimeSec > 0) {
     return Math.max(15, Math.round(capability.wallTimeSec * (mult / 1.2)));
   }
@@ -270,13 +308,13 @@ export function targetEffortRankFor(
     else if (scenario === "review") base = 2.8;
     else base = 2.2;
   } else if (complexity === "high") {
-    if (scenario === "review") base = 4.2;
+    if (scenario === "review") base = 3.6;
     else if (scenario === "research") base = 2.5;
     else base = 3.2;
   } else {
-    if (scenario === "review") base = 5.0;
+    if (scenario === "review") base = 4.2;
     else if (scenario === "research") base = 3.2;
-    else base = 4.3;
+    else base = 4.0;
   }
 
   let roleAdjusted = base;
