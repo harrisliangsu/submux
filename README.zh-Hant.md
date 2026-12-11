@@ -5,8 +5,8 @@
 <h1 align="center">submux</h1>
 
 <p align="center">
-  <b>透過單一本地控制平面，將編碼、審查、調研與測試子任務精準路由至你已安裝的各類 AI CLI Agent。</b><br>
-  開源跨宿主 MCP 子智能體路由與並行排程器，同時提供原生內嵌 MCP App 與 Localhost Web 控制台。
+  <b>別再把旗艦模型與滿血思考深度浪費在簡單子任務上。</b><br>
+  在一個對話中自動排程本機已登入的 <b>Claude Code、Codex、OpenCode 等 9 款 AI CLI</b>，依任務難度精準配對模型與思考深度——內建原生 MCP App 與 Localhost Web 控制台。
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/routing-console.png" width="760" alt="submux 智慧路由控制台：五檔性價比選擇、三層候選池治理與公開評測榜單">
+  <img src="docs/images/demo.gif" width="800" alt="submux 24 秒實機演示：五檔性價比智慧路由、即時路由試測、9 款本地 AI CLI 候選池與 Pareto 深度裁剪、佇列快取指標與唯讀執行紀錄">
 </p>
 
 - **單一本地常駐程式，串聯所有宿主**——將 **Antigravity**、**Codex CLI**、**Claude Code**、**Cursor**、**OpenCode**、**Pi / OMP** 或任何標準 stdio MCP 用戶端連接至同一個 `submuxd`，統一管理並行上限、FIFO 排隊與工作區寫入互斥鎖。
@@ -44,40 +44,32 @@
 
 ---
 
-## 快速上手
+## 快速上手（免編譯一步安裝）
 
-需要 **Node.js 22 或更新版本**。
-
-### 1. 連接宿主 Agent
+需要 **Node.js 22 或更新版本**，可直接透過預建置 GitHub Release 套件一步安裝：
 
 ```bash
-# Antigravity（原生 MCP App + Skill）
-npx submux init --target antigravity
+# 1. 從最新預建置 Release 全域安裝（無需 git clone 與編譯）
+npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
 
-# Codex CLI（~/.codex/config.toml + SKILL.md）
-npx submux init --target codex
+# 2. 連接宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 預覽）
+submux init --target all --local
 
-# Claude Code（~/.claude.json + SKILL.md）
-npx submux init --target claude
-
-# Cursor（~/.cursor/mcp.json + SKILL.md）
-npx submux init --target cursor
-
-# 一次設定以上所有宿主（可加 --dry-run 預覽）
-npx submux init --target all
-```
-
-### 2. 環境檢查與開啟控制台
-
-```bash
-# 檢查 Node、單檔 UI、常駐程式健康狀態、後端探測與宿主安裝狀態
-npx submux doctor
-
-# 在瀏覽器開啟本地 Web 控制台（按需自動啟動 submuxd）
-npx submux ui
+# 3. 環境檢查並開啟本地 Web 控制台
+submux doctor && submux ui
 ```
 
 完整多宿主設定指南請見 [docs/host-setup.md](docs/host-setup.md)（英文）。
+
+### 誠實評測對比（4 題同口徑基準）
+
+| 配置組 | 候選池規模 | 4 題完成率 | 總耗時 | 輸出 Token | 參考成本比 |
+|---|---:|---:|---:|---:|---:|
+| 單旗艦滿血（`xhigh`）對照組 | `1` 模型 | `100% (4/4)` | `1,062s` | `213.4k` | `1.00x` |
+| 全量未篩選多 Agent 池（`v0.5`） | `397` 組合 | `50% (2/4)` | `724s` *（2 題失敗）* | — | — |
+| **submux `v0.6`（均衡性價比 · Codex 池）** | **`8` 精選組合** | **`100% (4/4)`** | **`226s`（快 `4.7x`）** | **`11.2k`（`-94.7%`）** | **`0.19x`（省 `81.1%`）** |
+
+> **誠實說明**：路由層本身不會讓單一模型憑空變便宜；真實收益來自避免簡單查詢繼續燒 `xhigh` 思考深度、將任務分流至快取命中率 `75%–93%` 的專精 CLI，並以 Top-2 + Pareto 裁剪移除舊模型雜訊。
 
 ---
 

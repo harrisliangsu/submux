@@ -5,8 +5,8 @@
 <h1 align="center">submux</h1>
 
 <p align="center">
-  <b>コーディング・レビュー・調査・テストのサブタスクを、ローカルの複数 AI CLI エージェントへ単一のコントロールプレーンから最適にルーティングします。</b><br>
-  MCP App 組み込み UI と Localhost Web UI の両方を備えた、オープンソースの MCP サブエージェントルーター兼並行スケジューラ。
+  <b>単純なサブタスクにフラッグシップ枠と最高推論深度を浪費するのは、もう終わりに。</b><br>
+  1 つのチャットからローカルの <b>Claude Code・Codex・OpenCode など 9 つの AI CLI</b> をタスク難易度に応じて最適ルーティング——MCP App 組み込み UI &amp; Localhost Web UI 対応。
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/routing-console.png" width="760" alt="submux スマートルーティング画面：5 段階コストパフォーマンス切替・候補プール管理・公開ベンチマーク順位">
+  <img src="docs/images/demo.gif" width="800" alt="submux 24 秒実機デモ：5 段階コスパスマートルーティング・リアルタイム試算・9 CLI 候補プールと Pareto 最適化・キャッシュ率とトレース可視化">
 </p>
 
 - **1 つのローカルデーモンで全ホストを統合** — **Antigravity**、**Codex CLI**、**Claude Code**、**Cursor**、**OpenCode**、**Pi / OMP**、その他標準 stdio MCP クライアントを単一の `submuxd` に接続し、同時実行上限・FIFO キュー・同一ワークスペースの書き込み直列化を一元管理します。
@@ -44,23 +44,32 @@
 
 ---
 
-## クイックスタート
+## クイックスタート（ビルド不要・ワンコマンド導入）
 
-**Node.js 22 以降**が必要です。
+**Node.js 22 以降**が必要です。ビルド済み GitHub Release パッケージからすぐ導入できます。
 
 ```bash
-# ホスト Agent をワンコマンドで接続（--dry-run で事前確認可能）
-npx submux init --target antigravity
-npx submux init --target codex
-npx submux init --target claude
-npx submux init --target cursor
+# 1. 最新リリースをグローバルインストール（git clone・ビルド不要）
+npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
 
-# 環境診断とローカル Web コンソール起動
-npx submux doctor
-npx submux ui
+# 2. ホスト Agent を接続（antigravity | codex | claude | cursor | all；--dry-run で事前確認可）
+submux init --target all --local
+
+# 3. 環境診断とローカル Web コンソール起動
+submux doctor && submux ui
 ```
 
 その他のホスト（OpenCode、Pi / OMP、Gemini / Qwen / Qoder / Kimi、汎用 MCP クライアント）の接続方法は [docs/host-setup.md](docs/host-setup.md)（英語）を参照してください。
+
+### 誠実なベンチマーク比較（4 課題・同一条件）
+
+| 構成 | 候補プール | 4 課題完了率 | 合計経過時間 | 出力トークン | 参考コスト比 |
+|---|---:|---:|---:|---:|---:|
+| 単一フラッグシップ（`xhigh`）基準 | `1` モデル | `100% (4/4)` | `1,062s` | `213.4k` | `1.00x` |
+| 無選別マルチ Agent（`v0.5`） | `397` 組 | `50% (2/4)` | `724s` *(2 件失敗)* | — | — |
+| **submux `v0.6`（`Balanced`・Codex プール）** | **`8` 組に精選** | **`100% (4/4)`** | **`226s`（`4.7x` 高速）** | **`11.2k`（`-94.7%`）** | **`0.19x`（`-81.1%`）** |
+
+> **注記**：ルーター自体が単一モデルを魔法のように安価にするわけではありません。単純な調査や定型コーディングで `xhigh` 推論を浪費しないこと、キャッシュヒット率 `75%–93%` の専用 CLI へ振り分けること、そして旧世代モデルを Top-2 + Pareto 剪定で除外することが実測改善の要因です。
 
 ---
 

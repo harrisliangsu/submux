@@ -5,8 +5,8 @@
 <h1 align="center">submux</h1>
 
 <p align="center">
-  <b>用一个本地控制面，把编码、审查、调研与测试子任务精准路由到你已安装的各种 AI CLI Agent。</b><br>
-  开源跨宿主 MCP 子智能体路由与并发控制面，同时提供原生内嵌 MCP App 与 Localhost Web 控制台。
+  <b>别再把旗舰模型和满血思考深度浪费在简单子任务上。</b><br>
+  在一个对话里自动调度本机已登录的 <b>Claude Code、Codex、OpenCode 等 9 个 AI CLI</b>，按任务难度精准匹配模型与思考深度——内置原生 MCP App 与 Localhost Web 控制台。
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/routing-console.png" width="760" alt="submux 智能路由控制台：五档性价比选择、三层候选池治理与公开评测榜单">
+  <img src="docs/images/demo.gif" width="800" alt="submux 24 秒实机演示：五档性价比智能路由、实时路由试测、9 个本地 AI CLI 候选池与 Pareto 深度裁剪、任务队列缓存指标与只读过程流、多宿主接入">
 </p>
 
 - **一个本地守护进程，打通所有宿主**——将 **Antigravity**、**Codex CLI**、**Claude Code**、**Cursor**、**OpenCode**、**Pi / OMP** 或任意标准 stdio MCP 客户端接入同一个本地 `submuxd`，统一管理并发上限、FIFO 排队与同工作区写锁。
@@ -44,42 +44,38 @@
 
 ---
 
-## 快速开始
+## 快速开始（零编译一步安装）
 
-需要 **Node.js 22 或更高版本**。
-
-### 1. 一键接入宿主 Agent
+需要 **Node.js 22 或更高版本**，可直接从预构建的 GitHub Release 包一步安装：
 
 ```bash
-# Antigravity（原生 MCP App + Skill）
-npx submux init --target antigravity
+# 1. 从最新预构建 Release 全局安装（无需 git clone 和本地编译）
+npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
 
-# Codex CLI（~/.codex/config.toml + SKILL.md）
-npx submux init --target codex
+# 2. 一键接入宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 预览）
+submux init --target all --local
 
-# Claude Code（~/.claude.json + SKILL.md）
-npx submux init --target claude
-
-# Cursor（~/.cursor/mcp.json + SKILL.md）
-npx submux init --target cursor
-
-# 一次性配置以上全部宿主（可加 --dry-run 先预览改动）
-npx submux init --target all
-```
-
-### 2. 环境自检与打开控制台
-
-```bash
-# 检查 Node 版本、单文件 UI、守护进程健康、9 个 Agent 探测及宿主接入状态
-npx submux doctor
-
-# 在浏览器打开本地 Web 控制台（按需自动拉起 submuxd）
-npx submux ui
+# 3. 环境自检并打开本地 Web 控制台
+submux doctor && submux ui
 ```
 
 在 **Antigravity** 中，可直接在左侧边栏（`Plugins → Submux`）或右侧辅助栏（`aux_pane`）原生打开控制台，也可随时点击右上角 **Web 版 ↗** 在独立浏览器窗口中查看。
 
 更多宿主（OpenCode、Pi / OMP、Gemini / Qwen / Qoder / Kimi 及通用 MCP 客户端）接入方式见 [docs/host-setup.md](docs/host-setup.md)。
+
+---
+
+## 为什么必须做候选池治理与分档路由（诚实实测）
+
+在 4 题同口径实测（精确代码调研、3 路并发只读审计、隐藏回归测试 Bug 修复、18 项隐藏边界单测规范编码）中，**把本机全部探测模型不加筛选地放进自动路由反而会拉垮稳定性**——完成率掉到 50%（极轻模型 0 次工具调用直接幻觉 + 慢后端并发超时）。开启 **同供应商 Top-2 + Pareto 思考深度裁剪 + 五档均衡性价比路由** 后，完成率重回 100%，对比单旗舰满血基线总耗时与参考花费显著下降：
+
+| 配置组 | 候选池规模 | 四题有效完成率 | 四题总墙钟耗时 | 输出 Token | 等单价参考花费 |
+|---|---:|---:|---:|---:|---:|
+| 单旗舰满血（`xhigh`）对照组 | `1` 模型 | `100% (4/4)` | `1,062s`（`17m 42s`） | `213.4k` | `1.00x`（`$6.87`） |
+| 全量未筛选多 Agent 池（`v0.5`） | `397` 组合（6 CLI） | `50% (2/4)` *（幻觉 + 超时）* | `724s` *（2 题失败）* | — | — |
+| **submux `v0.6`（均衡性价比 · Codex 池）** | **`8` 精选组合** *（6 CLI 全开为 `87`）* | **`100% (4/4)`** *（12/12 真缺陷 + 18/18 隐藏单测）* | **`226s`（`3m 46s`，快 `4.7x`）** | **`11.2k`（`-94.7%`）** | **`0.19x`（`$1.30`，省 `81.1%`）** |
+
+> **诚实口径说明**：路由层本身不会变魔术让同一个模型变快或变便宜。真实收益来自 **① 避免简单调研和常规编码继续烧旗舰 `xhigh` 思考 Token**、**② 将专精任务分流给提示词缓存命中率高达 `75%–93%` 的本地 CLI**、以及 **③ 通过 Top-N 与 Pareto 裁剪清掉旧模型与低效深度档的噪音**。
 
 ---
 
@@ -95,6 +91,10 @@ npx submux ui
 - **基于评测数据的智能默认**——按模型供应商分组，默认启用**同供应商 Top 2**（自动过滤旧代模型与未上榜模型），并默认开启 **Pareto 深度裁剪**，依据公开评测的花费、耗时与得分曲线自动剔除被严格支配或高耗低效的思考档位。
 - **五档性价比调节与量化验证**——提供**省钱优先**（`economy`）、**速度优先**（`fast`）、**均衡性价比**（`balanced`）、**效果优先**（`quality`）与**旗舰拉满**（`flagship`）五档，透明展示权重、参考美元预算和复杂度最低能力门槛 `Q_floor`，并内置**路由试测**与 **16 用例回放评测**（输出匹配率、过度思考率、相对耗时与相对成本倍率）。
 - **多评测源切换与可插拔分类器**——支持按需同步 **Artificial Analysis Coding Agents**、**LMArena Coding**、**SWE-bench Verified**、**LiveCodeBench** 或自定义 JSON/CSV URL；任务分类支持内置规则（`0ms`）、本机已安装 Agent 技能、外部 HTTP 服务或本地命令 Hook。
+
+<p align="center">
+  <img src="docs/images/routing-console.png" width="760" alt="submux 智能路由控制台：五档性价比选择、三层候选池治理与公开评测榜单">
+</p>
 
 <p align="center">
   <img src="docs/images/agents-console.png" width="760" alt="submux Agents 页：9 个 Agent CLI 就绪态、智能路由开关、同供应商 Top-N 标签与可点击思考深度胶囊">
