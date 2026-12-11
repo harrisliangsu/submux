@@ -13,6 +13,7 @@ import {
   type DaemonLock,
   type DaemonSnapshot,
   type EnqueueRunRequest,
+  type PlanRecord,
   type PreviewRoutingRequest,
   type ReplayRoutingRequest,
   type RoutingPreviewResult,
@@ -24,6 +25,7 @@ import {
   type SubmuxConfig,
   type SubmuxErrorCode,
   type SyncBenchmarksRequest,
+  type SyncPlanRequest,
   type TelemetryRecord,
   type TelemetrySummary,
   type WaitRunsRequest
@@ -242,10 +244,35 @@ export class DaemonClient {
   public async enqueueRun(
     req: EnqueueRunRequest,
     opts?: { signal?: AbortSignal }
-  ): Promise<{ run: RunRecord; session: SessionRecord }> {
-    return this.requestJson<{ run: RunRecord; session: SessionRecord }>(
+  ): Promise<{
+    run: RunRecord;
+    session: SessionRecord;
+    plan?: PlanRecord;
+    cancelledRunIds?: string[];
+  }> {
+    return this.requestJson<{
+      run: RunRecord;
+      session: SessionRecord;
+      plan?: PlanRecord;
+      cancelledRunIds?: string[];
+    }>(
       "POST",
       "/api/runs",
+      {
+        body: req,
+        ...(opts?.signal ? { signal: opts.signal } : {}),
+        retryOnConnectError: false
+      }
+    );
+  }
+
+  public async syncPlan(
+    req: SyncPlanRequest,
+    opts?: { signal?: AbortSignal }
+  ): Promise<{ plan: PlanRecord; cancelledRunIds: string[] }> {
+    return this.requestJson<{ plan: PlanRecord; cancelledRunIds: string[] }>(
+      "POST",
+      "/api/plans/sync",
       {
         body: req,
         ...(opts?.signal ? { signal: opts.signal } : {}),

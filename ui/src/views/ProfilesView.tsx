@@ -1790,6 +1790,14 @@ export function ProfilesView({
                           {sig}
                         </code>
                       ))}
+                      {simResult.decision.crossVendorApplied &&
+                        simResult.decision.preferDifferentVendorFrom && (
+                          <span className="smx-badge smx-badge-success smx-mono">
+                            {messages.queue.repoFactsCrossVendor(
+                              simResult.decision.preferDifferentVendorFrom
+                            )}
+                          </span>
+                        )}
                     </div>
                   )}
 

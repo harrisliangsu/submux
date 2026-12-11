@@ -4,6 +4,18 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.8.0
+
+- **声明式滚动任务图与执行期动态重规划（`Plan → Wave → Step → Run Attempt`，严守 5 个 MCP 工具零额外往返）。** 在 [`src/shared/schema.ts`](src/shared/schema.ts)、[`src/daemon/store.ts`](src/daemon/store.ts) 与 [`src/daemon/scheduler.ts`](src/daemon/scheduler.ts) 中新增持久化任务计划模型：
+  - 复合任务首包 `submux_run` 可同传 `plan` + `stepId` 原子建图并入队（0 额外前置往返），支持通过 `submux_run({ op: "sync_plan", ... })`（`POST /api/plans/sync`）同步 `Host 直做` 步骤与 `accepted` 主脑验收态，无缝兼容上层多阶段研发编排流的任务表 1:1 透传与原生主 Agent 三大标准拆解范式。
+  - 支持未知根因场景下的 `horizon: "rolling"` 滚动规划（拒绝预编假步骤）与 `planPatch` 增量演进（`appendSteps`、`updateSteps`、`skipStepIds`、`supersedeStepIds`、`setHorizon`）；当用户中途纠偏或探查推翻旧步骤时，**原子取消已跳过/替代步骤绑定的排队及运行中子任务**并释放槽位与写锁，完整记录 `revisions` 演进时间轴。
+  - `submux_status` 新增结构化 `delegationGuide`（`<= 2` 文件 / `<= 200` 行直做门槛与三大拆分范式）和 `activePlans`，同步更新 [`plugins/shared/skills/submux/SKILL.md`](plugins/shared/skills/submux/SKILL.md)；`clearFinished()` 与 `512 KiB` MCP 快照裁剪均完整保留进行中计划的步骤摘要，确保进度永不倒退。
+- **`QueueView` 任务队列白盒泳道图与三问检视面板。** 升级 [`ui/src/views/QueueView.tsx`](ui/src/views/QueueView.tsx) 为先聚合后分页的三态统一视图（`Plan` 任务图卡 / `Batch` 并行批次卡 / 独立 `Run` 卡）：
+  - 基于 CSS 容器查询自适应的波次泳道（宽屏同波次横向并排、窄侧边栏自动单列堆叠），同屏呈现 `Host 直做` 与 `Submux 委派` 分工、虚线滚动规划尾栏、`Rev N` 动态演进折叠抽屉与已跳过/替代步骤折叠区。
+  - 点击任意步骤原地展开**三问白盒检视面板**：① **此刻为何排队**（调度器 `pump()` 原生输出 `write_lock_active` / `write_lock_starvation_guard` / `backend_limit` / `global_slot_full` / `session_fifo`，支持点击 `↗` 一键定位阻塞占用者）；② **分工与隔离范围**（锁等级、强制/协作范围徽章、声明 `writePaths` 与事后哈希越界审计结果）；③ **为何选此模型**（仓库事实探针命中项、异构交叉审查标记与候选评分对比），下方无缝衔接只读流式对话视图。
+- **仓库事实复杂度探针与窄分差异构交叉审查。** 新增 [`src/daemon/repo-facts.ts`](src/daemon/repo-facts.ts)（`collectRepoFacts`），纯本地统计目标文件数/总行数、高敏路径（`auth/security/lock/scheduler/schema/migration`）以及排除 lockfile 与构建产物噪音的真实 Git Diff 规模（工作树干净时自动回退读取 `@{upstream}...HEAD` 或 `HEAD~1..HEAD` 已提交分支变更）；`review` 场景支持 `preferDifferentVendorFrom`，在满足能力下限且与榜首分差 `<= 0.04` 时给予 `+0.025` 异构交叉审查优选加分，并修复沙盘预览未显式传 `cwd` 时误扫守护进程目录的问题。
+- **分级写集锁（`writePaths`）与活跃写集哈希越界账本。** 升级 [`src/daemon/workspace-lock.ts`](src/daemon/workspace-lock.ts) 并新增 [`src/daemon/write-set-ledger.ts`](src/daemon/write-set-ledger.ts)：显式声明不相交 `writePaths` 的 `workspace-write` 任务现可在**同一 Git 工作树内真正并行执行**（`shared-cooperative` 锁：`qoder` 自动追加 `--disallowed-tools Bash`、`pi` 使用无 Shell 工具集、全适配器自动注入写集边界契约头，并在任务结束时通过 SHA-256 脏文件指纹账本审计是否越出声明写集）；`workspace-exec` / `full-access` 始终保持整仓独占锁（`repo-exclusive` / `worktree-isolated`），彻底杜绝构建产物与 `.git/index.lock` 冲突。
+
 ## 0.7.4
 
 - **模型排行榜表格重构为等高整齐样式（支持按需展开多档深度）。** 优化 [`ui/src/views/ProfilesView.tsx`](ui/src/views/ProfilesView.tsx) 与 [`ui/src/styles.css`](ui/src/styles.css) 中的「仅已接入」与「完整榜单」表格：所有条目保持严格等高（桌面端统一 `62px`），拆分独立的「最优深度」列与 `+N` 按需展开抽屉（点击展开全部实测思考深度，默认不撑高表格行），补充综合分迷你进度条、更宽的「来源」列以及右对齐「实测」列，并兼容中窄屏与移动端无溢出显示。

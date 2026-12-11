@@ -18,6 +18,8 @@ import {
   FeedbackRatingSchema,
   FeedbackTagSchema,
   PermissionLevelSchema,
+  PlanDeclarationInputSchema,
+  PlanPatchInputSchema,
   ProfileIdSchema,
   SUBMUX_VERSION,
   SubmuxConfigSchema,
@@ -29,6 +31,7 @@ import {
   SubmuxError,
   isActiveRunStatus,
   type DaemonSnapshot,
+  type PlanRecord,
   type RunRecord,
   type RunStreamEvent
 } from "../shared/types.js";
@@ -114,6 +117,20 @@ function stripRunHeavyFieldsForSnapshot(run: RunRecord): RunRecord {
   };
 }
 
+function compactPlanForSnapshot(plan: PlanRecord): PlanRecord {
+  return {
+    ...plan,
+    rationale: plan.rationale.length > 240 ? `${plan.rationale.slice(0, 237)}...` : plan.rationale,
+    steps: plan.steps.map((s) => ({
+      ...s,
+      ...(s.outcomeSummary && s.outcomeSummary.length > 180
+        ? { outcomeSummary: `${s.outcomeSummary.slice(0, 177)}...` }
+        : {})
+    })),
+    revisions: plan.revisions.slice(-12)
+  };
+}
+
 /**
  * Keeps DaemonSnapshot structurally valid and safely under the 512 KiB MCP App
  * ceiling even with hundreds of accumulated runs (Invariant 9). Full run text
@@ -136,7 +153,8 @@ export function compactSnapshotForMcp(
 
   let current: DaemonSnapshot = {
     ...snapshot,
-    runs: snapshot.runs.map(stripRunHeavyFieldsForSnapshot)
+    runs: snapshot.runs.map(stripRunHeavyFieldsForSnapshot),
+    ...(snapshot.plans ? { plans: snapshot.plans.map(compactPlanForSnapshot) } : {})
   };
   if (fits(current)) {
     return current;
@@ -223,12 +241,19 @@ export function compactSnapshotForMcp(
     return pass3;
   }
 
-  // Final guaranteed valid DaemonSnapshot skeleton (preserves config & concurrency).
+  // Final guaranteed valid DaemonSnapshot skeleton (preserves config, concurrency & active plans).
+  const activePlansOnly = current.plans
+    ? current.plans
+        .filter((p) => p.status === "active" || p.horizon === "rolling")
+        .slice(-16)
+        .map(compactPlanForSnapshot)
+    : undefined;
   const minimal: DaemonSnapshot = {
     config: current.config,
     concurrency: current.concurrency,
     runs: activeRuns,
     sessions: [],
+    ...(activePlansOnly ? { plans: activePlansOnly } : {}),
     ...(current.backends ? { backends: current.backends } : {}),
     ...(current.telemetry ? { telemetry: current.telemetry } : {})
   };
@@ -405,6 +430,57 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
               }
             : undefined;
 
+        const activePlans = (snapshot.plans ?? [])
+          .filter((p) => p.status === "active" || p.horizon === "rolling")
+          .map((p) => ({
+            planId: p.planId,
+            revision: p.revision,
+            horizon: p.horizon,
+            status: p.status,
+            title: p.title,
+            source: p.source,
+            archetype: p.archetype,
+            steps: p.steps.map((s) => ({
+              stepId: s.stepId,
+              title: s.title,
+              wave: s.wave,
+              executor: s.executor,
+              status: s.status,
+              ...(s.latestRunId ? { latestRunId: s.latestRunId } : {})
+            }))
+          }));
+
+        const delegationGuide = {
+          directThreshold: {
+            maxKnownFiles: 2,
+            maxLines: 200,
+            rule: "Handle directly in host Agent when touching <=2 known files and <=200 lines without needing an independent cross-model review."
+          },
+          requirePlanWhen:
+            "Piggyback `plan` + `stepId` on the first `submux_run` whenever decomposing a request into >=2 steps/waves, combining Host + subagent steps, or projecting an upper-layer workflow task table.",
+          archetypes: [
+            {
+              id: "fanout_readonly",
+              when: "Broad codebase search or multi-angle review",
+              pattern: "Dispatch N parallel read-only steps in Wave 1, then synthesize in Host."
+            },
+            {
+              id: "scout_then_edit",
+              when: "Unknown root cause or unfamiliar module",
+              pattern:
+                "Start with horizon='rolling' research step(s), evolve via planPatch upon discovery, edit, then verify/review."
+            },
+            {
+              id: "disjoint_writes",
+              when: "Multi-module implementation with clear contract boundary",
+              pattern:
+                "Wave 1 Host freezes shared types/schema -> Wave 2 parallel workspace-write steps with disjoint writePaths -> Wave 3 Host/testing verification."
+            }
+          ],
+          dynamicReplanHint:
+            "Use `planPatch` (piggybacked on next `submux_run` or standalone `submux_run({ op: 'sync_plan', planId, planPatch })`) to append newly discovered steps, update Host step status ('completed'|'accepted'), or skip/supersede obsolete steps (atomically cancels obsolete active runs)."
+        };
+
         return formatSuccess({
           enabled: snapshot.config.enabled,
           triggerMode: snapshot.config.triggerMode,
@@ -421,6 +497,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             decisionProviderMode: decisionProvider.mode,
             ...(preferredDecisionSkill ? { preferredDecisionSkill } : {})
           },
+          delegationGuide,
           defaults: {
             backend: snapshot.config.defaults.backend,
             model: snapshot.config.defaults.model,
@@ -431,6 +508,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           concurrency: snapshot.concurrency,
           enabledProfiles,
           activeRuns,
+          ...(activePlans.length > 0 ? { activePlans } : {}),
           ...(snapshot.telemetry && snapshot.telemetry.totalRuns > 0
             ? { telemetry: snapshot.telemetry }
             : {}),
@@ -449,10 +527,26 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Run",
       description:
-        "Dispatch a new subagent task or resume an existing session through the local submux concurrency scheduler.",
+        "Dispatch a new subagent task, resume an existing session, or sync declarative Plan / rolling-wave planPatch updates (op='sync_plan') through the local submux concurrency scheduler.",
       inputSchema: {
-        prompt: z.string().trim().min(1).describe("Task instruction for the subagent."),
-        cwd: z.string().trim().min(1).describe("Working directory for execution."),
+        op: z
+          .enum(["run", "sync_plan"])
+          .optional()
+          .describe(
+            "Operation mode: 'run' (default, dispatches a subagent run with optional piggybacked plan/planPatch) or 'sync_plan' (updates Plan/Host step status or applies planPatch without spawning a subagent)."
+          ),
+        prompt: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Task instruction for the subagent (required when op is 'run')."),
+        cwd: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Working directory for execution (required when op is 'run')."),
         profile: ProfileIdSchema.optional().describe(
           "Optional routing rule ID (e.g. coding, review, research, testing) when routing.mode is 'rules'. Omit (or pass 'auto') in 'smart' routing mode or to use unmatchedPolicy fallback."
         ),
@@ -483,6 +577,54 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .min(1)
           .optional()
           .describe("Optional batch identifier for grouping parallel runs."),
+        planId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(96)
+          .optional()
+          .describe("Plan identifier linking this run or planPatch to a declarative task plan."),
+        stepId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(96)
+          .optional()
+          .describe("Step identifier within the plan that this run executes."),
+        plan: PlanDeclarationInputSchema.optional().describe(
+          "Zero-RTT declarative task plan (piggybacked on the first submux_run of a multi-step task, or passed with op='sync_plan'). Use horizon='rolling' when future waves depend on discovery."
+        ),
+        planPatch: PlanPatchInputSchema.optional().describe(
+          "Incremental rolling-wave plan evolution patch (appendSteps, updateSteps, skipStepIds, supersedeStepIds, setHorizon). Skipping/superseding steps atomically cancels their obsolete queued/running runs."
+        ),
+        targetPaths: z
+          .array(z.string().trim().min(1).max(260))
+          .max(64)
+          .optional()
+          .describe("Optional relative files/directories inspected by this task (informs <30ms repo-fact complexity preflight)."),
+        writePaths: z
+          .array(z.string().trim().min(1).max(260))
+          .max(64)
+          .optional()
+          .describe(
+            "Optional disjoint relative files/directories modified by a workspace-write task. Enables parallel intra-repo execution across non-overlapping writePaths."
+          ),
+        diffBase: z
+          .string()
+          .trim()
+          .min(1)
+          .max(160)
+          .optional()
+          .describe("Optional git ref base (e.g. 'main' or 'HEAD~1') for review diff sizing."),
+        preferDifferentVendorFrom: z
+          .string()
+          .trim()
+          .min(1)
+          .max(128)
+          .optional()
+          .describe(
+            "Optional coding model slug or vendor (e.g. 'openai' or 'gpt-6.2-sol') on review tasks to prefer a cross-vendor reviewer when within narrow capability gap."
+          ),
         async: z
           .boolean()
           .optional()
@@ -527,6 +669,32 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args, extra) => {
       try {
+        if (args.op === "sync_plan") {
+          const synced = await daemonClient.syncPlan(
+            {
+              op: "sync_plan",
+              ...(args.cwd !== undefined ? { cwd: args.cwd } : {}),
+              ...(args.planId !== undefined ? { planId: args.planId } : {}),
+              ...(args.plan !== undefined ? { plan: args.plan } : {}),
+              ...(args.planPatch !== undefined ? { planPatch: args.planPatch } : {})
+            },
+            { signal: extra.signal }
+          );
+          return formatSuccess({
+            synced: true,
+            plan: synced.plan,
+            cancelledRunIds: synced.cancelledRunIds
+          });
+        }
+
+        if (!args.prompt || !args.cwd) {
+          throw new SubmuxError(
+            "INVALID_REQUEST",
+            "Both 'prompt' and 'cwd' are required when op is 'run'.",
+            400
+          );
+        }
+
         // Enqueue immediately as async so caller cancellation during wait never races enqueue.
         const enqueued = await daemonClient.enqueueRun({
           prompt: args.prompt,
@@ -539,6 +707,16 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           ...(args.permission !== undefined ? { permission: args.permission } : {}),
           ...(args.sessionId !== undefined ? { sessionId: args.sessionId } : {}),
           ...(args.batchId !== undefined ? { batchId: args.batchId } : {}),
+          ...(args.planId !== undefined ? { planId: args.planId } : {}),
+          ...(args.stepId !== undefined ? { stepId: args.stepId } : {}),
+          ...(args.plan !== undefined ? { plan: args.plan } : {}),
+          ...(args.planPatch !== undefined ? { planPatch: args.planPatch } : {}),
+          ...(args.targetPaths !== undefined ? { targetPaths: args.targetPaths } : {}),
+          ...(args.writePaths !== undefined ? { writePaths: args.writePaths } : {}),
+          ...(args.diffBase !== undefined ? { diffBase: args.diffBase } : {}),
+          ...(args.preferDifferentVendorFrom !== undefined
+            ? { preferDifferentVendorFrom: args.preferDifferentVendorFrom }
+            : {}),
           ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
           ...(args.taskScenario !== undefined ? { taskScenario: args.taskScenario } : {}),
           ...(args.taskComplexity !== undefined ? { taskComplexity: args.taskComplexity } : {}),
@@ -554,7 +732,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         if (!shouldWait) {
           return formatSuccess({
             run: summarizeRunForCompactPayload(enqueued.run),
-            session: enqueued.session
+            session: enqueued.session,
+            ...(enqueued.plan ? { plan: enqueued.plan } : {}),
+            ...(enqueued.cancelledRunIds && enqueued.cancelledRunIds.length > 0
+              ? { cancelledRunIds: enqueued.cancelledRunIds }
+              : {})
           });
         }
 
@@ -568,9 +750,19 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             { signal: extra.signal }
           );
           const latestRun = waited.runs[0] ?? enqueued.run;
+          const latestPlan =
+            (enqueued.plan
+              ? waited.plans?.find((p) => p.planId === enqueued.plan!.planId)
+              : undefined) ??
+            waited.plans?.[0] ??
+            enqueued.plan;
           return formatSuccess({
             run: summarizeRunForCompactPayload(latestRun),
             session: enqueued.session,
+            ...(latestPlan ? { plan: latestPlan } : {}),
+            ...(enqueued.cancelledRunIds && enqueued.cancelledRunIds.length > 0
+              ? { cancelledRunIds: enqueued.cancelledRunIds }
+              : {}),
             waited: {
               done: waited.done,
               timedOut: waited.timedOut,
@@ -607,7 +799,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Wait",
       description:
-        "Wait for one or more runs (by runIds or batchId) until all or any reach a terminal state. Never acquires concurrency slots; cancelling this call only stops waiting and never cancels background runs.",
+        "Wait for one or more runs (by runIds, batchId, or planId) until all or any reach a terminal state. Never acquires concurrency slots; cancelling this call only stops waiting and never cancels background runs.",
       inputSchema: {
         runIds: z
           .array(z.string().trim().min(1))
@@ -620,6 +812,13 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .min(1)
           .optional()
           .describe("Batch ID to wait for."),
+        planId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(96)
+          .optional()
+          .describe("Plan ID whose dispatched runs should be waited on."),
         until: z
           .enum(["all", "any"])
           .optional()
@@ -634,10 +833,10 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args, extra) => {
       try {
-        if ((!args.runIds || args.runIds.length === 0) && !args.batchId) {
+        if ((!args.runIds || args.runIds.length === 0) && !args.batchId && !args.planId) {
           throw new SubmuxError(
             "INVALID_REQUEST",
-            "Either runIds or batchId must be provided.",
+            "Either runIds, batchId, or planId must be provided.",
             400
           );
         }
@@ -650,6 +849,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             {
               ...(args.runIds ? { runIds: args.runIds } : {}),
               ...(args.batchId ? { batchId: args.batchId } : {}),
+              ...(args.planId ? { planId: args.planId } : {}),
               until,
               waitMs
             },
@@ -659,7 +859,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             done: result.done,
             timedOut: result.timedOut,
             aborted: result.aborted,
-            runs: result.runs.map(summarizeRunForCompactPayload)
+            runs: result.runs.map(summarizeRunForCompactPayload),
+            ...(result.plans && result.plans.length > 0 ? { plans: result.plans } : {})
           });
         } catch (waitErr) {
           // Invariant 5: notifications/cancelled aborts ONLY the wait!
@@ -668,6 +869,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
               .waitRuns({
                 ...(args.runIds ? { runIds: args.runIds } : {}),
                 ...(args.batchId ? { batchId: args.batchId } : {}),
+                ...(args.planId ? { planId: args.planId } : {}),
                 until,
                 waitMs: 0
               })
@@ -1129,12 +1331,17 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         "Dry-run auto routing for a sample prompt (strictly read-only; returns classification, matched signals, selected model/effort, and candidate scores without executing).",
       inputSchema: {
         prompt: z.string().trim().min(1),
+        cwd: z.string().trim().min(1).max(500).optional(),
         permission: PermissionLevelSchema.optional(),
         taskScenario: TaskScenarioSchema.optional(),
         taskComplexity: TaskComplexitySchema.optional(),
         decisionConfidence: z.number().min(0).max(1).optional(),
         decisionSource: z.string().trim().min(1).max(80).optional(),
-        decisionReason: z.string().trim().min(1).max(300).optional()
+        decisionReason: z.string().trim().min(1).max(300).optional(),
+        targetPaths: z.array(z.string().trim().min(1).max(260)).max(64).optional(),
+        writePaths: z.array(z.string().trim().min(1).max(260)).max(64).optional(),
+        diffBase: z.string().trim().min(1).max(160).optional(),
+        preferDifferentVendorFrom: z.string().trim().min(1).max(128).optional()
       },
       annotations: { readOnlyHint: true },
       _meta: appOnlyMeta
@@ -1143,6 +1350,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       try {
         const result = await daemonClient.previewRouting({
           prompt: args.prompt,
+          ...(args.cwd !== undefined ? { cwd: args.cwd } : {}),
           ...(args.permission !== undefined ? { permission: args.permission } : {}),
           ...(args.taskScenario !== undefined ? { taskScenario: args.taskScenario } : {}),
           ...(args.taskComplexity !== undefined ? { taskComplexity: args.taskComplexity } : {}),
@@ -1150,7 +1358,13 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             ? { decisionConfidence: args.decisionConfidence }
             : {}),
           ...(args.decisionSource !== undefined ? { decisionSource: args.decisionSource } : {}),
-          ...(args.decisionReason !== undefined ? { decisionReason: args.decisionReason } : {})
+          ...(args.decisionReason !== undefined ? { decisionReason: args.decisionReason } : {}),
+          ...(args.targetPaths !== undefined ? { targetPaths: args.targetPaths } : {}),
+          ...(args.writePaths !== undefined ? { writePaths: args.writePaths } : {}),
+          ...(args.diffBase !== undefined ? { diffBase: args.diffBase } : {}),
+          ...(args.preferDifferentVendorFrom !== undefined
+            ? { preferDifferentVendorFrom: args.preferDifferentVendorFrom }
+            : {})
         });
         return formatSuccess({ preview: result.preview });
       } catch (err) {

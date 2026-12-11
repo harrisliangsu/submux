@@ -1,6 +1,6 @@
 {
   "name": "submux",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "Cross-host MCP Subagent Router & Concurrency Control Plane — route subtasks across local coding CLIs by task difficulty with 5-tier Cost-Performance optimization and embedded MCP App / Web Console.",
   "author": {
     "name": "Harris Su",
