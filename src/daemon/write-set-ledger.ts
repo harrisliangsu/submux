@@ -146,6 +146,8 @@ function captureGitDirtyFingerprints(
         "-c",
         "core.fsmonitor=false",
         "-c",
+        "core.longpaths=true",
+        "-c",
         "core.hooksPath=/dev/null",
         "-c",
         "diff.external=",

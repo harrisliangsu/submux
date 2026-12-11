@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type {
   LockIsolationMode,
@@ -255,6 +256,64 @@ function normalizePathForComparison(
   return foldCase ? unicodeAligned.toLowerCase() : unicodeAligned;
 }
 
+function hasUnsafeDirectivesInGitConfigText(cfgRaw: string, allowTopLevelInclude: boolean): boolean {
+  if (/^\s*\[filter\b/im.test(cfgRaw)) {
+    return true;
+  }
+  if (!allowTopLevelInclude && /^\s*\[(include|includeif)\b/im.test(cfgRaw)) {
+    return true;
+  }
+  if (!allowTopLevelInclude && /^\s*fsmonitor\s*=/im.test(cfgRaw)) {
+    return true;
+  }
+  if (/^\s*(textconv|external|sshcommand|gitproxy|askpass|worktree)\s*=/im.test(cfgRaw)) {
+    return true;
+  }
+  if (/^\s*\[diff(?:\s|\])/im.test(cfgRaw) && /^\s*command\s*=/im.test(cfgRaw)) {
+    return true;
+  }
+  return false;
+}
+
+function extractGitIncludePaths(cfgRaw: string, cfgDir: string): string[] {
+  const results: string[] = [];
+  let inIncludeSection = false;
+  for (const rawLine of cfgRaw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith(";")) continue;
+    const secMatch = /^\[([^\]]+)\]/i.exec(trimmed);
+    if (secMatch) {
+      const header = secMatch[1]!.trim().toLowerCase();
+      inIncludeSection =
+        header === "include" ||
+        header.startsWith("include ") ||
+        header.startsWith("include\t") ||
+        header.startsWith('include"') ||
+        header === "includeif" ||
+        header.startsWith("includeif ") ||
+        header.startsWith("includeif\t") ||
+        header.startsWith('includeif"');
+      continue;
+    }
+    if (!inIncludeSection) continue;
+    const pathMatch = /^path\s*=\s*(.+)$/i.exec(trimmed);
+    if (!pathMatch?.[1]) continue;
+    let val = pathMatch[1].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (!val) continue;
+    if (val.startsWith("~/") || val.startsWith("~\\")) {
+      results.push(path.join(os.homedir(), val.slice(2)));
+    } else if (path.isAbsolute(val) || /^[a-zA-Z]:[\\/]/.test(val)) {
+      results.push(val);
+    } else {
+      results.push(path.resolve(cfgDir, val));
+    }
+  }
+  return results;
+}
+
 export function isSafeLocalGitRepoForDaemon(gitRoot: string): boolean {
   const dotGit = path.join(gitRoot, ".git");
   try {
@@ -297,14 +356,21 @@ export function isSafeLocalGitRepoForDaemon(gitRoot: string): boolean {
         return false;
       }
       const cfgRaw = fs.readFileSync(cfgPath, "utf8");
-      if (/^\s*\[(filter|include|includeif)\b/im.test(cfgRaw)) {
+      if (hasUnsafeDirectivesInGitConfigText(cfgRaw, true)) {
         return false;
       }
-      if (/^\s*(textconv|external|sshcommand|gitproxy|askpass|worktree)\s*=/im.test(cfgRaw)) {
-        return false;
-      }
-      if (/^\s*\[diff(?:\s|\])/im.test(cfgRaw) && /^\s*command\s*=/im.test(cfgRaw)) {
-        return false;
+      const includeTargets = extractGitIncludePaths(cfgRaw, path.dirname(cfgPath));
+      if (includeTargets.length > 16) return false;
+      for (const incPath of includeTargets) {
+        if (!fs.existsSync(incPath)) continue;
+        const incStat = fs.lstatSync(incPath);
+        if (incStat.isSymbolicLink() || !incStat.isFile() || incStat.size > 256 * 1024) {
+          return false;
+        }
+        const incRaw = fs.readFileSync(incPath, "utf8");
+        if (hasUnsafeDirectivesInGitConfigText(incRaw, false)) {
+          return false;
+        }
       }
     }
     return true;

@@ -45,6 +45,7 @@ function initGitRepo(dir: string): void {
   execFileSync("git", ["init", "-q"], { cwd: dir });
   execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir });
   execFileSync("git", ["config", "user.name", "Test Runner"], { cwd: dir });
+  execFileSync("git", ["config", "core.longpaths", "true"], { cwd: dir });
 }
 
 function createDeferred<T = void>() {
