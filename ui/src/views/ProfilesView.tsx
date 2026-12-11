@@ -338,6 +338,7 @@ export function ProfilesView({
   const [installedSort, setInstalledSort] = useState<InstalledBoardSort>("overall");
   const [installedAgentFilter, setInstalledAgentFilter] = useState<string>("all");
   const [installedPage, setInstalledPage] = useState(1);
+  const [expandedRankingKey, setExpandedRankingKey] = useState<string | null>(null);
   const [fullBoardSort, setFullBoardSort] = useState<FullBoardSort>("overall");
   const [fullPage, setFullPage] = useState(1);
 
@@ -1982,34 +1983,170 @@ export function ProfilesView({
                 (displayedInstalledRows.length > 0 ? (
                   <>
                     <div className="smx-ranking-table" id="smx-auto-ranking" role="table">
-                      <div className="smx-ranking-head" role="row">
+                      <div className="smx-ranking-head is-installed-grid" role="row">
                         <span role="columnheader">{pm.rankingColModel}</span>
+                        <span role="columnheader">{pm.rankingColEffort}</span>
                         <span role="columnheader">{pm.rankingColScore}</span>
                         <span role="columnheader">{pm.rankingColSource}</span>
-                        <span role="columnheader">{pm.rankingColEmpirical}</span>
+                        <span role="columnheader" className="smx-col-right">{pm.rankingColEmpirical}</span>
                       </div>
                       {displayedInstalledRows.map((item, idx) => {
                         const globalRank = installedStartIdx + idx + 1;
+                        const peakEffort =
+                          item.effortEntries.find((e) => e.isPeak) ??
+                          item.effortEntries.find((e) => e.isEnabled) ??
+                          item.effortEntries[0];
+                        const extraEffortCount = Math.max(0, item.effortEntries.length - 1);
+                        const isEffortsExpanded =
+                          extraEffortCount > 0 && expandedRankingKey === item.canonicalKey;
+                        const scorePct = Math.max(4, Math.min(100, Math.round(item.activeScore)));
+                        const refText = item.capability.benchmarkRefs[0];
                         return (
-                        <div
-                          key={item.canonicalKey}
-                          className={`smx-ranking-row${globalRank === 1 ? " is-top" : ""}`}
-                          role="row"
-                        >
-                          <div className="smx-model-cell-stack" role="cell">
-                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                              <span className={`smx-badge smx-mono${globalRank === 1 ? " smx-badge-info" : ""}`}>
-                                #{globalRank}
-                              </span>
-                              <code className="smx-mono" style={{ fontWeight: 550 }}>
-                                {item.displayModel}
-                              </code>
+                          <div key={item.canonicalKey} className="smx-ranking-entry">
+                            <div
+                              className={`smx-ranking-row is-installed-grid${globalRank === 1 ? " is-top" : ""}${
+                                isEffortsExpanded ? " is-expanded" : ""
+                              }`}
+                              role="row"
+                              data-ranking-model={item.displayModel}
+                            >
+                              <div className="smx-rank-cell" role="cell">
+                                <div className="smx-rank-model-top">
+                                  <span
+                                    className={`smx-badge smx-mono smx-rank-num${
+                                      globalRank === 1 ? " smx-badge-info" : ""
+                                    }`}
+                                  >
+                                    #{globalRank}
+                                  </span>
+                                  <code
+                                    className="smx-mono smx-rank-model-name smx-truncate"
+                                    title={item.displayModel}
+                                  >
+                                    {item.displayModel}
+                                  </code>
+                                </div>
+                                <span
+                                  className="smx-muted smx-rank-subline smx-rank-agent-sub smx-truncate"
+                                  title={item.agentLabels.join(" · ")}
+                                >
+                                  {item.agentLabels.join(" · ")}
+                                </span>
+                              </div>
+
+                              <div className="smx-rank-effort-cell" role="cell">
+                                <span className="smx-mobile-label">{pm.rankingColEffort}:</span>
+                                {peakEffort ? (
+                                  <div className="smx-rank-effort-inline">
+                                    <span
+                                      className={`smx-effort-pill${peakEffort.isPeak ? " is-peak" : ""}${
+                                        !peakEffort.isEnabled ? " is-pruned" : ""
+                                      }`}
+                                      title={
+                                        peakEffort.costUsd !== undefined
+                                          ? `${peakEffort.effort} · ${peakEffort.score.toFixed(1)} · $${peakEffort.costUsd.toFixed(2)}`
+                                          : `${peakEffort.effort} · ${peakEffort.score.toFixed(1)}`
+                                      }
+                                    >
+                                      {peakEffort.effort} {Math.round(peakEffort.score)}
+                                      {peakEffort.costUsd !== undefined
+                                        ? ` · $${peakEffort.costUsd.toFixed(1)}`
+                                        : ""}
+                                    </span>
+                                    {extraEffortCount > 0 && (
+                                      <button
+                                        type="button"
+                                        className={`smx-effort-more-btn smx-mono${
+                                          isEffortsExpanded ? " is-open" : ""
+                                        }`}
+                                        data-action="toggle-ranking-efforts"
+                                        aria-expanded={isEffortsExpanded}
+                                        title={pm.rankingEffortExpandTitle(item.effortEntries.length)}
+                                        onClick={() =>
+                                          setExpandedRankingKey((prev) =>
+                                            prev === item.canonicalKey ? null : item.canonicalKey
+                                          )
+                                        }
+                                      >
+                                        {isEffortsExpanded
+                                          ? pm.rankingEffortCollapse
+                                          : pm.rankingEffortMore(extraEffortCount)}
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="smx-muted smx-mono">—</span>
+                                )}
+                              </div>
+
+                              <div className="smx-rank-cell smx-mono" role="cell">
+                                <div className="smx-rank-score-top">
+                                  <span className="smx-mobile-label">{pm.rankingColScore}:</span>
+                                  <strong className="smx-rank-score-val">
+                                    {item.activeScore.toFixed(1)}
+                                  </strong>
+                                  <span className="smx-score-bar" aria-hidden="true">
+                                    <span
+                                      className={`smx-score-bar-fill${globalRank === 1 ? " is-top" : ""}`}
+                                      style={{ width: `${scorePct}%` }}
+                                    />
+                                  </span>
+                                </div>
+                                <span className="smx-muted smx-rank-subline smx-rank-axes">
+                                  {messages.agents.scoreShort.coding} {Math.round(item.capability.scores.coding)} ·{" "}
+                                  {messages.agents.scoreShort.review} {Math.round(item.capability.scores.review)} ·{" "}
+                                  {messages.agents.scoreShort.research} {Math.round(item.capability.scores.research)} ·{" "}
+                                  {messages.agents.scoreShort.testing} {Math.round(item.capability.scores.testing)}
+                                </span>
+                              </div>
+
+                              <div className="smx-rank-cell" role="cell">
+                                <div className="smx-mobile-inline">
+                                  <span className="smx-mobile-label">{pm.rankingColSource}:</span>
+                                  <span
+                                    className={`smx-badge ${
+                                      item.capability.source === "synced"
+                                        ? "smx-badge-success"
+                                        : item.capability.source === "override"
+                                          ? "smx-badge-info"
+                                          : item.capability.source === "inferred"
+                                            ? "smx-badge-warning"
+                                            : ""
+                                    }`}
+                                    style={{ width: "fit-content" }}
+                                    title={pm.rankingCredibilityTitle[item.capability.source]}
+                                  >
+                                    {pm.rankingCredibility[item.capability.source]}
+                                  </span>
+                                </div>
+                                <span
+                                  className="smx-muted smx-mono smx-rank-subline smx-truncate"
+                                  title={refText || item.capability.sourceLabel}
+                                >
+                                  {refText || item.capability.sourceLabel}
+                                </span>
+                              </div>
+
+                              <div className="smx-rank-empirical smx-mono smx-mobile-inline" role="cell">
+                                <span className="smx-mobile-label">{pm.rankingColEmpirical}:</span>
+                                {item.sampleRuns > 0 ? (
+                                  <span className="smx-badge smx-badge-success smx-mono">
+                                    {pm.rankingLocalRuns(
+                                      item.sampleRuns,
+                                      Math.round((item.successRate ?? 0) * 100)
+                                    )}
+                                  </span>
+                                ) : (
+                                  <span className="smx-muted">{pm.rankingNoLocalRuns}</span>
+                                )}
+                              </div>
                             </div>
-                            <span className="smx-muted" style={{ fontSize: "10.5px" }}>
-                              {item.agentLabels.join(" · ")}
-                            </span>
-                            {item.effortEntries.length > 0 && (
-                              <div className="smx-effort-strip">
+
+                            {isEffortsExpanded && (
+                              <div
+                                className="smx-ranking-effort-drawer"
+                                data-ranking-drawer={item.displayModel}
+                              >
                                 {item.effortEntries.map((eff) => (
                                   <span
                                     key={eff.effort}
@@ -2027,56 +2164,6 @@ export function ProfilesView({
                               </div>
                             )}
                           </div>
-
-                          <div className="smx-model-cell-stack smx-mono" role="cell">
-                            <div className="smx-mobile-inline">
-                              <span className="smx-mobile-label">{pm.rankingColScore}:</span>
-                              <strong>{item.activeScore.toFixed(1)}</strong>
-                            </div>
-                            <span className="smx-muted" style={{ fontSize: "10.5px" }}>
-                              {messages.agents.scoreShort.coding} {Math.round(item.capability.scores.coding)} ·{" "}
-                              {messages.agents.scoreShort.review} {Math.round(item.capability.scores.review)} ·{" "}
-                              {messages.agents.scoreShort.research} {Math.round(item.capability.scores.research)} ·{" "}
-                              {messages.agents.scoreShort.testing} {Math.round(item.capability.scores.testing)}
-                            </span>
-                          </div>
-
-                          <div className="smx-model-cell-stack" role="cell">
-                            <div className="smx-mobile-inline">
-                              <span className="smx-mobile-label">{pm.rankingColSource}:</span>
-                              <span
-                                className={`smx-badge ${
-                                  item.capability.source === "synced"
-                                    ? "smx-badge-success"
-                                    : item.capability.source === "override"
-                                      ? "smx-badge-info"
-                                      : item.capability.source === "inferred"
-                                        ? "smx-badge-warning"
-                                        : ""
-                                }`}
-                                style={{ width: "fit-content" }}
-                                title={pm.rankingCredibilityTitle[item.capability.source]}
-                              >
-                                {pm.rankingCredibility[item.capability.source]}
-                              </span>
-                            </div>
-                            {item.capability.benchmarkRefs.length > 0 && (
-                              <span className="smx-muted smx-mono smx-truncate" style={{ fontSize: "10.5px" }}>
-                                {item.capability.benchmarkRefs[0]}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="smx-muted smx-mono smx-mobile-inline" role="cell">
-                            <span className="smx-mobile-label">{pm.rankingColEmpirical}:</span>
-                            {item.sampleRuns > 0
-                              ? pm.rankingLocalRuns(
-                                  item.sampleRuns,
-                                  Math.round((item.successRate ?? 0) * 100)
-                                )
-                              : pm.rankingNoLocalRuns}
-                          </div>
-                        </div>
                         );
                       })}
                     </div>
@@ -2141,11 +2228,11 @@ export function ProfilesView({
                 (displayedFullRows.length > 0 ? (
                   <>
                     <div className="smx-ranking-table" id="smx-full-leaderboard" role="table">
-                      <div className="smx-ranking-head" role="row">
+                      <div className="smx-ranking-head is-full-grid" role="row">
                         <span role="columnheader">{pm.rankingColModel}</span>
                         <span role="columnheader">{pm.rankingColBoardScore}</span>
                         <span role="columnheader">{pm.rankingColMetrics}</span>
-                        <span role="columnheader">{pm.rankingColStatus}</span>
+                        <span role="columnheader" className="smx-col-right">{pm.rankingColStatus}</span>
                       </div>
                       {displayedFullRows.map((row, idx) => {
                         const globalRank = fullStartIdx + idx + 1;
@@ -2159,67 +2246,79 @@ export function ProfilesView({
                         return (
                           <div
                             key={`${row.rank}-${row.model}-${row.effort ?? ""}-${row.agent ?? ""}-${idx}`}
-                            className={`smx-ranking-row${isInstalled ? " is-installed" : ""}`}
-                            role="row"
+                            className="smx-ranking-entry"
                           >
-                            <div className="smx-model-cell-stack" role="cell">
-                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                                <span className={`smx-badge smx-mono${globalRank === 1 ? " smx-badge-info" : ""}`}>
-                                  #{globalRank}
+                            <div
+                              className={`smx-ranking-row is-full-grid${isInstalled ? " is-installed" : ""}`}
+                              role="row"
+                            >
+                              <div className="smx-rank-cell" role="cell">
+                                <div className="smx-rank-model-top">
+                                  <span
+                                    className={`smx-badge smx-mono smx-rank-num${
+                                      globalRank === 1 ? " smx-badge-info" : ""
+                                    }`}
+                                  >
+                                    #{globalRank}
+                                  </span>
+                                  <span
+                                    className="smx-rank-model-name smx-truncate"
+                                    title={row.displayName}
+                                  >
+                                    {row.displayName}
+                                  </span>
+                                  {row.effort && (
+                                    <span className="smx-badge smx-mono">{row.effort}</span>
+                                  )}
+                                </div>
+                                <span
+                                  className="smx-muted smx-rank-subline smx-rank-agent-sub smx-truncate"
+                                  title={row.agent || ""}
+                                >
+                                  {row.agent || "—"}
                                 </span>
-                                <span style={{ fontWeight: 550 }}>{row.displayName}</span>
-                                {row.effort && (
-                                  <span className="smx-badge smx-mono">{row.effort}</span>
-                                )}
                               </div>
-                              {row.agent && (
-                                <span className="smx-muted" style={{ fontSize: "10.5px" }}>
-                                  {row.agent}
+
+                              <div className="smx-rank-cell smx-mono" role="cell">
+                                <div className="smx-mobile-inline">
+                                  <span className="smx-mobile-label">{pm.rankingColBoardScore}:</span>
+                                  <strong className="smx-rank-score-val">
+                                    {row.headlineScore}
+                                    {row.headlineUnit === "%" ? "%" : ` ${row.headlineUnit}`}
+                                  </strong>
+                                </div>
+                              </div>
+
+                              <div className="smx-rank-cell smx-mono" role="cell">
+                                <span className="smx-rank-axes" style={{ fontSize: "11px" }}>
+                                  {messages.agents.scoreShort.coding} {Math.round(row.scores.coding)} ·{" "}
+                                  {messages.agents.scoreShort.research} {Math.round(row.scores.research)} ·{" "}
+                                  {messages.agents.scoreShort.testing} {Math.round(row.scores.testing)}
                                 </span>
-                              )}
-                            </div>
-
-                            <div className="smx-model-cell-stack smx-mono" role="cell">
-                              <div className="smx-mobile-inline">
-                                <span className="smx-mobile-label">{pm.rankingColBoardScore}:</span>
-                                <strong>
-                                  {row.headlineScore}
-                                  {row.headlineUnit === "%" ? "%" : ` ${row.headlineUnit}`}
-                                </strong>
-                              </div>
-                            </div>
-
-                            <div className="smx-model-cell-stack smx-mono" role="cell">
-                              <span style={{ fontSize: "11px" }}>
-                                {messages.agents.scoreShort.coding} {Math.round(row.scores.coding)} ·{" "}
-                                {messages.agents.scoreShort.research} {Math.round(row.scores.research)} ·{" "}
-                                {messages.agents.scoreShort.testing} {Math.round(row.scores.testing)}
-                              </span>
-                              {(dur || row.costUsd !== undefined) && (
-                                <span className="smx-muted" style={{ fontSize: "10.5px" }}>
+                                <span className="smx-muted smx-rank-subline smx-truncate">
                                   {[dur, row.costUsd !== undefined ? `$${row.costUsd.toFixed(2)}` : undefined]
                                     .filter(Boolean)
-                                    .join(" · ")}
+                                    .join(" · ") || "—"}
                                 </span>
-                              )}
-                            </div>
+                              </div>
 
-                            <div className="smx-mobile-inline" role="cell">
-                              <span className="smx-mobile-label">{pm.rankingColStatus}:</span>
-                              {isInstalled ? (
-                                <span
-                                  className="smx-badge smx-badge-success"
-                                  title={matchedAgents!.join(" · ")}
-                                >
-                                  {pm.rankingInstalledBadge(
-                                    matchedAgents!.length > 2
-                                      ? `${matchedAgents![0]} +${matchedAgents!.length - 1}`
-                                      : matchedAgents!.join(" / ")
-                                  )}
-                                </span>
-                              ) : (
-                                <span className="smx-badge">{pm.rankingNotInstalledBadge}</span>
-                              )}
+                              <div className="smx-rank-empirical smx-mobile-inline" role="cell">
+                                <span className="smx-mobile-label">{pm.rankingColStatus}:</span>
+                                {isInstalled ? (
+                                  <span
+                                    className="smx-badge smx-badge-success smx-truncate"
+                                    title={matchedAgents!.join(" · ")}
+                                  >
+                                    {pm.rankingInstalledBadge(
+                                      matchedAgents!.length > 2
+                                        ? `${matchedAgents![0]} +${matchedAgents!.length - 1}`
+                                        : matchedAgents!.join(" / ")
+                                    )}
+                                  </span>
+                                ) : (
+                                  <span className="smx-badge">{pm.rankingNotInstalledBadge}</span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );

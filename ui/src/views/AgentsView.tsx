@@ -547,19 +547,53 @@ export function AgentsView({
                 </div>
 
                 {expanded && probe?.available && (() => {
-                  // Present active candidate-pool models first so users immediately see
-                  // enabled Top-N / pinned models together before filtered/older generations.
+                  // Keep rows strictly sorted by benchmark evaluation score (invariant to manual
+                  // enable/disable toggles so toggling a model NEVER jumps or shuffles table rows).
+                  const evalScoreForModel = (slug: string): number => {
+                    const cand = candidatesByBackend.byKey.get(`${agent.id}\0${slug.toLowerCase()}`);
+                    const cap = cand?.capability ?? capabilityByModel.get(slug.toLowerCase());
+                    if (!cap) return 0;
+                    let best =
+                      (cap.scores.coding +
+                        cap.scores.review +
+                        cap.scores.research +
+                        cap.scores.testing) /
+                      4;
+                    if (cap.effortScores) {
+                      for (const eff of Object.values(cap.effortScores)) {
+                        const effAvg =
+                          ((eff.coding ?? cap.scores.coding) +
+                            (eff.review ?? cap.scores.review) +
+                            (eff.research ?? cap.scores.research) +
+                            (eff.testing ?? cap.scores.testing)) /
+                          4;
+                        if (effAvg > best) best = effAvg;
+                      }
+                    }
+                    return Number(best.toFixed(2));
+                  };
+                  const topN = config.routing.topModelsPerProvider;
+                  const isNaturalTopN = (slug: string): boolean => {
+                    const cand = candidatesByBackend.byKey.get(`${agent.id}\0${slug.toLowerCase()}`);
+                    if (!cand || cand.vendorRank === undefined) return false;
+                    return topN === 0 || cand.vendorRank <= topN;
+                  };
                   const orderedModels = [...probe.models].sort((left, right) => {
+                    // Place natural vendor Top-N models ahead of older/non-Top-N models using
+                    // vendorRank (which is invariant to manual toggles), then sort by evaluation score.
+                    const tierDiff = Number(isNaturalTopN(right.slug)) - Number(isNaturalTopN(left.slug));
+                    if (tierDiff !== 0) return tierDiff;
+                    const scoreDiff = evalScoreForModel(right.slug) - evalScoreForModel(left.slug);
+                    if (scoreDiff !== 0) return scoreDiff;
                     const leftCand = candidatesByBackend.byKey.get(
                       `${agent.id}\0${left.slug.toLowerCase()}`
                     );
                     const rightCand = candidatesByBackend.byKey.get(
                       `${agent.id}\0${right.slug.toLowerCase()}`
                     );
-                    const leftEligible = leftCand?.eligible ? 0 : 1;
-                    const rightEligible = rightCand?.eligible ? 0 : 1;
-                    if (leftEligible !== rightEligible) return leftEligible - rightEligible;
-                    return 0;
+                    const genDiff = (rightCand?.generation ?? 0) - (leftCand?.generation ?? 0);
+                    if (genDiff !== 0) return genDiff;
+                    return left.slug.localeCompare(right.slug);
                   });
                   const totalModelPages = Math.max(
                     1,

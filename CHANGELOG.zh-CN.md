@@ -4,6 +4,11 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.7.4
+
+- **模型排行榜表格重构为等高整齐样式（支持按需展开多档深度）。** 优化 [`ui/src/views/ProfilesView.tsx`](ui/src/views/ProfilesView.tsx) 与 [`ui/src/styles.css`](ui/src/styles.css) 中的「仅已接入」与「完整榜单」表格：所有条目保持严格等高（桌面端统一 `62px`），拆分独立的「最优深度」列与 `+N` 按需展开抽屉（点击展开全部实测思考深度，默认不撑高表格行），补充综合分迷你进度条、更宽的「来源」列以及右对齐「实测」列，并兼容中窄屏与移动端无溢出显示。
+- **Agents 模型目录按评测分固定排序，手动开关不再跳行。** 修改 [`ui/src/views/AgentsView.tsx`](ui/src/views/AgentsView.tsx) 的排序逻辑：改为按不受手动开关影响的自然 Top-N 分层与评测综合分降序排列，不再按当前 `eligible` 开关状态动态重排；手动开启或关闭模型时条目位置纹丝不动、仅在原地平滑切换开关与状态徽章，同时优化「本机实测」列宽与不折行排版。
+
 ## 0.7.3
 
 - **修复手动开关模型后瞬间回补 Top-N 的问题。** 修复 [`src/shared/candidate-pool.ts`](src/shared/candidate-pool.ts)，使同供应商 Top-N 排名与代际上限不再因用户手动关闭模型而重排：关闭 Top-N 内的模型会严格按用户意愿收缩候选池（例如 `4/12 → 3/12 → 1/12 → 0/12`），绝不再自动顺延启用旧代或低顺位模型；用户已手动关闭模型时不再触发 `fallback_only_available` 强行兜底。同时修复 [`src/daemon/capability-catalog.ts`](src/daemon/capability-catalog.ts) 仅开关模型或思考深度时误将来源标签改为「自定义评分」的问题，保留其真实榜单/内置先验来源。
