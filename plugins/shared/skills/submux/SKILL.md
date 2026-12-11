@@ -49,6 +49,7 @@ Never work around or hide structured errors from `submux`:
 - `PROFILE_DISABLED` / `SUBMUX_DISABLED`: Inform the user that the profile or `submux` is disabled and suggest toggling it in `submux_open_ui({})`.
 - `BACKEND_UNAVAILABLE` / `INVALID_MODEL`: Report the exact error to the user; do not silently substitute a different model or fake a subagent result.
 
-## 4. Visual Console
+## 4. Visual Console (Embedded MCP App & Universal Web UI)
 
-- Call `submux_open_ui({})` when the user wants to inspect live queues, streaming logs, file diffs, or adjust Profiles, benchmarks, and concurrency settings (or tell terminal-host users to run `submux ui`).
+- **MCP Apps GUI Hosts (Antigravity IDE, Codex Desktop App, OpenCode Desktop/Web, VS Code)**: Call `submux_open_ui({})` to open the embedded control plane directly inside the host UI via standard SEP-1865 MCP Apps (`ui://submux/app.html`).
+- **Terminal / CLI Hosts (`codex` CLI, `kimi` CLI, `grok` TUI, `opencode` TUI, `agy` CLI)**: Call `submux_open_ui({ openBrowser: true })` (or tell the user to run `npx submux ui`) to launch the full localhost Web Console in the system browser without exposing the daemon token to model context.

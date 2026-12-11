@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   inspectHostInstallations,
+  listHostIntegrations,
   mergeCodexTomlMcpServer,
   runInit
 } from "../src/cli/init.js";
@@ -193,12 +194,13 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
     });
     expect(fs.existsSync(path.join(homeDir, ".kimi-code", "skills", "submux", "SKILL.md"))).toBe(true);
 
-    // Verify Grok Build preserved existing TOML config & added [mcp_servers.submux].
+    // Verify Grok Build preserved existing TOML config & added [mcp_servers.submux] + /submux-ui command.
     const grokToml = fs.readFileSync(path.join(homeDir, ".grok", "config.toml"), "utf8");
     expect(grokToml).toContain("# keep grok");
     expect(grokToml).toContain("[mcp_servers.devtools]");
     expect(grokToml).toContain("[mcp_servers.submux]");
     expect(fs.existsSync(path.join(homeDir, ".grok", "skills", "submux", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(homeDir, ".grok", "commands", "submux-ui.md"))).toBe(true);
 
     // Verify OpenCode preserved $schema & linear MCP server.
     const opencodeJson = JSON.parse(
@@ -217,10 +219,14 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
       fs.existsSync(path.join(homeDir, ".config", "opencode", "skills", "submux", "SKILL.md"))
     ).toBe(true);
 
-    // Inspect status reports all 5 installed.
+    // Inspect status reports all 5 installed with explicit UI capability & pluginDir metadata.
     const statuses = inspectHostInstallations(homeDir);
     expect(statuses).toHaveLength(5);
     expect(statuses.every((s) => s.installed)).toBe(true);
+    expect(statuses.find((s) => s.target === "antigravity")?.uiCapability).toBe("mcp-app-native");
+    expect(statuses.find((s) => s.target === "codex")?.uiCapability).toBe("mcp-app-desktop-and-web");
+    expect(statuses.find((s) => s.target === "opencode")?.uiCapability).toBe("mcp-app-desktop-and-web");
+    expect(listHostIntegrations().every((h) => h.pluginDir.startsWith("plugins/"))).toBe(true);
 
     // Second run MUST be completely unchanged across every file of every host.
     const second = runInit({ target: "all", homeDir });

@@ -1,0 +1,40 @@
+{
+  "name": "submux",
+  "version": "0.7.2",
+  "description": "Cross-host MCP Subagent Router & Concurrency Control Plane — route subtasks across local coding CLIs by task difficulty with 5-tier Cost-Performance optimization and embedded MCP App / Web Console.",
+  "author": {
+    "name": "Harris Su",
+    "url": "https://github.com/harrisliangsu"
+  },
+  "homepage": "https://github.com/harrisliangsu/submux",
+  "repository": "https://github.com/harrisliangsu/submux",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "mcp-app",
+    "subagent",
+    "router",
+    "concurrency",
+    "codex"
+  ],
+  "skills": "../../shared/skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Submux",
+    "shortDescription": "Subagent router, concurrency control & cost-performance console",
+    "longDescription": "Route coding, review, research, and testing subtasks to the right local Agent CLI + model + reasoning effort automatically. Includes an interactive MCP App console (Codex Desktop App) and universal localhost Web Console (Codex CLI).",
+    "developerName": "Harris Su",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/harrisliangsu/submux",
+    "logo": "../../shared/assets/logo.svg",
+    "defaultPrompt": [
+      "Open the Submux console to inspect concurrency, routing rules, and active runs",
+      "Run a parallel read-only security and architecture review via submux"
+    ]
+  }
+}

@@ -108,11 +108,19 @@ submux/
 │       │   ├── ProfilesView.tsx  # 触发模式 + 内置 4 Profile + 自定义 Profile 编辑器
 │       │   └── SettingsView.tsx  # 并发上限、写互斥、全局权限天花板、Codex 探测、多宿主接入
 │       └── App.tsx
-├── plugin/                       # Antigravity 原生插件模板（init 时物化到 ~/.gemini/config/plugins/submux/）
-│   ├── plugin.json
-│   ├── mcp_config.json
-│   ├── assets/logo.svg
-│   └── skills/submux/SKILL.md    # 通用 Agent Skill（Antigravity / Codex / Kimi / Grok / OpenCode 复用）
+│   ├── hosts/                    # 宿主机插件集成抽象层（与 src/adapters/ 对称：Antigravity / Codex / Kimi / Grok / OpenCode）
+│   │   ├── types.ts              # HostIntegration 接口（含 UI 能力声明）
+│   │   ├── registry.ts           # 统一宿主注册表
+│   │   ├── fs-utils.ts           # 原子写入、JSON/TOML 非破坏性合并
+│   │   └── {antigravity,codex,kimi,grok,opencode}.ts
+├── plugins/                      # 顶层分宿主插件清单目录（一眼可见已集成的所有主 Agent 插件）
+│   ├── README.md                 # 各宿主嵌入式 MCP App 与 Web 控制台能力矩阵
+│   ├── shared/                   # 共享资产（assets/logo.svg）与通用 Skill（skills/submux/SKILL.md）
+│   ├── antigravity/              # Antigravity IDE 原生 MCP App 插件清单
+│   ├── codex/                    # Codex Desktop App / CLI 原生插件清单（.codex-plugin + .mcp.json）
+│   ├── opencode/                 # OpenCode MCP 模板（Desktop/Web 支持标准 MCP Apps）
+│   ├── kimi/                     # Kimi Code 插件清单（kimi.plugin.json + mcp.json）
+│   └── grok/                     # Grok Build 插件清单（.claude-plugin + /submux-ui 命令）
 └── tests/
     ├── scheduler.test.ts
     ├── policy.test.ts

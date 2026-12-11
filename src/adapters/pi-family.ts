@@ -282,15 +282,16 @@ export class PiCliAdapter implements BackendAdapter {
     const parsedRows = listRun.code === 0 ? parsePiListModelsOutput(listRun.stdout) : [];
     const candidateProviders = Array.from(new Set(parsedRows.map((r) => r.provider))).slice(0, 12);
 
-    // Verify provider readiness via `pi auth check --provider <p> --json --no-refresh`.
+    // Verify provider readiness via `pi auth check --provider <p> --json` (allow OAuth refresh
+    // verification so expired/revoked OAuth grants report `status: "invalid"` instead of false `ready`).
     const readyProviders = new Set<string>();
     if (candidateProviders.length > 0) {
       const checks = await Promise.all(
         candidateProviders.map(async (provider) => {
           const chk = await runProbeCommand(
             binaryPath,
-            ["auth", "check", "--provider", provider, "--json", "--no-refresh"],
-            { timeoutMs: Math.min(5_000, this.probeTimeoutMs), env: this.env }
+            ["auth", "check", "--provider", provider, "--json"],
+            { timeoutMs: Math.min(6_000, this.probeTimeoutMs), env: this.env }
           );
           if (chk.code === 0 && chk.stdout.trim()) {
             try {

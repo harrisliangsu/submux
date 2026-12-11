@@ -538,10 +538,41 @@ function median(values) {
   return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
 }
 
+function mean(values) {
+  if (values.length === 0) return 0;
+  return values.reduce((s, v) => s + v, 0) / values.length;
+}
+
+function sampleSd(values) {
+  if (values.length < 2) return 0;
+  const m = mean(values);
+  const variance = values.reduce((s, v) => s + (v - m) ** 2, 0) / (values.length - 1);
+  return Math.sqrt(variance);
+}
+
+/** Exact two-sided binomial sign-test p-value (wins out of n non-tied pairs). */
+function exactSignTestPValue(wins, n) {
+  if (n <= 0) return 1;
+  const k = Math.min(wins, n - wins);
+  const choose = (num, den) => {
+    let res = 1;
+    for (let i = 1; i <= den; i++) {
+      res = (res * (num - den + i)) / i;
+    }
+    return res;
+  };
+  let tail = 0;
+  for (let i = 0; i <= k; i++) {
+    tail += choose(n, i) * Math.pow(0.5, n);
+  }
+  return Number(Math.min(1, 2 * tail).toFixed(6));
+}
+
 function parseCliArgs(argv) {
   const opts = {
     dryRun: false,
     tasks: null,
+    runs: 1,
     baselineModel: null,
     baselineEffort: "xhigh",
     strategy: "balanced",
@@ -553,6 +584,7 @@ function parseCliArgs(argv) {
     const arg = argv[i];
     if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--tasks" && argv[i + 1]) opts.tasks = argv[++i].split(",").map((s) => s.trim());
+    else if (arg === "--runs" && argv[i + 1]) opts.runs = Math.max(1, Number.parseInt(argv[++i], 10) || 1);
     else if (arg === "--model" && argv[i + 1]) opts.baselineModel = argv[++i];
     else if (arg === "--baseline-effort" && argv[i + 1]) opts.baselineEffort = argv[++i];
     else if (arg === "--strategy" && argv[i + 1]) opts.strategy = argv[++i];
@@ -562,6 +594,8 @@ function parseCliArgs(argv) {
   }
   return opts;
 }
+
+export { computeNormalizedTokenCost, median, mean, sampleSd, exactSignTestPValue, prepareIsolatedWorkspace };
 
 // ---------------------------------------------------------------------------
 // Main Runner
@@ -744,56 +778,7 @@ async function main() {
     };
   };
 
-  const results = [];
-  for (let idx = 0; idx < selectedTasks.length; idx++) {
-    const task = selectedTasks[idx];
-    const route = await previewAutoRoute({
-      config,
-      request: { prompt: task.prompt, permission: task.permission },
-      catalog,
-      getBackendProbe: (id) => backendsMap[id],
-      getAllBackendProbes: () => backendsMap
-    });
-
-    const controlTarget = {
-      model: opts.baselineModel,
-      reasoningEffort: opts.baselineEffort
-    };
-    const treatmentTarget = {
-      model: route.selected.model,
-      reasoningEffort: route.selected.reasoningEffort,
-      classification: `${route.classification.scenario}/${route.classification.complexity}`
-    };
-
-    // Alternate execution order per task to neutralize server caching / latency drift
-    const order =
-      idx % 2 === 0
-        ? [
-            ["control", controlTarget],
-            ["treatment", treatmentTarget]
-          ]
-        : [
-            ["treatment", treatmentTarget],
-            ["control", controlTarget]
-          ];
-
-    console.log(`[${idx + 1}/${selectedTasks.length}] Task ${task.id} (${task.category}/${task.expectedDifficulty}) — order: ${order.map((o) => o[0]).join(" -> ")}`);
-    const pair = {};
-    for (const [armName, target] of order) {
-      const r = await runArmTask(armName, task, target);
-      pair[armName] = r;
-      console.log(
-        `    ${armName.padEnd(9)} | ${r.model}@${r.reasoningEffort.padEnd(6)} | ` +
-          `${r.passed ? "PASS" : "FAIL"} (${r.gradeScore}) | ${(r.wallMs / 1000).toFixed(1)}s | ` +
-          `out=${r.outputTokens} tok | cache=${r.cacheHitPct}% | costU=${r.normCost}` +
-          (r.failedChecks.length > 0 ? ` | failed: ${r.failedChecks.join("; ")}` : "")
-      );
-    }
-    results.push({ taskId: task.id, control: pair.control, treatment: pair.treatment });
-  }
-
-  const summarizeArm = (armKey) => {
-    const rows = results.map((r) => r[armKey]);
+  const summarizeRows = (rows) => {
     const passed = rows.filter((r) => r.passed).length;
     const totalWallMs = rows.reduce((s, r) => s + r.wallMs, 0);
     const medianWallMs = Math.round(median(rows.map((r) => r.wallMs)));
@@ -805,7 +790,7 @@ async function main() {
     return {
       tasks: rows.length,
       passed,
-      passRatePct: Number(((passed / rows.length) * 100).toFixed(1)),
+      passRatePct: Number(((passed / Math.max(1, rows.length)) * 100).toFixed(1)),
       totalWallSec: Number((totalWallMs / 1000).toFixed(1)),
       medianWallSec: Number((medianWallMs / 1000).toFixed(1)),
       totalInputTokens: totalInput,
@@ -816,49 +801,202 @@ async function main() {
     };
   };
 
-  const controlSummary = summarizeArm("control");
-  const treatmentSummary = summarizeArm("treatment");
-  const speedup = Number((controlSummary.totalWallSec / Math.max(0.1, treatmentSummary.totalWallSec)).toFixed(2));
-  const outputDeltaPct = Number(
-    (((treatmentSummary.totalOutputTokens - controlSummary.totalOutputTokens) / Math.max(1, controlSummary.totalOutputTokens)) * 100).toFixed(1)
-  );
-  const costDeltaPct = Number(
-    (((treatmentSummary.totalNormCost - controlSummary.totalNormCost) / Math.max(0.01, controlSummary.totalNormCost)) * 100).toFixed(1)
-  );
+  const buildComparison = (ctrl, trt) => ({
+    passRateDeltaPct: Number((trt.passRatePct - ctrl.passRatePct).toFixed(1)),
+    wallTimeSpeedup: Number((ctrl.totalWallSec / Math.max(0.1, trt.totalWallSec)).toFixed(2)),
+    wallTimeDeltaPct: Number(
+      (((trt.totalWallSec - ctrl.totalWallSec) / Math.max(0.1, ctrl.totalWallSec)) * 100).toFixed(1)
+    ),
+    medianWallDeltaPct: Number(
+      (((trt.medianWallSec - ctrl.medianWallSec) / Math.max(0.1, ctrl.medianWallSec)) * 100).toFixed(1)
+    ),
+    outputTokensDeltaPct: Number(
+      (((trt.totalOutputTokens - ctrl.totalOutputTokens) / Math.max(1, ctrl.totalOutputTokens)) * 100).toFixed(1)
+    ),
+    inputTokensDeltaPct: Number(
+      (((trt.totalInputTokens - ctrl.totalInputTokens) / Math.max(1, ctrl.totalInputTokens)) * 100).toFixed(1)
+    ),
+    normCostDeltaPct: Number(
+      (((trt.totalNormCost - ctrl.totalNormCost) / Math.max(0.01, ctrl.totalNormCost)) * 100).toFixed(1)
+    )
+  });
 
-  const report = {
-    generatedAt: new Date().toISOString(),
-    methodology: {
-      fixture: "benchmarks/fixtures/mini-ledger",
-      codexVersion: probe.version ?? "unknown",
-      control: `codex / ${opts.baselineModel} @ ${opts.baselineEffort} (pinned)`,
-      treatment: `submux Smart Routing (strategy=${opts.strategy}, hostRole=${opts.hostRole}, topModelsPerProvider=4, pruneInferiorEfforts=true, empiricalCalibration=false)`,
-      interleavedOrder: "Alternating Control->Treatment (odd) and Treatment->Control (even)",
-      costFormula: "(uncached_input * 1.0 + cached_input * 0.1 + output * 8.0) / 1000"
-    },
-    summary: {
-      control: controlSummary,
-      treatment: treatmentSummary,
-      comparison: {
-        passRateDeltaPct: Number((treatmentSummary.passRatePct - controlSummary.passRatePct).toFixed(1)),
-        wallTimeSpeedup: speedup,
-        wallTimeDeltaPct: Number((((treatmentSummary.totalWallSec - controlSummary.totalWallSec) / Math.max(0.1, controlSummary.totalWallSec)) * 100).toFixed(1)),
-        outputTokensDeltaPct: outputDeltaPct,
-        normCostDeltaPct: costDeltaPct
+  const runReports = [];
+
+  for (let runIdx = 0; runIdx < opts.runs; runIdx++) {
+    if (opts.runs > 1) {
+      console.log(`\n================ REPLICATE ${runIdx + 1}/${opts.runs} ================`);
+    }
+    const results = [];
+    for (let idx = 0; idx < selectedTasks.length; idx++) {
+      const task = selectedTasks[idx];
+      const route = await previewAutoRoute({
+        config,
+        request: { prompt: task.prompt, permission: task.permission },
+        catalog,
+        getBackendProbe: (id) => backendsMap[id],
+        getAllBackendProbes: () => backendsMap
+      });
+
+      const controlTarget = {
+        model: opts.baselineModel,
+        reasoningEffort: opts.baselineEffort
+      };
+      const treatmentTarget = {
+        model: route.selected.model,
+        reasoningEffort: route.selected.reasoningEffort,
+        classification: `${route.classification.scenario}/${route.classification.complexity}`
+      };
+
+      // Alternate execution order per task AND across replicates to neutralize drift
+      const order =
+        (idx + runIdx) % 2 === 0
+          ? [
+              ["control", controlTarget],
+              ["treatment", treatmentTarget]
+            ]
+          : [
+              ["treatment", treatmentTarget],
+              ["control", controlTarget]
+            ];
+
+      console.log(
+        `[R${runIdx + 1} ${idx + 1}/${selectedTasks.length}] Task ${task.id} (${task.category}/${task.expectedDifficulty}) — order: ${order.map((o) => o[0]).join(" -> ")}`
+      );
+      const pair = {};
+      for (const [armName, target] of order) {
+        const r = await runArmTask(armName, task, target);
+        pair[armName] = r;
+        console.log(
+          `    ${armName.padEnd(9)} | ${r.model}@${r.reasoningEffort.padEnd(6)} | ` +
+            `${r.passed ? "PASS" : "FAIL"} (${r.gradeScore}) | ${(r.wallMs / 1000).toFixed(1)}s | ` +
+            `out=${r.outputTokens} tok | cache=${r.cacheHitPct}% | costU=${r.normCost}` +
+            (r.failedChecks.length > 0 ? ` | failed: ${r.failedChecks.join("; ")}` : "")
+        );
       }
-    },
-    tasks: results
-  };
+      results.push({ runIndex: runIdx + 1, taskId: task.id, control: pair.control, treatment: pair.treatment });
+    }
 
-  fs.mkdirSync(path.dirname(opts.out), { recursive: true });
-  fs.writeFileSync(opts.out, JSON.stringify(report, null, 2) + "\n");
+    const ctrlSum = summarizeRows(results.map((r) => r.control));
+    const trtSum = summarizeRows(results.map((r) => r.treatment));
+    runReports.push({
+      runIndex: runIdx + 1,
+      completedAt: new Date().toISOString(),
+      summary: {
+        control: ctrlSum,
+        treatment: trtSum,
+        comparison: buildComparison(ctrlSum, trtSum)
+      },
+      tasks: results
+    });
 
-  console.log("\n=== SUMMARY ===");
-  console.log(JSON.stringify(report.summary, null, 2));
-  console.log(`\nSaved full JSON report to ${opts.out}`);
+    // Save incremental progress after each replicate so completed runs are never lost
+    const allPairs = runReports.flatMap((rr) => rr.tasks);
+    const aggControl = summarizeRows(allPairs.map((p) => p.control));
+    const aggTreatment = summarizeRows(allPairs.map((p) => p.treatment));
+    const aggComparison = buildComparison(aggControl, aggTreatment);
+
+    const wallWins = allPairs.filter((p) => p.treatment.wallMs < p.control.wallMs).length;
+    const wallNonTies = allPairs.filter((p) => p.treatment.wallMs !== p.control.wallMs).length;
+    const costWins = allPairs.filter((p) => p.treatment.normCost < p.control.normCost).length;
+    const costNonTies = allPairs.filter((p) => p.treatment.normCost !== p.control.normCost).length;
+    const outWins = allPairs.filter((p) => p.treatment.outputTokens < p.control.outputTokens).length;
+    const outNonTies = allPairs.filter((p) => p.treatment.outputTokens !== p.control.outputTokens).length;
+
+    const perTaskAggregate = selectedTasks.map((task) => {
+      const pairs = allPairs.filter((p) => p.taskId === task.id);
+      const ctrlRows = pairs.map((p) => p.control);
+      const trtRows = pairs.map((p) => p.treatment);
+      return {
+        taskId: task.id,
+        category: task.category,
+        expectedDifficulty: task.expectedDifficulty,
+        runs: pairs.length,
+        control: {
+          model: ctrlRows[0]?.model,
+          reasoningEffort: ctrlRows[0]?.reasoningEffort,
+          passed: ctrlRows.filter((r) => r.passed).length,
+          meanWallSec: Number((mean(ctrlRows.map((r) => r.wallMs)) / 1000).toFixed(1)),
+          sdWallSec: Number((sampleSd(ctrlRows.map((r) => r.wallMs)) / 1000).toFixed(1)),
+          meanOutputTokens: Math.round(mean(ctrlRows.map((r) => r.outputTokens))),
+          meanNormCost: Number(mean(ctrlRows.map((r) => r.normCost)).toFixed(2))
+        },
+        treatment: {
+          model: trtRows[0]?.model,
+          reasoningEffort: trtRows[0]?.reasoningEffort,
+          classification: trtRows[0]?.classification ?? null,
+          passed: trtRows.filter((r) => r.passed).length,
+          meanWallSec: Number((mean(trtRows.map((r) => r.wallMs)) / 1000).toFixed(1)),
+          sdWallSec: Number((sampleSd(trtRows.map((r) => r.wallMs)) / 1000).toFixed(1)),
+          meanOutputTokens: Math.round(mean(trtRows.map((r) => r.outputTokens))),
+          meanNormCost: Number(mean(trtRows.map((r) => r.normCost)).toFixed(2))
+        }
+      };
+    });
+
+    const report = {
+      generatedAt: new Date().toISOString(),
+      methodology: {
+        fixture: "benchmarks/fixtures/mini-ledger",
+        codexVersion: probe.version ?? "unknown",
+        replicatesPlanned: opts.runs,
+        replicatesCompleted: runReports.length,
+        pairedTasksTotal: allPairs.length,
+        liveExecutionsTotal: allPairs.length * 2,
+        control: `codex / ${opts.baselineModel} @ ${opts.baselineEffort} (pinned)`,
+        treatment: `submux Smart Routing (strategy=${opts.strategy}, hostRole=${opts.hostRole}, topModelsPerProvider=4, pruneInferiorEfforts=true, empiricalCalibration=false)`,
+        interleavedOrder: "Alternating Control->Treatment and Treatment->Control across tasks and replicates",
+        costFormula: "(uncached_input * 1.0 + cached_input * 0.1 + output * 8.0) / 1000"
+      },
+      summary: {
+        control: aggControl,
+        treatment: aggTreatment,
+        comparison: aggComparison,
+        statistics: {
+          wallTimeFasterPairs: `${wallWins}/${allPairs.length}`,
+          wallTimeSignTestP: exactSignTestPValue(wallWins, wallNonTies),
+          outputTokensLowerPairs: `${outWins}/${allPairs.length}`,
+          outputTokensSignTestP: exactSignTestPValue(outWins, outNonTies),
+          normCostLowerPairs: `${costWins}/${allPairs.length}`,
+          normCostSignTestP: exactSignTestPValue(costWins, costNonTies),
+          acrossReplicates: {
+            controlWallSecMean: Number(mean(runReports.map((rr) => rr.summary.control.totalWallSec)).toFixed(1)),
+            controlWallSecSd: Number(sampleSd(runReports.map((rr) => rr.summary.control.totalWallSec)).toFixed(1)),
+            treatmentWallSecMean: Number(mean(runReports.map((rr) => rr.summary.treatment.totalWallSec)).toFixed(1)),
+            treatmentWallSecSd: Number(sampleSd(runReports.map((rr) => rr.summary.treatment.totalWallSec)).toFixed(1)),
+            wallDeltaPctMean: Number(mean(runReports.map((rr) => rr.summary.comparison.wallTimeDeltaPct)).toFixed(1)),
+            wallDeltaPctSd: Number(sampleSd(runReports.map((rr) => rr.summary.comparison.wallTimeDeltaPct)).toFixed(1)),
+            costDeltaPctMean: Number(mean(runReports.map((rr) => rr.summary.comparison.normCostDeltaPct)).toFixed(1)),
+            costDeltaPctSd: Number(sampleSd(runReports.map((rr) => rr.summary.comparison.normCostDeltaPct)).toFixed(1)),
+            outputDeltaPctMean: Number(mean(runReports.map((rr) => rr.summary.comparison.outputTokensDeltaPct)).toFixed(1)),
+            outputDeltaPctSd: Number(sampleSd(runReports.map((rr) => rr.summary.comparison.outputTokensDeltaPct)).toFixed(1)),
+            controlPassRatePctMean: Number(mean(runReports.map((rr) => rr.summary.control.passRatePct)).toFixed(1)),
+            treatmentPassRatePctMean: Number(mean(runReports.map((rr) => rr.summary.treatment.passRatePct)).toFixed(1))
+          }
+        }
+      },
+      perTaskAggregate,
+      replicates: runReports,
+      tasks: opts.runs === 1 ? runReports[0].tasks : allPairs
+    };
+
+    fs.mkdirSync(path.dirname(opts.out), { recursive: true });
+    fs.writeFileSync(opts.out, JSON.stringify(report, null, 2) + "\n");
+    if (runIdx === opts.runs - 1) {
+      console.log("\n=== FINAL AGGREGATE SUMMARY ===");
+      console.log(JSON.stringify(report.summary, null, 2));
+      console.log(`\nSaved full JSON report to ${opts.out}`);
+    } else {
+      console.log(`\n[Checkpoint] Saved replicate ${runIdx + 1}/${opts.runs} to ${opts.out}`);
+    }
+  }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isMainEntry =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isMainEntry) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
