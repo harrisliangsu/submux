@@ -7,7 +7,7 @@
 
 `submux` must serve two very different UI environments from one codebase:
 1. **SEP-1865 MCP App hosts** (such as Antigravity), which render `ui://submux/app.html` inside a sandboxed iframe with a strict `default-src 'none'` Content Security Policy and communicate over JSON-RPC (`@modelcontextprotocol/ext-apps`).
-2. **Terminal / non-MCP-App hosts** (Codex CLI, Claude Code, Cursor, etc.), where users open the exact same console in a regular browser via `submux ui` over loopback HTTP + SSE (`127.0.0.1`).
+2. **Terminal / non-MCP-App hosts** (Codex CLI, Kimi Code, Grok Build, OpenCode, etc.), where users open the exact same console in a regular browser via `submux ui` over loopback HTTP + SSE (`127.0.0.1`).
 
 Shipping external CDN fonts, split JS chunks, or separate frontend apps would either break under MCP App CSP sandboxing or cause drift between embedded and browser consoles.
 

@@ -5,7 +5,7 @@
 
 ## Context
 
-Developers frequently run multiple coding hosts simultaneously (for example, Antigravity in an IDE alongside Claude Code or Codex CLI in terminals). Standard stdio MCP servers are spawned **once per host window** and torn down when a window restarts.
+Developers frequently run multiple coding hosts simultaneously (for example, Antigravity in an IDE alongside Codex CLI, Kimi Code, Grok Build, or OpenCode in terminals). Standard stdio MCP servers are spawned **once per host window** and torn down when a window restarts.
 
 If each stdio MCP server managed its own concurrency queue and workspace locks in memory:
 - Two windows could exceed global concurrency limits and thrash local CPU/rate limits.

@@ -221,6 +221,8 @@ export interface UiMessages {
       activeCombos: number,
       totalCombos: number
     ) => string;
+    poolResetButton: string;
+    poolResetCustomCount: (count: number) => string;
     autoHostRoleLabel: string;
     autoHostRoles: Record<HostRole, { label: string; desc: string }>;
     autoEmpiricalTitle: string;
@@ -348,12 +350,24 @@ export interface UiMessages {
     tuneScoresLabel: string;
     tuneResetDefault: string;
     tuneSave: string;
+    resetPoolButton: string;
+    resetPoolCustomBadge: (count: number) => string;
+    resetModelInline: string;
     perfRunsSummary: (runs: number, successPct: number) => string;
     perfCacheLabel: (pct: number) => string;
     noModelsCatalog: string;
   };
   settings: {
     schedulingTitle: string;
+    poolSettingsTitle: string;
+    poolTopNTitle: string;
+    poolTopNDesc: string;
+    poolPruneTitle: string;
+    poolPruneDesc: string;
+    poolResetTitle: string;
+    poolResetDesc: (customCount: number) => string;
+    poolResetButton: string;
+    poolAtDefaultBadge: string;
     preferencesTitle: string;
     saving: string;
     languageTitle: string;
@@ -658,15 +672,19 @@ const ZH_CN: UiMessages = {
     poolTitle: "候选池精选",
     poolTopNOptions: [
       { value: 1, label: "同供应商 Top 1" },
-      { value: 2, label: "同供应商 Top 2（推荐）" },
+      { value: 2, label: "同供应商 Top 2" },
       { value: 3, label: "同供应商 Top 3" },
+      { value: 4, label: "同供应商 Top 4（默认）" },
       { value: 5, label: "同供应商 Top 5" },
+      { value: 6, label: "同供应商 Top 6" },
       { value: 0, label: "全部模型（不限）" }
     ],
     poolPruneEffortsLabel: "Pareto 深度裁剪",
     poolPruneEffortsTitle: "依据评测耗时、花费与得分，自动剔除高成本低收益或被支配的思考深度",
     poolSummaryBadge: (activeAgents, totalAgents, activeModels, activeCombos, totalCombos) =>
       `${activeAgents}/${totalAgents} Agent · ${activeModels} 模型 · ${activeCombos}/${totalCombos} 组合`,
+    poolResetButton: "重置默认",
+    poolResetCustomCount: (count) => `已自定义 ${count} 项`,
     autoHostRoleLabel: "主 / 子协作分工",
     autoHostRoles: {
       "host-plan-sub-exec": {
@@ -862,12 +880,27 @@ const ZH_CN: UiMessages = {
     tuneScoresLabel: "评分（0–100）",
     tuneResetDefault: "恢复默认",
     tuneSave: "保存",
+    resetPoolButton: "重置候选池默认",
+    resetPoolCustomBadge: (count) => `已自定义 ${count} 项`,
+    resetModelInline: "恢复默认",
     perfRunsSummary: (runs, successPct) => `实测 ${runs} 次 · ${successPct}%`,
     perfCacheLabel: (pct) => `缓存 ${pct}%`,
     noModelsCatalog: "未探测到模型目录。"
   },
   settings: {
     schedulingTitle: "调度与安全",
+    poolSettingsTitle: "候选池与默认筛选",
+    poolTopNTitle: "同供应商默认 Top-N 模型",
+    poolTopNDesc: "按公开评测为每家供应商默认启用前 N 个模型（默认 Top 4，自动涵盖最新与次新代如 gpt-6.2 / gpt-6.1）。",
+    poolPruneTitle: "思考深度 Pareto 自动裁剪",
+    poolPruneDesc: "依据评测花费、耗时与得分自动裁剪劣势思考档；仍可在 Agents 页手动点击单个深度胶囊覆盖。",
+    poolResetTitle: "重置候选池回默认",
+    poolResetDesc: (customCount) =>
+      customCount > 0
+        ? `当前已有 ${customCount} 项自定义（Top-N / 裁剪开关 / Agent 禁用 / 单模型或深度覆盖），点击恢复默认。`
+        : "当前候选池、模型启停与思考深度均为默认配置。",
+    poolResetButton: "重置为默认",
+    poolAtDefaultBadge: "已是默认",
     preferencesTitle: "偏好与运行环境",
     saving: "保存中...",
     languageTitle: "界面语言",
@@ -908,55 +941,42 @@ const ZH_CN: UiMessages = {
     hostItems: [
       {
         id: "antigravity",
-        host: "Antigravity",
+        host: "Antigravity / agy CLI",
         modeTag: "原生 MCP App + Skill",
         configPath: "~/.gemini/config/plugins/submux/",
-        cmd: "npx submux init --target antigravity"
+        cmd: "npx -y submux init --target antigravity"
       },
       {
         id: "codex",
-        host: "Codex CLI",
+        host: "Codex / Codex CLI",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.codex/config.toml",
-        cmd: "npx submux init --target codex",
+        cmd: "npx -y submux init --target codex",
         snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
-        id: "claude",
-        host: "Claude Code",
+        id: "kimi",
+        host: "Kimi Code / Kimi Code CLI",
         modeTag: "MCP + SKILL.md",
-        configPath: "~/.claude.json",
-        cmd: "npx submux init --target claude",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+        configPath: "~/.kimi-code/mcp.json",
+        cmd: "npx -y submux init --target kimi",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "transport": "stdio",\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
       },
       {
-        id: "cursor",
-        host: "Cursor",
-        modeTag: "MCP + Rules",
-        configPath: "~/.cursor/mcp.json",
-        cmd: "npx submux init --target cursor",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+        id: "grok",
+        host: "Grok Build",
+        modeTag: "MCP + SKILL.md",
+        configPath: "~/.grok/config.toml",
+        cmd: "npx -y submux init --target grok",
+        snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
         id: "opencode",
         host: "OpenCode",
-        modeTag: "标准 MCP",
+        modeTag: "MCP + SKILL.md",
         configPath: "~/.config/opencode/opencode.json",
-        snippet: `{\n  "mcp": {\n    "submux": {\n      "type": "local",\n      "command": ["npx", "-y", "submux", "mcp"]\n    }\n  }\n}`
-      },
-      {
-        id: "pi-omp",
-        host: "Pi / OMP",
-        modeTag: "标准 MCP",
-        configPath: "~/.omp/agent/mcp.json",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
-      },
-      {
-        id: "gemini-qwen-qoder",
-        host: "Gemini / Qwen / Qoder / Kimi",
-        modeTag: "标准 MCP",
-        configPath: "settings.json · mcpServers",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+        cmd: "npx -y submux init --target opencode",
+        snippet: `{\n  "mcp": {\n    "servers": {\n      "submux": {\n        "type": "local",\n        "command": ["npx", "-y", "submux", "mcp"]\n      }\n    }\n  }\n}`
       },
       {
         id: "generic-mcp",
@@ -1056,9 +1076,9 @@ const EN: UiMessages = {
     chatReadOnlyHint: "Read-only transcript",
     chatStepsSummary: (thoughts, tools, files) => {
       const parts: string[] = [];
-      if (thoughts > 0) parts.push(`${thoughts} thoughts`);
-      if (tools > 0) parts.push(`${tools} tools`);
-      if (files > 0) parts.push(`${files} files`);
+      if (thoughts > 0) parts.push(`${thoughts} ${thoughts === 1 ? "thought" : "thoughts"}`);
+      if (tools > 0) parts.push(`${tools} ${tools === 1 ? "tool" : "tools"}`);
+      if (files > 0) parts.push(`${files} ${files === 1 ? "file" : "files"}`);
       return `Execution steps (${parts.join(" · ")})`;
     },
     chatQueuedWaiting: "Queued, waiting for a slot...",
@@ -1219,9 +1239,11 @@ const EN: UiMessages = {
     poolTitle: "Candidate Pool",
     poolTopNOptions: [
       { value: 1, label: "Top 1 / Provider" },
-      { value: 2, label: "Top 2 / Provider (Default)" },
+      { value: 2, label: "Top 2 / Provider" },
       { value: 3, label: "Top 3 / Provider" },
+      { value: 4, label: "Top 4 / Provider (Default)" },
       { value: 5, label: "Top 5 / Provider" },
+      { value: 6, label: "Top 6 / Provider" },
       { value: 0, label: "All Models (No Limit)" }
     ],
     poolPruneEffortsLabel: "Pareto Effort Pruning",
@@ -1229,6 +1251,8 @@ const EN: UiMessages = {
       "Automatically prune Pareto-dominated or diminishing-ROI reasoning efforts based on benchmark data",
     poolSummaryBadge: (activeAgents, totalAgents, activeModels, activeCombos, totalCombos) =>
       `${activeAgents}/${totalAgents} Agents · ${activeModels} Models · ${activeCombos}/${totalCombos} Combos`,
+    poolResetButton: "Reset Defaults",
+    poolResetCustomCount: (count) => `${count} custom`,
     autoHostRoleLabel: "Host / Subagent Role",
     autoHostRoles: {
       "host-plan-sub-exec": {
@@ -1424,12 +1448,27 @@ const EN: UiMessages = {
     tuneScoresLabel: "Scores (0–100)",
     tuneResetDefault: "Reset",
     tuneSave: "Save",
+    resetPoolButton: "Reset Pool Defaults",
+    resetPoolCustomBadge: (count) => `${count} custom`,
+    resetModelInline: "Reset",
     perfRunsSummary: (runs, successPct) => `${runs} runs · ${successPct}%`,
     perfCacheLabel: (pct) => `cache ${pct}%`,
     noModelsCatalog: "No models discovered."
   },
   settings: {
     schedulingTitle: "Scheduling & Safety",
+    poolSettingsTitle: "Candidate Pool & Default Filters",
+    poolTopNTitle: "Default Top-N Models per Provider",
+    poolTopNDesc: "Enables the top N benchmark-ranked models per vendor by default (Top 4 includes both flagship and previous-gen models like gpt-6.2 & gpt-6.1).",
+    poolPruneTitle: "Pareto Effort Pruning",
+    poolPruneDesc: "Automatically prunes dominated or low-ROI reasoning efforts; individual effort pills can still be toggled in Agents.",
+    poolResetTitle: "Reset Candidate Pool to Defaults",
+    poolResetDesc: (customCount) =>
+      customCount > 0
+        ? `${customCount} custom change${customCount === 1 ? "" : "s"} active (Top-N, pruning, Agent toggles, or model/effort overrides).`
+        : "Candidate pool, model selections, and reasoning efforts are all at default settings.",
+    poolResetButton: "Reset to Defaults",
+    poolAtDefaultBadge: "Default",
     preferencesTitle: "Preferences & Runtime",
     saving: "Saving...",
     languageTitle: "Language",
@@ -1470,55 +1509,42 @@ const EN: UiMessages = {
     hostItems: [
       {
         id: "antigravity",
-        host: "Antigravity",
+        host: "Antigravity / agy CLI",
         modeTag: "Native MCP App + Skill",
         configPath: "~/.gemini/config/plugins/submux/",
-        cmd: "npx submux init --target antigravity"
+        cmd: "npx -y submux init --target antigravity"
       },
       {
         id: "codex",
-        host: "Codex CLI",
+        host: "Codex / Codex CLI",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.codex/config.toml",
-        cmd: "npx submux init --target codex",
+        cmd: "npx -y submux init --target codex",
         snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
-        id: "claude",
-        host: "Claude Code",
+        id: "kimi",
+        host: "Kimi Code / Kimi Code CLI",
         modeTag: "MCP + SKILL.md",
-        configPath: "~/.claude.json",
-        cmd: "npx submux init --target claude",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+        configPath: "~/.kimi-code/mcp.json",
+        cmd: "npx -y submux init --target kimi",
+        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "transport": "stdio",\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
       },
       {
-        id: "cursor",
-        host: "Cursor",
-        modeTag: "MCP + Rules",
-        configPath: "~/.cursor/mcp.json",
-        cmd: "npx submux init --target cursor",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+        id: "grok",
+        host: "Grok Build",
+        modeTag: "MCP + SKILL.md",
+        configPath: "~/.grok/config.toml",
+        cmd: "npx -y submux init --target grok",
+        snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
         id: "opencode",
         host: "OpenCode",
-        modeTag: "Standard MCP",
+        modeTag: "MCP + SKILL.md",
         configPath: "~/.config/opencode/opencode.json",
-        snippet: `{\n  "mcp": {\n    "submux": {\n      "type": "local",\n      "command": ["npx", "-y", "submux", "mcp"]\n    }\n  }\n}`
-      },
-      {
-        id: "pi-omp",
-        host: "Pi / OMP",
-        modeTag: "Standard MCP",
-        configPath: "~/.omp/agent/mcp.json",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
-      },
-      {
-        id: "gemini-qwen-qoder",
-        host: "Gemini / Qwen / Qoder / Kimi",
-        modeTag: "Standard MCP",
-        configPath: "settings.json · mcpServers",
-        snippet: `{\n  "mcpServers": {\n    "submux": {\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
+        cmd: "npx -y submux init --target opencode",
+        snippet: `{\n  "mcp": {\n    "servers": {\n      "submux": {\n        "type": "local",\n        "command": ["npx", "-y", "submux", "mcp"]\n      }\n    }\n  }\n}`
       },
       {
         id: "generic-mcp",

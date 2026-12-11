@@ -94,14 +94,15 @@ async function runUiCommand(args: string[]): Promise<void> {
 }
 
 async function runInitCommand(args: string[]): Promise<void> {
-  const targetRaw = parseFlagValue(args, "--target") ?? "antigravity";
+  const rawArg = parseFlagValue(args, "--target") ?? "antigravity";
+  const targetRaw = rawArg === "agy" ? "antigravity" : rawArg;
   const homeDir = parseFlagValue(args, "--home");
   const dryRun = args.includes("--dry-run");
   const local = args.includes("--local");
 
   if (targetRaw !== "all" && !INIT_TARGETS.includes(targetRaw as InitTarget)) {
     throw new Error(
-      `Invalid --target '${targetRaw}'. Expected one of: ${INIT_TARGETS.join(", ")}, all.`
+      `Invalid --target '${rawArg}'. Expected one of: ${INIT_TARGETS.join(", ")}, agy, all.`
     );
   }
 
@@ -355,7 +356,7 @@ async function main(): Promise<void> {
           "  submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]",
           "  submux mcp [--data-dir <dir>]",
           "  submux ui [--data-dir <dir>] [--no-open]",
-          "  submux init --target <antigravity|codex|claude|cursor|all> [--local] [--dry-run]",
+          `  submux init --target <${INIT_TARGETS.join("|")}|all> [--local] [--dry-run]`,
           "  submux status [--data-dir <dir>]",
           "  submux doctor [--data-dir <dir>]",
           `  submux sync-benchmarks [--preset ${BENCHMARK_PRESETS.join("|")}] [--url <url>] [--file <path>] [--data-dir <dir>]`,

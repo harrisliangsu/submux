@@ -13,6 +13,7 @@ export type ModelVendorId =
   | "openai"
   | "anthropic"
   | "google"
+  | "xai"
   | "moonshot"
   | "zhipu"
   | "qwen"
@@ -90,6 +91,7 @@ const VENDOR_LABELS: Record<ModelVendorId, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   google: "Google",
+  xai: "xAI / Grok",
   moonshot: "Kimi / Moonshot",
   zhipu: "Zhipu GLM",
   qwen: "Qwen",
@@ -175,6 +177,16 @@ export function inferModelVendor(rawSlug: string): ModelVendorMeta {
     };
   }
 
+  if (lower.startsWith("grok-") || prefix.includes("xai") || prefix.includes("grok")) {
+    const gen = parseLeadingVersion(lower, /^grok-(\d+(?:[.-]\d+)?)/, 4.5);
+    return {
+      vendorId: "xai",
+      vendorLabel: VENDOR_LABELS.xai,
+      canonicalSlug: cleanCanonical,
+      generation: gen
+    };
+  }
+
   if (
     lower.startsWith("kimi-") ||
     /^k\d/.test(lower) ||
@@ -247,16 +259,14 @@ export function isFirstPartyBackendForVendor(
   vendorId: ModelVendorId
 ): boolean {
   switch (backendId) {
+    case "agy":
+      return vendorId === "google";
     case "codex":
       return vendorId === "openai";
-    case "claude":
-      return vendorId === "anthropic";
-    case "gemini":
-      return vendorId === "google";
     case "kimi":
       return vendorId === "moonshot";
-    case "qwen":
-      return vendorId === "qwen";
+    case "grok":
+      return vendorId === "xai";
     default:
       return false;
   }

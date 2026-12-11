@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>别再把旗舰模型和满血思考深度浪费在简单子任务上。</b><br>
-  在一个对话里自动调度本机已登录的 <b>Claude Code、Codex、OpenCode 等 9 个 AI CLI</b>，按任务难度精准匹配模型与思考深度——内置原生 MCP App 与 Localhost Web 控制台。
+  在一个对话里自动调度本机已登录的 <b>Antigravity (`agy`)、Codex、Kimi Code、Grok Build、OpenCode、Pi、Qoder</b> 7 个 AI CLI，按任务难度精准匹配模型与思考深度——内置原生 MCP App 与 Localhost Web 控制台。
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="800" alt="submux 24 秒实机演示：五档性价比智能路由、实时路由试测、9 个本地 AI CLI 候选池与 Pareto 深度裁剪、任务队列缓存指标与只读过程流、多宿主接入">
+  <img src="docs/images/demo.gif" width="800" alt="submux 实机演示：五档性价比智能路由、实时路由试测、7 个本地 AI CLI 候选池与 Top-4 可调重置、任务队列缓存指标与只读过程流、5 宿主接入">
 </p>
 
-- **一个本地守护进程，打通所有宿主**——将 **Antigravity**、**Codex CLI**、**Claude Code**、**Cursor**、**OpenCode**、**Pi / OMP** 或任意标准 stdio MCP 客户端接入同一个本地 `submuxd`，统一管理并发上限、FIFO 排队与同工作区写锁。
-- **内置 9 个 Agent CLI 后端，真实校验登录态**——自动区分「已就绪」「未登录供应商」「未安装」「运行异常」，覆盖 Codex CLI、Claude Code、Pi、OMP、OpenCode、Gemini CLI、Kimi Code、Qwen Code、Qoder CLI，未登录不会误选，也不静默降级。
-- **三层候选池治理 + 五档量化性价比引擎**——支持按 Agent、同供应商 Top-N 模型、Pareto 裁剪后的思考深度三层精细开关，并在**省钱优先 / 速度优先 / 均衡性价比 / 效果优先 / 旗舰拉满**五档之间量化权衡，结合公开评测与本机实测持续自校准。
+- **一个本地守护进程，打通 5 组主流宿主**——将 **Antigravity / `agy` CLI**、**Codex / Codex CLI**、**Kimi Code / Kimi Code CLI**、**Grok Build**、**OpenCode** 或任意标准 stdio MCP 客户端接入同一个本地 `submuxd`，统一管理并发上限、FIFO 排队与同工作区写锁。
+- **内置 7 个实机验证的 Agent CLI 后端，真实校验登录态**——自动区分「已就绪」「未登录供应商」「未安装」「运行异常」，覆盖 **Antigravity CLI（`agy`）**、**Codex CLI**、**Kimi Code CLI**、**Grok Build**、**OpenCode**、**Pi** 与 **Qoder CLI**，未登录不会误选，也不静默降级。
+- **三层候选池治理 + 五档量化性价比引擎**——在 **设置 / 路由策略 / Agents** 中自由调整同供应商默认 Top-N（默认 Top 4，涵盖最新与次新代如 `gpt-6.2` / `gpt-6.1`）、开关 Pareto 思考深度裁剪、手动启停单个 Agent / 模型 / 思考深度，并支持**一键重置回默认**；在**省钱优先 / 速度优先 / 均衡性价比 / 效果优先 / 旗舰拉满**五档之间量化权衡。
 - **纯本地运行，零明文密钥**——严格监听 `127.0.0.1` 并使用 `0600` 权限锁文件 Bearer Token 鉴权，子进程全部 `shell: false`，配置文件不存 API Key，直接复用你本机已有的 CLI 登录与订阅。
 
 <p align="center">
@@ -50,7 +50,7 @@
 需要 **Node.js 22 或更高版本**。
 
 ```bash
-# 1. 一键接入宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 预览）
+# 1. 一键接入宿主 Agent（antigravity | codex | kimi | grok | opencode | all；可加 --dry-run 预览）
 npx -y submux init --target all
 
 # 2. 环境自检并打开本地 Web 控制台
@@ -59,23 +59,9 @@ npx -y submux doctor && npx -y submux ui
 
 也可全局安装：`npm i -g submux`，之后直接使用 `submux init --target all` 与 `submux ui`。
 
-在 **Antigravity** 中，可直接在左侧边栏（`Plugins → Submux`）或右侧辅助栏（`aux_pane`）原生打开控制台，也可随时点击右上角 **Web 版 ↗** 在独立浏览器窗口中查看。
+在 **Antigravity**（IDE 与 `agy` CLI）中，可直接在左侧边栏（`Plugins → Submux`）或右侧辅助栏（`aux_pane`）原生打开控制台，也可随时点击右上角 **Web 版 ↗** 在独立浏览器窗口中查看。
 
-更多宿主（OpenCode、Pi / OMP、Gemini / Qwen / Qoder / Kimi 及通用 MCP 客户端）接入方式见 [docs/host-setup.md](docs/host-setup.md)。
-
----
-
-## 为什么必须做候选池治理与分档路由（诚实实测）
-
-在 4 题同口径实测（精确代码调研、3 路并发只读审计、隐藏回归测试 Bug 修复、18 项隐藏边界单测规范编码）中，**把本机全部探测模型不加筛选地放进自动路由反而会拉垮稳定性**——完成率掉到 50%（极轻模型 0 次工具调用直接幻觉 + 慢后端并发超时）。开启 **同供应商 Top-2 + Pareto 思考深度裁剪 + 五档均衡性价比路由** 后，完成率重回 100%，对比单旗舰满血基线总耗时与参考花费显著下降：
-
-| 配置组 | 候选池规模 | 四题有效完成率 | 四题总墙钟耗时 | 输出 Token | 等单价参考花费 |
-|---|---:|---:|---:|---:|---:|
-| 单旗舰满血（`xhigh`）对照组 | `1` 模型 | `100% (4/4)` | `1,062s`（`17m 42s`） | `213.4k` | `1.00x`（`$6.87`） |
-| 全量未筛选多 Agent 池（`v0.5`） | `397` 组合（6 CLI） | `50% (2/4)` *（幻觉 + 超时）* | `724s` *（2 题失败）* | — | — |
-| **submux `v0.6`（均衡性价比 · Codex 池）** | **`8` 精选组合** *（6 CLI 全开为 `87`）* | **`100% (4/4)`** *（12/12 真缺陷 + 18/18 隐藏单测）* | **`226s`（`3m 46s`，快 `4.7x`）** | **`11.2k`（`-94.7%`）** | **`0.19x`（`$1.30`，省 `81.1%`）** |
-
-> **诚实口径说明**：路由层本身不会变魔术让同一个模型变快或变便宜。真实收益来自 **① 避免简单调研和常规编码继续烧旗舰 `xhigh` 思考 Token**、**② 将专精任务分流给提示词缓存命中率高达 `75%–93%` 的本地 CLI**、以及 **③ 通过 Top-N 与 Pareto 裁剪清掉旧模型与低效深度档的噪音**。
+更多多宿主与通用 stdio MCP 接入方式见 [docs/host-setup.md](docs/host-setup.md)。
 
 ---
 
@@ -88,7 +74,7 @@ npx -y submux doctor && npx -y submux ui
 
 ### 三层候选池精选与五档量化性价比引擎
 - **按 Agent / 模型 / 思考深度逐层启停**——在 **Agents** 页可一键开关任意 Agent 是否参与智能路由，手动钉选或排除单个模型，并点击每个思考深度胶囊（`low`..`max`）单独启停。
-- **基于评测数据的智能默认**——按模型供应商分组，默认启用**同供应商 Top 2**（自动过滤旧代模型与未上榜模型），并默认开启 **Pareto 深度裁剪**，依据公开评测的花费、耗时与得分曲线自动剔除被严格支配或高耗低效的思考档位。
+- **基于评测数据的可调默认与一键重置**——按模型供应商分组，默认启用**同供应商 Top 4**（自动涵盖最新与次新代如 `gpt-6.2` / `gpt-6.1`，过滤更老跨代与未上榜模型），可在**设置**与**路由策略**中自由调整 `Top 1..6` 或全部；默认开启 **Pareto 深度裁剪**，支持单模型/单思考深度手动覆盖与**一键重置默认**。
 - **五档性价比调节与量化验证**——提供**省钱优先**（`economy`）、**速度优先**（`fast`）、**均衡性价比**（`balanced`）、**效果优先**（`quality`）与**旗舰拉满**（`flagship`）五档，透明展示权重、参考美元预算和复杂度最低能力门槛 `Q_floor`，并内置**路由试测**与 **16 用例回放评测**（输出匹配率、过度思考率、相对耗时与相对成本倍率）。
 - **多评测源切换与可插拔分类器**——支持按需同步 **Artificial Analysis Coding Agents**、**LMArena Coding**、**SWE-bench Verified**、**LiveCodeBench** 或自定义 JSON/CSV URL；任务分类支持内置规则（`0ms`）、本机已安装 Agent 技能、外部 HTTP 服务或本地命令 Hook。
 
@@ -97,7 +83,7 @@ npx -y submux doctor && npx -y submux ui
 </p>
 
 <p align="center">
-  <img src="docs/images/agents-console.png" width="760" alt="submux Agents 页：9 个 Agent CLI 就绪态、智能路由开关、同供应商 Top-N 标签与可点击思考深度胶囊">
+  <img src="docs/images/agents-console.png" width="760" alt="submux Agents 页：7 个 Agent CLI 就绪态、智能路由开关、同供应商 Top-4 标签与可点击思考深度胶囊">
 </p>
 
 ### 并发安全隔离、端到端可观测与双模控制台
@@ -118,8 +104,8 @@ npx -y submux doctor && npx -y submux ui
 
 | 类别 | 支持范围 |
 |---|---|
-| **宿主 MCP 客户端** | Antigravity（原生 MCP App + Skill）、Codex CLI、Claude Code、Cursor、OpenCode、Pi / OMP、Gemini / Qwen / Qoder / Kimi 及任意标准 stdio MCP 客户端（[多宿主接入指南](docs/host-setup.md)） |
-| **执行后端 CLI（9 个）** | Codex CLI、Claude Code、Pi、OMP、OpenCode、Gemini CLI、Kimi Code、Qwen Code、Qoder CLI（[完整后端与登录检测矩阵](docs/supported-agents.md)） |
+| **宿主 MCP 客户端（5 组）** | **Antigravity / `agy` CLI**（原生 MCP App + Skill）、**Codex / Codex CLI**、**Kimi Code / Kimi Code CLI**、**Grok Build**、**OpenCode** 及任意标准 stdio MCP 客户端（[多宿主接入指南](docs/host-setup.md)） |
+| **子 Agent CLI 后端（7 个）** | **Antigravity CLI（`agy`）**、**Codex CLI**、**Kimi Code CLI**、**Grok Build**、**OpenCode**、**Pi**、**Qoder CLI**（[完整后端与登录检测矩阵](docs/supported-agents.md)） |
 
 ---
 
@@ -144,7 +130,7 @@ npm run typecheck
 npm run build
 npm test
 
-# 将本地构建链接到 Antigravity / Codex / Claude Code / Cursor
+# 将本地构建链接到 Antigravity/agy / Codex / Kimi Code / Grok Build / OpenCode
 node dist/cli/index.js init --target antigravity --local
 ```
 

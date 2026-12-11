@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.6.0";
+export const SUBMUX_VERSION = "0.7.0";
+export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
+export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
 export const BACKEND_STATUSES = [
   "ready",
@@ -19,14 +21,12 @@ export interface KnownBackendMeta {
 }
 
 export const KNOWN_BACKENDS: readonly KnownBackendMeta[] = [
+  { id: "agy", name: "Antigravity CLI", defaultBinary: "agy", loginHint: "agy login" },
   { id: "codex", name: "Codex CLI", defaultBinary: "codex", loginHint: "codex login" },
-  { id: "claude", name: "Claude Code", defaultBinary: "claude", loginHint: "claude auth login" },
-  { id: "pi", name: "Pi", defaultBinary: "pi", loginHint: "pi auth login <provider>" },
-  { id: "omp", name: "OMP", defaultBinary: "omp", loginHint: "omp login" },
+  { id: "kimi", name: "Kimi Code CLI", defaultBinary: "kimi", loginHint: "kimi login" },
+  { id: "grok", name: "Grok Build", defaultBinary: "grok", loginHint: "grok login" },
   { id: "opencode", name: "OpenCode", defaultBinary: "opencode", loginHint: "opencode auth login" },
-  { id: "gemini", name: "Gemini CLI", defaultBinary: "gemini", loginHint: "gemini" },
-  { id: "kimi", name: "Kimi Code", defaultBinary: "kimi", loginHint: "kimi login" },
-  { id: "qwen", name: "Qwen Code", defaultBinary: "qwen", loginHint: "qwen" },
+  { id: "pi", name: "Pi", defaultBinary: "pi", loginHint: "pi auth login <provider>" },
   { id: "qoder", name: "Qoder CLI", defaultBinary: "qoder", loginHint: "qoder login" }
 ] as const;
 
@@ -316,8 +316,8 @@ export const RoutingConfigSchema = z.strictObject({
   unmatchedPolicy: UnmatchedPolicySchema.default("smart"),
   strategy: AutoRoutingStrategySchema.default("balanced"),
   hostRole: HostRoleSchema.default("sub-full"),
-  topModelsPerProvider: z.number().int().min(0).max(20).default(2),
-  pruneInferiorEfforts: z.boolean().default(true),
+  topModelsPerProvider: z.number().int().min(0).max(20).default(DEFAULT_TOP_MODELS_PER_PROVIDER),
+  pruneInferiorEfforts: z.boolean().default(DEFAULT_PRUNE_INFERIOR_EFFORTS),
   disabledBackends: z.array(NonEmptyTrimmedString.max(64)).max(32).default([]),
   enableEmpiricalCalibration: z.boolean().default(true),
   empiricalMinSamples: z.number().int().min(1).max(50).default(2),

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicWriteFileSync } from "../daemon/store.js";
 
-export const INIT_TARGETS = ["antigravity", "codex", "claude", "cursor"] as const;
+export const INIT_TARGETS = ["antigravity", "codex", "kimi", "grok", "opencode"] as const;
 export type InitTarget = (typeof INIT_TARGETS)[number];
 
 export interface McpCommandSpec {
@@ -248,22 +248,64 @@ function installCodex(
   };
 }
 
-function installClaude(
+function mergeOpenCodeMcpServer(
+  filePath: string,
+  mcpCommand: McpCommandSpec,
+  opts: { dryRun?: boolean; mode?: number } = {}
+): InitFileAction {
+  let root: Record<string, unknown> = {};
+  if (fs.existsSync(filePath)) {
+    const raw = fs.readFileSync(filePath, "utf8").trim();
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`Expected JSON object in ${filePath}`);
+      }
+      root = parsed as Record<string, unknown>;
+    }
+  }
+
+  const existingMcp =
+    root.mcp && typeof root.mcp === "object" && !Array.isArray(root.mcp)
+      ? ({ ...(root.mcp as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+  const existingServers =
+    existingMcp.servers &&
+    typeof existingMcp.servers === "object" &&
+    !Array.isArray(existingMcp.servers)
+      ? ({ ...(existingMcp.servers as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+
+  existingServers.submux = {
+    type: "local",
+    command: [mcpCommand.command, ...mcpCommand.args]
+  };
+  existingMcp.servers = existingServers;
+
+  const nextObj: Record<string, unknown> = {
+    ...root,
+    mcp: existingMcp
+  };
+  return writeFileIdempotent(filePath, `${JSON.stringify(nextObj, null, 2)}\n`, opts);
+}
+
+function installKimi(
   homeDir: string,
   templateDir: string,
   mcpCommand: McpCommandSpec,
   dryRun: boolean
 ): InitTargetResult {
-  const claudeJsonPath = path.join(homeDir, ".claude.json");
-  const skillPath = path.join(homeDir, ".claude", "skills", "submux", "SKILL.md");
+  const kimiDir = path.join(homeDir, ".kimi-code");
+  const mcpJsonPath = path.join(kimiDir, "mcp.json");
+  const skillPath = path.join(kimiDir, "skills", "submux", "SKILL.md");
   const skillMd = readTemplateFile(templateDir, path.join("skills", "submux", "SKILL.md"));
 
   return {
-    target: "claude",
+    target: "kimi",
     files: [
       mergeJsonMcpServer(
-        claudeJsonPath,
-        { type: "stdio", command: mcpCommand.command, args: mcpCommand.args },
+        mcpJsonPath,
+        { transport: "stdio", command: mcpCommand.command, args: mcpCommand.args },
         { dryRun, mode: 0o600 }
       ),
       writeFileIdempotent(skillPath, skillMd, { dryRun })
@@ -271,25 +313,46 @@ function installClaude(
   };
 }
 
-function installCursor(
+function installGrok(
   homeDir: string,
   templateDir: string,
   mcpCommand: McpCommandSpec,
   dryRun: boolean
 ): InitTargetResult {
-  const cursorDir = path.join(homeDir, ".cursor");
-  const mcpJsonPath = path.join(cursorDir, "mcp.json");
-  const skillPath = path.join(cursorDir, "skills", "submux", "SKILL.md");
+  const grokDir = path.join(homeDir, ".grok");
+  const configTomlPath = path.join(grokDir, "config.toml");
+  const skillPath = path.join(grokDir, "skills", "submux", "SKILL.md");
+
+  const existingToml = fs.existsSync(configTomlPath)
+    ? fs.readFileSync(configTomlPath, "utf8")
+    : "";
+  const mergedToml = mergeCodexTomlMcpServer(existingToml, mcpCommand);
   const skillMd = readTemplateFile(templateDir, path.join("skills", "submux", "SKILL.md"));
 
   return {
-    target: "cursor",
+    target: "grok",
     files: [
-      mergeJsonMcpServer(
-        mcpJsonPath,
-        { command: mcpCommand.command, args: mcpCommand.args },
-        { dryRun, mode: 0o600 }
-      ),
+      writeFileIdempotent(configTomlPath, mergedToml, { dryRun, mode: 0o600 }),
+      writeFileIdempotent(skillPath, skillMd, { dryRun })
+    ]
+  };
+}
+
+function installOpenCode(
+  homeDir: string,
+  templateDir: string,
+  mcpCommand: McpCommandSpec,
+  dryRun: boolean
+): InitTargetResult {
+  const opencodeDir = path.join(homeDir, ".config", "opencode");
+  const configPath = path.join(opencodeDir, "opencode.json");
+  const skillPath = path.join(opencodeDir, "skills", "submux", "SKILL.md");
+  const skillMd = readTemplateFile(templateDir, path.join("skills", "submux", "SKILL.md"));
+
+  return {
+    target: "opencode",
+    files: [
+      mergeOpenCodeMcpServer(configPath, mcpCommand, { dryRun, mode: 0o600 }),
       writeFileIdempotent(skillPath, skillMd, { dryRun })
     ]
   };
@@ -314,11 +377,14 @@ export function runInit(options: InitTargetOptions): InitTargetResult[] {
       case "codex":
         results.push(installCodex(homeDir, templateDir, mcpCommand, dryRun));
         break;
-      case "claude":
-        results.push(installClaude(homeDir, templateDir, mcpCommand, dryRun));
+      case "kimi":
+        results.push(installKimi(homeDir, templateDir, mcpCommand, dryRun));
         break;
-      case "cursor":
-        results.push(installCursor(homeDir, templateDir, mcpCommand, dryRun));
+      case "grok":
+        results.push(installGrok(homeDir, templateDir, mcpCommand, dryRun));
+        break;
+      case "opencode":
+        results.push(installOpenCode(homeDir, templateDir, mcpCommand, dryRun));
         break;
     }
   }
@@ -338,31 +404,37 @@ export function inspectHostInstallations(homeDir = os.homedir()): HostInstallSta
     fs.existsSync(codexConfig) &&
     /^\s*\[mcp_servers\.submux\]/m.test(fs.readFileSync(codexConfig, "utf8"));
 
-  const claudeConfig = path.join(resolvedHome, ".claude.json");
-  const claudeSkill = path.join(resolvedHome, ".claude", "skills", "submux", "SKILL.md");
-  let claudeInstalled = false;
-  if (fs.existsSync(claudeConfig)) {
+  const kimiConfig = path.join(resolvedHome, ".kimi-code", "mcp.json");
+  const kimiSkill = path.join(resolvedHome, ".kimi-code", "skills", "submux", "SKILL.md");
+  let kimiInstalled = false;
+  if (fs.existsSync(kimiConfig)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(claudeConfig, "utf8")) as {
+      const parsed = JSON.parse(fs.readFileSync(kimiConfig, "utf8")) as {
         mcpServers?: Record<string, unknown>;
       };
-      claudeInstalled = Boolean(parsed.mcpServers?.submux);
+      kimiInstalled = Boolean(parsed.mcpServers?.submux);
     } catch {
-      claudeInstalled = false;
+      kimiInstalled = false;
     }
   }
 
-  const cursorConfig = path.join(resolvedHome, ".cursor", "mcp.json");
-  const cursorSkill = path.join(resolvedHome, ".cursor", "skills", "submux", "SKILL.md");
-  let cursorInstalled = false;
-  if (fs.existsSync(cursorConfig)) {
+  const grokConfig = path.join(resolvedHome, ".grok", "config.toml");
+  const grokSkill = path.join(resolvedHome, ".grok", "skills", "submux", "SKILL.md");
+  const grokInstalled =
+    fs.existsSync(grokConfig) &&
+    /^\s*\[mcp_servers\.submux\]/m.test(fs.readFileSync(grokConfig, "utf8"));
+
+  const opencodeConfig = path.join(resolvedHome, ".config", "opencode", "opencode.json");
+  const opencodeSkill = path.join(resolvedHome, ".config", "opencode", "skills", "submux", "SKILL.md");
+  let opencodeInstalled = false;
+  if (fs.existsSync(opencodeConfig)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(cursorConfig, "utf8")) as {
-        mcpServers?: Record<string, unknown>;
+      const parsed = JSON.parse(fs.readFileSync(opencodeConfig, "utf8")) as {
+        mcp?: { servers?: Record<string, unknown>; submux?: unknown };
       };
-      cursorInstalled = Boolean(parsed.mcpServers?.submux);
+      opencodeInstalled = Boolean(parsed.mcp?.servers?.submux || parsed.mcp?.submux);
     } catch {
-      cursorInstalled = false;
+      opencodeInstalled = false;
     }
   }
 
@@ -380,16 +452,22 @@ export function inspectHostInstallations(homeDir = os.homedir()): HostInstallSta
       skillPath: codexSkill
     },
     {
-      target: "claude",
-      installed: claudeInstalled,
-      configPath: claudeConfig,
-      skillPath: claudeSkill
+      target: "kimi",
+      installed: kimiInstalled,
+      configPath: kimiConfig,
+      skillPath: kimiSkill
     },
     {
-      target: "cursor",
-      installed: cursorInstalled,
-      configPath: cursorConfig,
-      skillPath: cursorSkill
+      target: "grok",
+      installed: grokInstalled,
+      configPath: grokConfig,
+      skillPath: grokSkill
+    },
+    {
+      target: "opencode",
+      installed: opencodeInstalled,
+      configPath: opencodeConfig,
+      skillPath: opencodeSkill
     }
   ];
 }

@@ -9,12 +9,12 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | Command | Description |
 |---|---|
 | `submux --version \| -v` | Print `submux v<version>` and exit `0` |
-| `submux init --target <antigravity\|codex\|claude\|cursor\|all> [--local] [--dry-run] [--home <dir>]` | Idempotently merge MCP configuration and install `SKILL.md` without overwriting unrelated host entries |
+| `submux init --target <antigravity\|codex\|kimi\|grok\|opencode\|all> [--local] [--dry-run] [--home <dir>]` | Idempotently merge MCP configuration and install `SKILL.md` without overwriting unrelated host entries (`--target agy` aliases `antigravity`) |
 | `submux mcp [--data-dir <dir>]` | Start the thin stdio MCP server proxy (auto-spawns or reuses `submuxd`) |
 | `submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]` | Run the local loopback control-plane daemon (`127.0.0.1` + `0600` Bearer lockfile) |
 | `submux ui [--data-dir <dir>] [--no-open]` | Ensure `submuxd` is running and open the Localhost Web Console |
 | `submux status [--data-dir <dir>]` | Print live daemon health JSON (`running`, `pid`, `port`, `version`, active counts) |
-| `submux doctor [--data-dir <dir>] [--home <dir>]` | Print full diagnostics: Node version, UI bundle, daemon health, all 9 backend probes, and host installations |
+| `submux doctor [--data-dir <dir>] [--home <dir>]` | Print full diagnostics: Node version, UI bundle, daemon health, all 7 backend probes, and 5 host installations |
 | `submux sync-benchmarks [--preset artificial-analysis\|lmarena\|swe-bench\|livecodebench] [--url <url>] [--file <path>] [--data-dir <dir>]` | Sync public benchmark capability priors into `~/.submux/capabilities.json` |
 | `submux preview "<prompt>" [--permission <level>] [--data-dir <dir>]` | Dry-run Smart Routing classification and candidate scoring without spawning any CLI |
 | `submux replay [--strategy economy\|fast\|balanced\|quality\|flagship] [--no-empirical] [--data-dir <dir>]` | Run quantitative Before → After routing replay across 16 golden cases and local feedback |
@@ -57,7 +57,7 @@ Validated strictly by `SubmuxConfigSchema` ([src/shared/schema.ts](../src/shared
 | `routing.unmatchedPolicy` | `"smart"` | Fallback when no rule matches in `rules` mode: `"smart" \| "default" \| "reject"` |
 | `routing.strategy` | `"balanced"` | `"economy" \| "fast" \| "balanced" \| "quality" \| "flagship"` |
 | `routing.hostRole` | `"sub-full"` | `"host-plan-sub-exec" \| "sub-full" \| "collaborative"` |
-| `routing.topModelsPerProvider` | `2` | Top-N models kept per vendor in Smart Routing (`0` = all) |
+| `routing.topModelsPerProvider` | `4` | Top-N models kept per vendor in Smart Routing (`0` = all; adjustable in Settings/Routing with 1-click Reset) |
 | `routing.pruneInferiorEfforts` | `true` | Enable benchmark-grounded Pareto & diminishing-ROI effort pruning |
 | `routing.disabledBackends` | `[]` | Backend IDs excluded from Smart Routing |
 | `routing.enableEmpiricalCalibration` | `true` | Enable Bayesian self-calibration from `telemetry.ndjson` |

@@ -4,6 +4,13 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.7.0
+
+- **Focused Phase 1 host & sub-agent matrix (100% live-verified).** Narrowed and hardened the official support scope to **5 Host Agents** (`Antigravity / agy CLI`, `Codex / Codex CLI`, `Kimi Code / Kimi Code CLI`, `Grok Build`, and `OpenCode`) with idempotent `submux init --target <host|all>` support, and **7 Sub-Agent CLIs** (`agy`, `codex`, `kimi`, `grok`, `opencode`, `pi`, and `qoder`). Removed unverified adapters (`claude`, `omp`, `gemini`, `qwen`) and hosts (`claude`, `cursor`).
+- **New `agy` (Antigravity CLI) & `grok` (Grok Build) adapters.** Added first-class `AgyCliAdapter` (automatically aggregating `*-low/medium/high/xhigh` effort variants into canonical models with streaming NDJSON, session resume, and token usage) and `GrokCliAdapter` (truthful authentication probe + `--output-format streaming-json` execution), plus `xAI / Grok` vendor classification and curated capability seeds.
+- **Adjustable Candidate Pool defaults & 1-click Reset.** Raised default `topModelsPerProvider` from `2` to **`4`** so both flagship and previous-generation models (such as `gpt-6.2-*` and `gpt-6.1-*`) stay enabled out of the box; added a dedicated **Candidate Pool & Default Filters** panel in **Settings** (`Top 1..6` or `All`, Pareto Effort Pruning toggle, and 1-click **Reset to Defaults**), plus matching Reset buttons in **Routing**, **Agents**, and inline on individual customized model rows.
+- **Console polish.** Aligned `Candidate Pool` and `Active Pool` canonical model counts in `ProfilesView` and fixed singular/plural wording (`1 file`, `1 tool`, `1 thought`) in the read-only transcript header.
+
 ## 0.6.0
 
 - **3-layer Candidate Pool governance (Agent × Provider Top-N × Effort Pareto Pruning).** Toggle Smart Routing per Agent (`routing.disabledBackends`), pin or exclude individual models (`enabledForAuto` / `disabledForAuto`), and click individual reasoning effort pills (`enabledEfforts`) directly in the **Agents** tab.

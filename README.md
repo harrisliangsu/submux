@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Stop burning flagship quota &amp; max reasoning tokens on routine coding subtasks.</b><br>
-  Route coding, review, research, and testing across <b>Claude Code, Codex, OpenCode &amp; 6 more local AI CLIs</b> by task difficulty — from one local MCP control plane with an embedded MCP App &amp; Web UI.
+  Route coding, review, research, and testing across <b>Antigravity (`agy`), Codex, Kimi Code, Grok Build, OpenCode, Pi &amp; Qoder</b> by task difficulty — from one local MCP control plane with an embedded MCP App &amp; Web UI.
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="800" alt="submux 24-second live demo: 5-tier Cost-Performance Smart Routing, Route Simulator, 3-layer Candidate Pool governance across 9 local AI CLIs, Queue observability with token cache rates, and multi-host MCP setup">
+  <img src="docs/images/demo.gif" width="800" alt="submux live demo: 5-tier Cost-Performance Smart Routing, Route Simulator, 3-layer Candidate Pool governance across 7 local AI CLIs with Top-4 & Reset defaults, Queue observability with token cache rates, and 5-host MCP setup">
 </p>
 
-- **One local daemon, every host** — Connect **Antigravity**, **Codex CLI**, **Claude Code**, **Cursor**, **OpenCode**, **Pi / OMP**, or any standard stdio MCP client to one shared `submuxd` control plane with unified concurrency limits, FIFO queuing, and workspace write serialization.
-- **9 Agent CLI backends with real auth checks** — Probes both binary health and provider sign-in (`Ready` / `Not Signed In` / `Not Installed` / `Error`) for Codex CLI, Claude Code, Pi, OMP, OpenCode, Gemini CLI, Kimi Code, Qwen Code, and Qoder CLI.
-- **3-layer Candidate Pool & 5-tier quantitative routing** — Filter by Agent, Top-N models per vendor, and Pareto-pruned reasoning efforts. Tune between **Cost Saver**, **Fast**, **Balanced**, **Quality**, and **Flagship** using synced public benchmarks and local empirical self-calibration.
+- **One local daemon, 5 first-class hosts** — Connect **Antigravity / `agy` CLI**, **Codex / Codex CLI**, **Kimi Code / Kimi Code CLI**, **Grok Build**, **OpenCode**, or any standard stdio MCP client to one shared `submuxd` control plane with unified concurrency limits, FIFO queuing, and workspace write serialization.
+- **7 Agent CLI backends with real auth checks** — Probes both binary health and provider sign-in (`Ready` / `Not Signed In` / `Not Installed` / `Error`) for **Antigravity CLI (`agy`)**, **Codex CLI**, **Kimi Code CLI**, **Grok Build**, **OpenCode**, **Pi**, and **Qoder CLI**.
+- **3-layer Candidate Pool & 5-tier quantitative routing** — Adjust default **Top-N per vendor** (default Top-4, covering both flagship and previous-gen models like `gpt-6.2` & `gpt-6.1`), toggle **Pareto Effort Pruning**, manually pin/disable any Agent, model, or effort pill, and **Reset to Defaults** in 1 click. Tune between **Cost Saver**, **Fast**, **Balanced**, **Quality**, and **Flagship** using synced public benchmarks and local empirical self-calibration.
 - **Local-only, zero plaintext secrets** — Binds strictly to `127.0.0.1` with a `0600` Bearer lockfile, spawns all CLIs with `shell: false`, never stores API keys in config, and runs on the subscriptions and logins you already have.
 
 <p align="center">
@@ -50,7 +50,7 @@
 Requires **Node.js 22 or newer**.
 
 ```bash
-# 1. Connect your host agent (antigravity | codex | claude | cursor | all; add --dry-run to preview)
+# 1. Connect your host agent (antigravity | codex | kimi | grok | opencode | all; add --dry-run to preview)
 npx -y submux init --target all
 
 # 2. Verify environment and launch the Localhost Web Console
@@ -59,23 +59,9 @@ npx -y submux doctor && npx -y submux ui
 
 Prefer a global install? Run `npm i -g submux` and invoke `submux init --target all` / `submux ui` directly.
 
-In **Antigravity**, open **Submux** directly from the left sidebar (`Plugins → Submux`) or right auxiliary pane (`aux_pane`) without leaving your editor, or click **Web UI ↗** in the header to open the same console in a browser tab.
+In **Antigravity** (IDE & `agy` CLI), open **Submux** directly from the left sidebar (`Plugins → Submux`) or right auxiliary pane (`aux_pane`) without leaving your editor, or click **Web UI ↗** in the header to open the same console in a browser tab.
 
-Full multi-host setup (including OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi, and generic stdio MCP): [docs/host-setup.md](docs/host-setup.md).
-
----
-
-## Why Pruned Tiered Routing Matters (Honest Benchmark)
-
-In our controlled 4-task benchmark (exact code lookup, 3-way parallel read-only audit, hidden fail-to-pass bugfix, and 18-test polyglot spec coding), **enabling every probed local model without filtering actually hurt reliability** — completion fell to 50% because small/legacy models hallucinated with `0` tool calls or timed out. Enabling **Provider Top-2 + Pareto Effort Pruning + 5-Tier Balanced Routing** recovered 100% completion while cutting wall time and token spend sharply versus running a single flagship `xhigh` model for everything:
-
-| Setup | Candidate Pool | Task Completion (4 Tasks) | Total Wall Clock | Output Tokens | Normalized Ref Cost |
-|---|---:|---:|---:|---:|---:|
-| Single flagship (`xhigh`) baseline | 1 model | `100% (4/4)` | `1,062s` (`17m 42s`) | `213.4k` | `1.00x` (`$6.87`) |
-| Unfiltered multi-agent pool (`v0.5`) | `397` combos (6 CLIs) | `50% (2/4)` *(hallucination + timeouts)* | `724s` *(2 failed)* | — | — |
-| **submux `v0.6` (`Balanced`, Codex pool)** | **`8` pruned combos** *(or `87` across 6 CLIs)* | **`100% (4/4)`** *(12/12 audit defects + 18/18 tests)* | **`226s` (`3m 46s`, `4.7x` faster)** | **`11.2k` (`-94.7%`)** | **`0.19x` (`$1.30`, `-81.1%`)** |
-
-> **Honest caveat:** A router does not magically make a single model cheaper or faster. The real gains come from **(1)** stopping `xhigh` flagship reasoning on routine lookups and unit coding, **(2)** offloading focused subtasks to specialized local CLIs with `75%–93%` prompt-cache hit rates, and **(3)** pruning legacy models and Pareto-dominated effort levels out of the candidate pool.
+Full multi-host setup (including generic stdio MCP clients): [docs/host-setup.md](docs/host-setup.md).
 
 ---
 
@@ -88,7 +74,7 @@ In our controlled 4-task benchmark (exact code lookup, 3-way parallel read-only 
 
 ### 3-Layer Candidate Pool & 5-Tier Quantitative Routing
 - **Selectively enable Agents, models, and reasoning efforts** — Toggle any Agent (`disabledBackends`), pin or exclude individual models, and click individual reasoning effort pills (`low`..`max`) directly in the **Agents** tab.
-- **Benchmark-grounded defaults** — Groups models by vendor and keeps **Top-2 per provider** by default (automatically filtering superseded generations and unranked alpha models), while **Pareto Effort Pruning** trims dominated or diminishing-ROI effort levels using benchmark cost, wall time, and score curves.
+- **Benchmark-grounded, user-tunable defaults with 1-click Reset** — Groups models by vendor and keeps **Top-4 per provider** by default (covering current and previous-gen models such as `gpt-6.2` & `gpt-6.1` while filtering superseded generations), configurable to `Top 1..6` or `All` in **Settings** and **Routing**. **Pareto Effort Pruning** trims dominated or diminishing-ROI efforts automatically, individual models and effort pills remain clickable overrides in **Agents**, and any customization can be reverted with **Reset to Defaults**.
 - **5 Cost-Performance tiers** — Switch between **Cost Saver** (`economy`), **Fast** (`fast`), **Balanced** (`balanced`), **Quality** (`quality`), and **Flagship** (`flagship`) with transparent weight formulas, reference dollar budgets, per-complexity capability floors, and live **Route Simulator** + **Replay Eval** (showing Before → After match rate, overthinking waste, latency, and relative cost multipliers).
 - **Multi-source leaderboards & pluggable classifiers** — Sync **Artificial Analysis Coding Agents**, **LMArena Coding**, **SWE-bench Verified**, **LiveCodeBench**, or any custom JSON/CSV endpoint. Classify prompts via built-in bilingual rules (`0ms`), any installed local Agent skill, an external HTTP endpoint, or a local stdio command hook.
 
@@ -118,8 +104,8 @@ In our controlled 4-task benchmark (exact code lookup, 3-way parallel read-only 
 
 | Category | Supported |
 |---|---|
-| **Host MCP Clients** | Antigravity (native MCP App + Skill), Codex CLI, Claude Code, Cursor, OpenCode, Pi / OMP, Gemini / Qwen / Qoder / Kimi, any standard stdio MCP client ([Host Setup Guide](docs/host-setup.md)) |
-| **Agent CLI Backends (9)** | Codex CLI, Claude Code, Pi, OMP, OpenCode, Gemini CLI, Kimi Code, Qwen Code, Qoder CLI ([Full Backend & Auth Matrix](docs/supported-agents.md)) |
+| **Host MCP Clients (5)** | **Antigravity / `agy` CLI** (native MCP App + Skill), **Codex / Codex CLI**, **Kimi Code / Kimi Code CLI**, **Grok Build**, **OpenCode**, plus any standard stdio MCP client ([Host Setup Guide](docs/host-setup.md)) |
+| **Sub-Agent CLI Backends (7)** | **Antigravity CLI (`agy`)**, **Codex CLI**, **Kimi Code CLI**, **Grok Build**, **OpenCode**, **Pi**, **Qoder CLI** ([Full Backend & Auth Matrix](docs/supported-agents.md)) |
 
 ---
 
@@ -144,7 +130,7 @@ npm run typecheck
 npm run build
 npm test
 
-# Link your local build into Antigravity, Codex, Claude Code, or Cursor
+# Link your local build into Antigravity/agy, Codex, Kimi Code, Grok Build, or OpenCode
 node dist/cli/index.js init --target antigravity --local
 ```
 

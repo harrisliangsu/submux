@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BENCHMARK_PRESETS,
   BENCHMARK_PRESET_META,
+  DEFAULT_PRUNE_INFERIOR_EFFORTS,
+  DEFAULT_TOP_MODELS_PER_PROVIDER,
   KNOWN_BACKENDS
 } from "../../../src/shared/schema.js";
 import {
@@ -478,6 +480,25 @@ export function ProfilesView({
     });
   };
 
+  const poolCustomCount =
+    (routing.topModelsPerProvider !== DEFAULT_TOP_MODELS_PER_PROVIDER ? 1 : 0) +
+    (routing.pruneInferiorEfforts !== DEFAULT_PRUNE_INFERIOR_EFFORTS ? 1 : 0) +
+    routing.disabledBackends.length +
+    Object.keys(routing.modelOverrides).length;
+
+  const resetCandidatePoolDefaults = async (): Promise<void> => {
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...routing,
+        topModelsPerProvider: DEFAULT_TOP_MODELS_PER_PROVIDER,
+        pruneInferiorEfforts: DEFAULT_PRUNE_INFERIOR_EFFORTS,
+        disabledBackends: [],
+        modelOverrides: {}
+      }
+    });
+  };
+
   const saveProviderConfig = async (modeOverride?: DecisionProviderMode): Promise<void> => {
     const nextProvider = normalizeProviderDraft(providerDraft, modeOverride);
     setSavingProvider(true);
@@ -676,7 +697,9 @@ export function ProfilesView({
 
         const canonicalKey =
           activeFilter === "all"
-            ? stripProviderPrefixUi(m.slug).toLowerCase()
+            ? cand
+              ? `${cand.vendorId}\0${cand.canonicalSlug}`
+              : stripProviderPrefixUi(m.slug).toLowerCase()
             : `${backendId}\0${m.slug.toLowerCase()}`;
         const displayModel =
           activeFilter === "all" ? stripProviderPrefixUi(m.slug) : m.slug;
@@ -1216,6 +1239,17 @@ export function ProfilesView({
                   <span className="smx-switch-track" />
                   <span style={{ fontSize: "12px" }}>{pm.poolPruneEffortsLabel}</span>
                 </label>
+                {poolCustomCount > 0 && (
+                  <button
+                    type="button"
+                    id="btn-routing-reset-pool"
+                    className="smx-btn"
+                    disabled={saving}
+                    onClick={() => void resetCandidatePoolDefaults()}
+                  >
+                    {pm.poolResetButton} ({poolCustomCount})
+                  </button>
+                )}
               </div>
             </div>
 

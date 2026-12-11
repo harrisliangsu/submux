@@ -5,7 +5,11 @@ import {
   resolveCapabilityFromSnapshot,
   type EvaluatedModelCandidate
 } from "../../../src/shared/candidate-pool.js";
-import { KNOWN_BACKENDS } from "../../../src/shared/schema.js";
+import {
+  DEFAULT_PRUNE_INFERIOR_EFFORTS,
+  DEFAULT_TOP_MODELS_PER_PROVIDER,
+  KNOWN_BACKENDS
+} from "../../../src/shared/schema.js";
 import type {
   BackendProbeResult,
   BackendStatus,
@@ -250,6 +254,38 @@ export function AgentsView({
     }
   };
 
+  const resetSingleModelOverride = async (modelSlug: string): Promise<void> => {
+    if (!config.routing.modelOverrides[modelSlug]) return;
+    const nextOverrides = { ...config.routing.modelOverrides };
+    delete nextOverrides[modelSlug];
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        modelOverrides: nextOverrides
+      }
+    });
+  };
+
+  const poolCustomCount =
+    (config.routing.topModelsPerProvider !== DEFAULT_TOP_MODELS_PER_PROVIDER ? 1 : 0) +
+    (config.routing.pruneInferiorEfforts !== DEFAULT_PRUNE_INFERIOR_EFFORTS ? 1 : 0) +
+    config.routing.disabledBackends.length +
+    Object.keys(config.routing.modelOverrides).length;
+
+  const resetAllPoolDefaults = async (): Promise<void> => {
+    await onSaveConfig({
+      ...config,
+      routing: {
+        ...config.routing,
+        topModelsPerProvider: DEFAULT_TOP_MODELS_PER_PROVIDER,
+        pruneInferiorEfforts: DEFAULT_PRUNE_INFERIOR_EFFORTS,
+        disabledBackends: [],
+        modelOverrides: {}
+      }
+    });
+  };
+
   const toggleBackendModels = (backendId: string): void => {
     setExpandedBackends((prev) => ({ ...prev, [backendId]: !prev[backendId] }));
   };
@@ -332,6 +368,22 @@ export function AgentsView({
             </span>
           </div>
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+            {poolCustomCount > 0 && (
+              <>
+                <span className="smx-badge smx-badge-info">
+                  {a.resetPoolCustomBadge(poolCustomCount)}
+                </span>
+                <button
+                  type="button"
+                  id="btn-agents-reset-pool"
+                  className="smx-btn"
+                  disabled={saving}
+                  onClick={() => void resetAllPoolDefaults()}
+                >
+                  {a.resetPoolButton}
+                </button>
+              </>
+            )}
             <button
               type="button"
               id="btn-probe-backends"
@@ -495,13 +547,27 @@ export function AgentsView({
                 </div>
 
                 {expanded && probe?.available && (() => {
+                  // Present active candidate-pool models first so users immediately see
+                  // enabled Top-N / pinned models together before filtered/older generations.
+                  const orderedModels = [...probe.models].sort((left, right) => {
+                    const leftCand = candidatesByBackend.byKey.get(
+                      `${agent.id}\0${left.slug.toLowerCase()}`
+                    );
+                    const rightCand = candidatesByBackend.byKey.get(
+                      `${agent.id}\0${right.slug.toLowerCase()}`
+                    );
+                    const leftEligible = leftCand?.eligible ? 0 : 1;
+                    const rightEligible = rightCand?.eligible ? 0 : 1;
+                    if (leftEligible !== rightEligible) return leftEligible - rightEligible;
+                    return 0;
+                  });
                   const totalModelPages = Math.max(
                     1,
-                    Math.ceil(probe.models.length / AGENT_MODELS_PAGE_SIZE)
+                    Math.ceil(orderedModels.length / AGENT_MODELS_PAGE_SIZE)
                   );
                   const currentModelPage = Math.min(modelPages[agent.id] ?? 1, totalModelPages);
                   const modelStartIdx = (currentModelPage - 1) * AGENT_MODELS_PAGE_SIZE;
-                  const visibleModels = probe.models.slice(
+                  const visibleModels = orderedModels.slice(
                     modelStartIdx,
                     modelStartIdx + AGENT_MODELS_PAGE_SIZE
                   );
@@ -679,14 +745,27 @@ export function AgentsView({
                                     <span className="smx-muted">—</span>
                                   )}
                                 </div>
-                                <button
-                                  type="button"
-                                  className="smx-btn smx-btn-ghost"
-                                  data-action="tune-model"
-                                  onClick={() => openTuneModal(m.slug, cap)}
-                                >
-                                  {a.tuneButton}
-                                </button>
+                                <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                                  {Boolean(config.routing.modelOverrides[m.slug]) && (
+                                    <button
+                                      type="button"
+                                      className="smx-btn smx-btn-ghost"
+                                      data-action="reset-model-override"
+                                      disabled={saving}
+                                      onClick={() => void resetSingleModelOverride(m.slug)}
+                                    >
+                                      {a.resetModelInline}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="smx-btn smx-btn-ghost"
+                                    data-action="tune-model"
+                                    onClick={() => openTuneModal(m.slug, cap)}
+                                  >
+                                    {a.tuneButton}
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           );

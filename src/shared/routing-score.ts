@@ -69,16 +69,14 @@ function isFirstPartyCliForModel(backend: string, modelSlug: string): boolean {
   const prefix = slashIdx >= 0 ? modelSlug.slice(0, slashIdx).toLowerCase() : "";
   const bare = (slashIdx >= 0 ? modelSlug.slice(slashIdx + 1) : modelSlug).toLowerCase();
   switch (backend) {
+    case "agy":
+      return bare.startsWith("gemini-") || prefix.includes("google");
     case "codex":
       return /^(gpt-|o1\b|o3\b|o4\b|codex-)/.test(bare) || prefix.includes("openai");
-    case "claude":
-      return bare.startsWith("claude-") || prefix.includes("anthropic");
-    case "gemini":
-      return bare.startsWith("gemini-") || prefix.includes("google");
     case "kimi":
       return bare.startsWith("kimi-") || /^k\d/.test(bare) || prefix.includes("kimi");
-    case "qwen":
-      return bare.startsWith("qwen") || prefix.includes("qwen");
+    case "grok":
+      return bare.startsWith("grok-") || prefix.includes("xai") || prefix.includes("grok");
     default:
       return false;
   }

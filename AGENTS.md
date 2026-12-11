@@ -36,7 +36,7 @@ Never bypass hooks or checks (`--no-verify`). After verified changes, rebuild `d
 9. **Strict SEP-1865 MCP App compliance**: Serve `ui://submux/app.html` (`text/html;profile=mcp-app`) as a single self-contained HTML bundle compatible with `default-src 'none'` CSP. Keep all `app_*` mutation/detail tools in `visibility: ["app"]` (hidden from LLMs). Compact MCP snapshot payloads below 512 KiB while preserving valid `DaemonSnapshot` shape and all active runs.
 
 ### Host Integration (`src/cli/init.ts`)
-10. **Idempotent, non-destructive `init`**: Merging into Antigravity, Codex, Claude Code, or Cursor config must never overwrite unrelated user MCP entries or settings.
+10. **Idempotent, non-destructive `init`**: Merging into Antigravity/`agy`, Codex, Kimi Code, Grok Build, or OpenCode config must never overwrite unrelated user MCP entries or settings.
 
 ---
 
@@ -45,7 +45,7 @@ Never bypass hooks or checks (`--no-verify`). After verified changes, rebuild `d
 | Task | Authoritative Doc |
 |---|---|
 | Feature rules, Candidate Pool, 5-tier scoring, Replay Eval | [docs/features.md](docs/features.md) |
-| 9 Agent CLI adapters, auth probes, permissions | [docs/supported-agents.md](docs/supported-agents.md) |
+| 7 Agent CLI adapters, auth probes, permissions | [docs/supported-agents.md](docs/supported-agents.md) |
 | Multi-host MCP setup & Web UI | [docs/host-setup.md](docs/host-setup.md) |
 | CLI commands, MCP tool contracts, config schema, HTTP API | [docs/reference.md](docs/reference.md) |
 | Deep daemon/scheduler architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
@@ -57,7 +57,7 @@ Never bypass hooks or checks (`--no-verify`). After verified changes, rebuild `d
 
 ## 4. Current Facts (Verify in Code When Critical)
 
-- **Version**: `0.6.0` (Node.js ≥ 22, TypeScript ESM, Vitest).
+- **Version**: `0.7.0` (Node.js ≥ 22, TypeScript ESM, Vitest).
 - **Agent CLI backends (9)**: `codex`, `claude`, `pi`, `omp`, `opencode`, `gemini`, `kimi`, `qwen`, `qoder` (`KNOWN_BACKENDS` in `src/shared/schema.ts`).
 - **Routing defaults**: `triggerMode = "auto"`, `routing.mode = "smart"`, `unmatchedPolicy = "smart"`, `strategy = "balanced"` (`economy | fast | balanced | quality | flagship`), `topModelsPerProvider = 2`, `pruneInferiorEfforts = true`, `disabledBackends = []`.
 - **MCP surface**: 5 model-visible tools (`submux_status`, `submux_run`, `submux_wait`, `submux_cancel`, `submux_open_ui`), 14 app-only tools (`app_*`), 1 MCP App resource (`ui://submux/app.html`).
