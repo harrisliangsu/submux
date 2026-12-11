@@ -1,7 +1,7 @@
 {
   "name": "submux",
   "displayName": "Submux",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "Cross-host MCP Subagent Router & Concurrency Control Plane (Standard MCP Apps + Universal Localhost Web UI)",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
