@@ -63,6 +63,14 @@ npx -y submux doctor && npx -y submux ui
 
 ### 再現可能な同系モデルベンチマーク（`N = 12`・Codex 交互 A/B）
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 同系モデル 12 課題ベンチマーク：通過率 11/12 維持、総時間 -25.4%、出力トークン -38.3%、コスト -25.1%" />
+  </picture>
+</p>
+
 独立したテストフィクスチャ `benchmarks/fixtures/mini-ledger` 上で 12 課題（検索 3・実装 3・並行バグ修正 3・セキュリティ監査 3）を**同一の Codex CLI・同系モデル群**で交互実行・自動採点した結果：
 
 | 構成 | 通過率 | 合計経過時間 | 中央値時間 | 出力トークン | 同系正規化コスト |

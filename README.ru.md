@@ -63,6 +63,14 @@ npx -y submux doctor && npx -y submux ui
 
 ### Воспроизводимый бенчмарк в одном семействе моделей (`N = 12`, Codex A/B)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="Бенчмарк submux v0.7.1 (N=12): точность 11/12 без потерь, время -25.4%, выходные токены -38.3%, стоимость -25.1%" />
+  </picture>
+</p>
+
 На независимом проекте `benchmarks/fixtures/mini-ledger` (12 задач с автопроверкой: 3 поиска, 3 реализации, 3 исправления гонок/границ, 3 аудита безопасности) в чередующемся порядке на **одном Codex CLI и одном семействе моделей**:
 
 | Конфигурация | Прохождение | Общее время | Медиана | Выходные токены | Норм. стоимость |
