@@ -4,6 +4,14 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.7.3
+
+- **修复手动开关模型后瞬间回补 Top-N 的问题。** 修复 [`src/shared/candidate-pool.ts`](src/shared/candidate-pool.ts)，使同供应商 Top-N 排名与代际上限不再因用户手动关闭模型而重排：关闭 Top-N 内的模型会严格按用户意愿收缩候选池（例如 `4/12 → 3/12 → 1/12 → 0/12`），绝不再自动顺延启用旧代或低顺位模型；用户已手动关闭模型时不再触发 `fallback_only_available` 强行兜底。同时修复 [`src/daemon/capability-catalog.ts`](src/daemon/capability-catalog.ts) 仅开关模型或思考深度时误将来源标签改为「自定义评分」的问题，保留其真实榜单/内置先验来源。
+- **修复 `agy` 与 `qoder`（及多 CLI）探测超时与误报「未登录供应商」。** 全面加固 [`src/adapters/agy-cli.ts`](src/adapters/agy-cli.ts)、[`src/adapters/qoder-cli.ts`](src/adapters/qoder-cli.ts)、[`src/adapters/process-utils.ts`](src/adapters/process-utils.ts)、[`src/adapters/types.ts`](src/adapters/types.ts) 及 `grok` / `kimi` / `opencode` / `pi` 适配器：
+  - 将远程拉取模型列表的超时由 `8s`/`12s` 放宽至 `20s`，对瞬时超时、网络抖动、空输出及偶发 OAuth 刷新竞争自动重试 1 次。
+  - 彻底区分超时/网络异常与未登录状态，不再将 `qoder --list-models` 或 `agy models` 的超时/网络错误误判为 `unauthenticated`；同时修正 `formatProbeFailure` 提示文案，模型列表超时准确显示 `model list check` 而非 `version check`。
+  - 瞬时错误缓存 TTL 从 `60s` 缩短至 `5s`，后台 TTL 刷新遇瞬时网络异常时保留最近一次有效 `ready` 状态（手动点击「重新探测」仍返回实时结果，真实登出仍如实报告未登录），并发强制探测自动去重，并补齐 `agy --version` 版本号显示。
+
 ## 0.7.2
 
 - **首次运行动态选配（彻底解除非 Codex 用户硬编码）。** 新增 [`src/daemon/config-seed.ts`](src/daemon/config-seed.ts)：首次启动且本地尚无 `~/.submux/config.json` 时，`DaemonServer` 在首轮探测完成后自动按本机已就绪的一期 CLI、实测模型目录、支持的思考深度与权限边界初始化默认目标和 4 条内置路由规则；对已有用户配置严格保持只读、绝不覆盖。

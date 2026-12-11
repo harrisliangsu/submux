@@ -8,12 +8,18 @@ import {
   type RunUsage
 } from "../shared/types.js";
 import {
+  canReuseLastReadyProbe,
   extractTextFromContentBlocks,
   formatProbeFailure,
+  hasNonEmptyFile,
   resolveCliBinary,
   runProbeCommand,
   runStreamingCliProcess,
-  summarizeToolArgs
+  sleepMs,
+  STALE_READY_RECHECK_TTL_MS,
+  summarizeToolArgs,
+  TRANSIENT_PROBE_ERROR_TTL_MS,
+  type LastReadyProbeRecord
 } from "./process-utils.js";
 import type {
   AdapterRunRequest,
@@ -23,7 +29,9 @@ import type {
 } from "./types.js";
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
-const DEFAULT_PROBE_TIMEOUT_MS = 8_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 20_000;
+const QODER_AUTH_ERR_RE =
+  /(not\s+logged\s+in|please\s+login|unauthorized|authentication\s+required|qoder(?:cli)?\s+login)/i;
 
 export interface QoderAdapterOptions {
   binaryPath?: string;
@@ -251,6 +259,7 @@ export class QoderCliAdapter implements BackendAdapter {
   private readonly probeTimeoutMs: number;
   private readonly enableLoginShellFallback: boolean;
   private cachedProbe?: { result: BackendProbeResult; expiresAt: number };
+  private lastReadyProbe?: LastReadyProbeRecord;
 
   public constructor(options: QoderAdapterOptions = {}) {
     if (options.binaryPath !== undefined) this.explicitBinaryPath = options.binaryPath;
@@ -279,6 +288,7 @@ export class QoderCliAdapter implements BackendAdapter {
     });
 
     if (!binaryPath) {
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -294,10 +304,18 @@ export class QoderCliAdapter implements BackendAdapter {
     }
 
     const ver = await runProbeCommand(binaryPath, ["--version"], {
-      timeoutMs: this.probeTimeoutMs,
+      timeoutMs: Math.min(8_000, this.probeTimeoutMs),
       env: this.env
     });
     if (ver.code !== 0) {
+      if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+        const preserved = structuredClone(this.lastReadyProbe.result);
+        this.cachedProbe = {
+          result: preserved,
+          expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+        };
+        return structuredClone(preserved);
+      }
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -306,25 +324,128 @@ export class QoderCliAdapter implements BackendAdapter {
         authHint: "qoder login",
         supportedPermissions: [...this.supportedPermissions],
         models: [],
-        error: formatProbeFailure("Qoder CLI", binaryPath, ver),
+        error: formatProbeFailure("Qoder CLI", binaryPath, ver, "version check"),
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
       return structuredClone(res);
     }
     const version = ver.stdout.trim().split(/\r?\n/)[0]?.trim() || "unknown";
 
-    const listRun = await runProbeCommand(binaryPath, ["--list-models"], {
-      timeoutMs: this.probeTimeoutMs,
-      env: this.env
-    });
-    const combinedList = `${listRun.stdout}\n${listRun.stderr}`;
-    const looksUnauth = /(not\s+logged\s+in|please\s+login|unauthorized|authentication\s+required)/i.test(
-      combinedList
-    );
-    const models = listRun.code === 0 && !looksUnauth ? parseQoderListModelsOutput(listRun.stdout) : [];
+    const probeListOnce = () =>
+      runProbeCommand(binaryPath, ["--list-models"], {
+        timeoutMs: this.probeTimeoutMs,
+        env: this.env
+      });
+
+    let listRun = await probeListOnce();
+    let combinedList = `${listRun.stdout}\n${listRun.stderr}`;
+    let looksUnauth = !listRun.timedOut && QODER_AUTH_ERR_RE.test(combinedList);
+    let models =
+      listRun.code === 0 && !looksUnauth ? parseQoderListModelsOutput(listRun.stdout) : [];
+
+    // Retry once on transient timeout, non-auth network/RPC error, empty output, or a 1-shot
+    // token-refresh auth race after previously succeeding.
+    const shouldRetry =
+      listRun.timedOut ||
+      (listRun.code !== 0 && !looksUnauth) ||
+      (listRun.code === 0 && !looksUnauth && models.length === 0) ||
+      (looksUnauth && this.lastReadyProbe !== undefined);
+
+    if (shouldRetry) {
+      await sleepMs(this.probeTimeoutMs > 1_000 ? 250 : 0);
+      listRun = await probeListOnce();
+      combinedList = `${listRun.stdout}\n${listRun.stderr}`;
+      looksUnauth = !listRun.timedOut && QODER_AUTH_ERR_RE.test(combinedList);
+      models =
+        listRun.code === 0 && !looksUnauth ? parseQoderListModelsOutput(listRun.stdout) : [];
+    }
+
+    if (looksUnauth) {
+      this.lastReadyProbe = undefined;
+      const res: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "unauthenticated",
+        configuredProviders: [],
+        authHint: "qoder login",
+        binaryPath,
+        version,
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error: "Qoder CLI is not signed in. Run 'qoder login'.",
+        probedAt
+      };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+      };
+      return structuredClone(res);
+    }
+
+    if (listRun.timedOut || listRun.code !== 0) {
+      if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+        const preserved = structuredClone(this.lastReadyProbe.result);
+        this.cachedProbe = {
+          result: preserved,
+          expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+        };
+        return structuredClone(preserved);
+      }
+      const res: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "error",
+        configuredProviders: [],
+        authHint: "qoder login",
+        binaryPath,
+        version,
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error: formatProbeFailure("Qoder CLI", binaryPath, listRun, "model list check"),
+        probedAt
+      };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
+      return structuredClone(res);
+    }
 
     if (models.length === 0) {
+      const hasLocalAuth = hasNonEmptyFile(path.join(this.homeDir, ".qoder", ".auth", "user"));
+      if (hasLocalAuth) {
+        if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+          const preserved = structuredClone(this.lastReadyProbe.result);
+          this.cachedProbe = {
+            result: preserved,
+            expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+          };
+          return structuredClone(preserved);
+        }
+        const res: BackendProbeResult = {
+          backend: this.id,
+          available: false,
+          status: "error",
+          configuredProviders: [],
+          authHint: "qoder login",
+          binaryPath,
+          version,
+          supportedPermissions: [...this.supportedPermissions],
+          models: [],
+          error: "Qoder CLI returned an empty model list. Retry probe or check network connectivity.",
+          probedAt
+        };
+        this.cachedProbe = {
+          result: res,
+          expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+        };
+        return structuredClone(res);
+      }
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -338,7 +459,10 @@ export class QoderCliAdapter implements BackendAdapter {
         error: "Qoder CLI is not signed in or returned no available models. Run 'qoder login'.",
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+      };
       return structuredClone(res);
     }
 
@@ -354,6 +478,7 @@ export class QoderCliAdapter implements BackendAdapter {
       models,
       probedAt
     };
+    this.lastReadyProbe = { result: structuredClone(res), capturedAt: now };
     this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
     return structuredClone(res);
   }

@@ -530,4 +530,134 @@ if (args[0] === "auth" && args[1] === "check") {
     expect(probe.configuredProviders).toEqual(["openai-codex"]);
     expect(probe.models.map((m) => m.slug)).toEqual(["openai-codex/gpt-6.2-sol"]);
   });
+
+  it("classifies Qoder and agy model-list timeouts/network failures as transient errors (never unauthenticated), retries once, and preserves last-known-good on background refresh", async () => {
+    const dir = makeTempDir("submux-probe-resilience-");
+
+    // 1. Qoder network error (code=1 ECONNREFUSED) -> status "error", NEVER "unauthenticated"
+    const fakeQoderNetErr = makeFakeCliScript(
+      dir,
+      "fake-qoder-neterr",
+      `
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("1.1.111"); process.exit(0); }
+if (args[0] === "--list-models") {
+  console.error("Failed to fetch model list: ECONNREFUSED: Unable to connect.");
+  process.exit(1);
+}
+`
+    );
+    const qoderNetProbe = await new QoderCliAdapter({
+      binaryPath: fakeQoderNetErr,
+      homeDir: dir,
+      probeTimeoutMs: 2_000,
+      enableLoginShellFallback: false
+    }).probe({ force: true });
+    expect(qoderNetProbe.available).toBe(false);
+    expect(qoderNetProbe.status).toBe("error");
+    expect(qoderNetProbe.error).toContain("ECONNREFUSED");
+
+    // 2. Qoder transient failure on attempt 1, succeeds on retry attempt 2 -> ready immediately;
+    //    then background refresh hits transient error -> preserves last-known-good ready;
+    //    then genuine logout -> clears last-known-good and reports unauthenticated.
+    const qoderStateFile = path.join(dir, "qoder-mode.txt");
+    fs.writeFileSync(qoderStateFile, "flaky-once", "utf8");
+    const fakeQoderFlaky = makeFakeCliScript(
+      dir,
+      "fake-qoder-flaky",
+      `
+import fs from "node:fs";
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("1.1.111"); process.exit(0); }
+if (args[0] === "--list-models") {
+  const mode = fs.readFileSync(${JSON.stringify(qoderStateFile)}, "utf8").trim();
+  if (mode === "flaky-once") {
+    fs.writeFileSync(${JSON.stringify(qoderStateFile)}, "ok", "utf8");
+    console.error("Failed to fetch model list: transient 502");
+    process.exit(1);
+  }
+  if (mode === "ok") {
+    console.log("MODEL\\nQwen4-Max\\nDeepSeek-V4-Pro\\n");
+    process.exit(0);
+  }
+  if (mode === "net-down") {
+    console.error("Failed to fetch model list: ETIMEDOUT");
+    process.exit(1);
+  }
+  if (mode === "logged-out") {
+    console.error("Not logged in. Run qodercli login to authenticate.");
+    process.exit(1);
+  }
+}
+`
+    );
+    const qoderAdapter = new QoderCliAdapter({
+      binaryPath: fakeQoderFlaky,
+      homeDir: dir,
+      cacheTtlMs: 5,
+      probeTimeoutMs: 2_000,
+      enableLoginShellFallback: false
+    });
+    const qFirst = await qoderAdapter.probe({ force: true });
+    expect(qFirst.status).toBe("ready");
+    expect(qFirst.available).toBe(true);
+    expect(qFirst.models.map((m) => m.slug)).toEqual(["Qwen4-Max", "DeepSeek-V4-Pro"]);
+
+    // Background TTL refresh during transient network outage preserves ready state
+    fs.writeFileSync(qoderStateFile, "net-down", "utf8");
+    await new Promise((r) => setTimeout(r, 15));
+    const qBg = await qoderAdapter.probe({ force: false });
+    expect(qBg.status).toBe("ready");
+    expect(qBg.available).toBe(true);
+
+    // Explicit forced probe surfaces the real transient error (NOT unauthenticated)
+    const qForcedErr = await qoderAdapter.probe({ force: true });
+    expect(qForcedErr.status).toBe("error");
+    expect(qForcedErr.error).toContain("ETIMEDOUT");
+
+    // Genuine logout after retry truthfully reports unauthenticated
+    fs.writeFileSync(qoderStateFile, "logged-out", "utf8");
+    const qLoggedOut = await qoderAdapter.probe({ force: true });
+    expect(qLoggedOut.status).toBe("unauthenticated");
+
+    // 3. agy models timeout reports "model list check" (never "version check" or "unauthenticated")
+    const fakeAgyTimeout = makeFakeCliScript(
+      dir,
+      "fake-agy-timeout",
+      `
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("1.5.29"); process.exit(0); }
+if (args[0] === "models") { setTimeout(() => {}, 5000); }
+`
+    );
+    const agyTimeoutProbe = await new AgyCliAdapter({
+      binaryPath: fakeAgyTimeout,
+      probeTimeoutMs: 700,
+      enableLoginShellFallback: false
+    }).probe({ force: true });
+    expect(agyTimeoutProbe.available).toBe(false);
+    expect(agyTimeoutProbe.status).toBe("error");
+    expect(agyTimeoutProbe.version).toBe("1.5.29");
+    expect(agyTimeoutProbe.error).toContain("model list check");
+    expect(agyTimeoutProbe.error).not.toContain("version check");
+
+    // 4. agy empty exit-0 stdout without auth error -> "error", NEVER false "unauthenticated"
+    const fakeAgyEmpty = makeFakeCliScript(
+      dir,
+      "fake-agy-empty",
+      `
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("1.5.29"); process.exit(0); }
+if (args[0] === "models") { console.error("Fetching available models..."); process.exit(0); }
+`
+    );
+    const agyEmptyProbe = await new AgyCliAdapter({
+      binaryPath: fakeAgyEmpty,
+      probeTimeoutMs: 2_000,
+      enableLoginShellFallback: false
+    }).probe({ force: true });
+    expect(agyEmptyProbe.available).toBe(false);
+    expect(agyEmptyProbe.status).toBe("error");
+    expect(agyEmptyProbe.version).toBe("1.5.29");
+  });
 });

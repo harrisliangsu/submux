@@ -9,10 +9,14 @@ import {
   type RunUsage
 } from "../shared/types.js";
 import {
+  canReuseLastReadyProbe,
   formatProbeFailure,
   resolveCliBinary,
   runProbeCommand,
-  runStreamingCliProcess
+  runStreamingCliProcess,
+  STALE_READY_RECHECK_TTL_MS,
+  TRANSIENT_PROBE_ERROR_TTL_MS,
+  type LastReadyProbeRecord
 } from "./process-utils.js";
 import type {
   AdapterRunRequest,
@@ -22,7 +26,7 @@ import type {
 } from "./types.js";
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
-const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 const DEFAULT_GROK_EFFORTS = ["low", "medium", "high"];
 
 export interface GrokAdapterOptions {
@@ -344,6 +348,7 @@ export class GrokCliAdapter implements BackendAdapter {
   private readonly probeTimeoutMs: number;
   private readonly enableLoginShellFallback: boolean;
   private cachedProbe?: { result: BackendProbeResult; expiresAt: number };
+  private lastReadyProbe?: LastReadyProbeRecord;
 
   public constructor(options: GrokAdapterOptions = {}) {
     if (options.binaryPath !== undefined) this.explicitBinaryPath = options.binaryPath;
@@ -416,7 +421,37 @@ export class GrokCliAdapter implements BackendAdapter {
     const hasEnvKey = Boolean(this.env.XAI_API_KEY?.trim() || this.env.GROK_API_KEY?.trim());
     const hasAuth = parsed.authenticated && (hasEnvKey || hasNonEmptyGrokAuthFile(home));
 
+    if (modelsRun.timedOut || (modelsRun.code !== 0 && parsed.authenticated && hasAuth)) {
+      if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+        const preserved = structuredClone(this.lastReadyProbe.result);
+        this.cachedProbe = {
+          result: preserved,
+          expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+        };
+        return structuredClone(preserved);
+      }
+      const res: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "error",
+        configuredProviders: [],
+        authHint: "grok login",
+        binaryPath,
+        version,
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error: formatProbeFailure("Grok Build CLI", binaryPath, modelsRun, "model list check"),
+        probedAt
+      };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
+      return structuredClone(res);
+    }
+
     if (!parsed.authenticated || (!hasAuth && modelsRun.code !== 0)) {
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -430,7 +465,10 @@ export class GrokCliAdapter implements BackendAdapter {
         error: "Grok Build CLI is not authenticated. Run 'grok login'.",
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+      };
       return structuredClone(res);
     }
 
@@ -438,17 +476,22 @@ export class GrokCliAdapter implements BackendAdapter {
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
-        status: "unauthenticated",
+        status: hasAuth ? "error" : "unauthenticated",
         configuredProviders: [],
         authHint: "grok login",
         binaryPath,
         version,
         supportedPermissions: [...this.supportedPermissions],
         models: [],
-        error: "Grok Build CLI returned no available models. Run 'grok login'.",
+        error: hasAuth
+          ? "Grok Build CLI returned an empty model list. Retry probe or check network connectivity."
+          : "Grok Build CLI returned no available models. Run 'grok login'.",
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
       return structuredClone(res);
     }
 
@@ -464,6 +507,7 @@ export class GrokCliAdapter implements BackendAdapter {
       models: parsed.models,
       probedAt
     };
+    this.lastReadyProbe = { result: structuredClone(res), capturedAt: now };
     this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
     return structuredClone(res);
   }

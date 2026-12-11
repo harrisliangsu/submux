@@ -8,10 +8,15 @@ import {
   type RunUsage
 } from "../shared/types.js";
 import {
+  canReuseLastReadyProbe,
   formatProbeFailure,
   resolveCliBinary,
   runProbeCommand,
-  runStreamingCliProcess
+  runStreamingCliProcess,
+  sleepMs,
+  STALE_READY_RECHECK_TTL_MS,
+  TRANSIENT_PROBE_ERROR_TTL_MS,
+  type LastReadyProbeRecord
 } from "./process-utils.js";
 import type {
   AdapterRunRequest,
@@ -21,7 +26,9 @@ import type {
 } from "./types.js";
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
-const DEFAULT_PROBE_TIMEOUT_MS = 12_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 20_000;
+const AGY_AUTH_ERR_RE =
+  /(not\s+logged\s+in|please\s+sign\s+in|unauthenticated|agy\s+login|unauthorized|authentication\s+required)/i;
 const EFFORT_SUFFIX_RE = /^(.*)-(none|low|medium|high|xhigh|max)$/i;
 const EFFORT_ORDER = ["none", "low", "medium", "high", "xhigh", "max"];
 const ANSI_CSI_RE = /\x1b\[[0-9;?]*[a-zA-Z]/g;
@@ -363,6 +370,7 @@ export class AgyCliAdapter implements BackendAdapter {
   private readonly probeTimeoutMs: number;
   private readonly enableLoginShellFallback: boolean;
   private cachedProbe?: { result: BackendProbeResult; expiresAt: number };
+  private lastReadyProbe?: LastReadyProbeRecord;
   private suffixedEfforts = new Map<string, Set<string>>();
 
   public constructor(options: AgyAdapterOptions = {}) {
@@ -392,6 +400,7 @@ export class AgyCliAdapter implements BackendAdapter {
     });
 
     if (!binaryPath) {
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -406,41 +415,48 @@ export class AgyCliAdapter implements BackendAdapter {
       return structuredClone(res);
     }
 
-    const modelsRun = await runProbeCommand(binaryPath, ["models"], {
-      timeoutMs: this.probeTimeoutMs,
+    const versionPromise = runProbeCommand(binaryPath, ["--version"], {
+      timeoutMs: Math.min(6_000, this.probeTimeoutMs),
       env: this.env
+    }).then((verRun) => {
+      if (verRun.code !== 0) return undefined;
+      const line = verRun.stdout.trim().split(/\r?\n/)[0]?.trim();
+      return line && line.length <= 48 && !/error|usage/i.test(line) ? line : undefined;
     });
 
-    const combinedText = `${modelsRun.stdout}\n${modelsRun.stderr}`;
-    if (
-      modelsRun.code !== 0 ||
-      /(not logged in|unauthenticated|sign in|agy login|unauthorized)/i.test(combinedText)
-    ) {
-      const isAuthErr = /(not logged in|unauthenticated|sign in|agy login|unauthorized)/i.test(
-        combinedText
-      );
-      const res: BackendProbeResult = {
-        backend: this.id,
-        available: false,
-        status: isAuthErr ? "unauthenticated" : "error",
-        configuredProviders: [],
-        authHint: "agy login",
-        binaryPath,
-        supportedPermissions: [...this.supportedPermissions],
-        models: [],
-        error: isAuthErr
-          ? "Antigravity CLI is not signed in. Run 'agy login'."
-          : formatProbeFailure("Antigravity CLI", binaryPath, modelsRun),
-        probedAt
-      };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
-      return structuredClone(res);
+    const probeModelsOnce = () =>
+      runProbeCommand(binaryPath, ["models"], {
+        timeoutMs: this.probeTimeoutMs,
+        env: this.env
+      });
+
+    let modelsRun = await probeModelsOnce();
+    let combinedText = `${modelsRun.stdout}\n${modelsRun.stderr}`;
+    let isAuthErr = !modelsRun.timedOut && AGY_AUTH_ERR_RE.test(combinedText);
+    let parsed =
+      modelsRun.code === 0 && !isAuthErr ? parseAgyModelsOutput(modelsRun.stdout) : undefined;
+
+    // Retry once on transient timeout, non-auth RPC failure, empty output, or a 1-shot
+    // token-refresh auth race after previously succeeding.
+    const shouldRetry =
+      modelsRun.timedOut ||
+      (modelsRun.code !== 0 && !isAuthErr) ||
+      (modelsRun.code === 0 && !isAuthErr && (parsed?.models.length ?? 0) === 0) ||
+      (isAuthErr && this.lastReadyProbe !== undefined);
+
+    if (shouldRetry) {
+      await sleepMs(this.probeTimeoutMs > 1_000 ? 250 : 0);
+      modelsRun = await probeModelsOnce();
+      combinedText = `${modelsRun.stdout}\n${modelsRun.stderr}`;
+      isAuthErr = !modelsRun.timedOut && AGY_AUTH_ERR_RE.test(combinedText);
+      parsed =
+        modelsRun.code === 0 && !isAuthErr ? parseAgyModelsOutput(modelsRun.stdout) : undefined;
     }
 
-    const parsed = parseAgyModelsOutput(modelsRun.stdout);
-    this.suffixedEfforts = parsed.suffixedEfforts;
+    const version = await versionPromise;
 
-    if (parsed.models.length === 0) {
+    if (isAuthErr) {
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -448,14 +464,52 @@ export class AgyCliAdapter implements BackendAdapter {
         configuredProviders: [],
         authHint: "agy login",
         binaryPath,
+        ...(version ? { version } : {}),
         supportedPermissions: [...this.supportedPermissions],
         models: [],
-        error: "Antigravity CLI returned no available models. Run 'agy login'.",
+        error: "Antigravity CLI is not signed in. Run 'agy login'.",
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+      };
       return structuredClone(res);
     }
+
+    if (modelsRun.timedOut || modelsRun.code !== 0 || !parsed || parsed.models.length === 0) {
+      if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+        const preserved = structuredClone(this.lastReadyProbe.result);
+        this.cachedProbe = {
+          result: preserved,
+          expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+        };
+        return structuredClone(preserved);
+      }
+      const res: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "error",
+        configuredProviders: [],
+        authHint: "agy login",
+        binaryPath,
+        ...(version ? { version } : {}),
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error:
+          modelsRun.timedOut || modelsRun.code !== 0
+            ? formatProbeFailure("Antigravity CLI", binaryPath, modelsRun, "model list check")
+            : "Antigravity CLI returned an empty model list. Retry probe or check network connectivity.",
+        probedAt
+      };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
+      return structuredClone(res);
+    }
+
+    this.suffixedEfforts = parsed.suffixedEfforts;
 
     const res: BackendProbeResult = {
       backend: this.id,
@@ -464,10 +518,12 @@ export class AgyCliAdapter implements BackendAdapter {
       configuredProviders: parsed.providers.length > 0 ? parsed.providers : ["Antigravity"],
       authHint: "agy login",
       binaryPath,
+      ...(version ? { version } : {}),
       supportedPermissions: [...this.supportedPermissions],
       models: parsed.models,
       probedAt
     };
+    this.lastReadyProbe = { result: structuredClone(res), capturedAt: now };
     this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
     return structuredClone(res);
   }

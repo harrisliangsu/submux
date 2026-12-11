@@ -8,11 +8,15 @@ import {
   type RunUsage
 } from "../shared/types.js";
 import {
+  canReuseLastReadyProbe,
   formatProbeFailure,
   resolveCliBinary,
   runProbeCommand,
   runStreamingCliProcess,
-  summarizeToolArgs
+  STALE_READY_RECHECK_TTL_MS,
+  summarizeToolArgs,
+  TRANSIENT_PROBE_ERROR_TTL_MS,
+  type LastReadyProbeRecord
 } from "./process-utils.js";
 import type {
   AdapterRunRequest,
@@ -22,7 +26,7 @@ import type {
 } from "./types.js";
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
-const DEFAULT_PROBE_TIMEOUT_MS = 8_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 const OPAQUE_MODE_ALIAS_REGEX = /^mode-[0-9a-f]{24,}\//i;
 
 export interface OpenCodeAdapterOptions {
@@ -204,6 +208,7 @@ export class OpenCodeCliAdapter implements BackendAdapter {
   private readonly probeTimeoutMs: number;
   private readonly enableLoginShellFallback: boolean;
   private cachedProbe?: { result: BackendProbeResult; expiresAt: number };
+  private lastReadyProbe?: LastReadyProbeRecord;
 
   public constructor(options: OpenCodeAdapterOptions = {}) {
     if (options.binaryPath !== undefined) this.explicitBinaryPath = options.binaryPath;
@@ -273,10 +278,46 @@ export class OpenCodeCliAdapter implements BackendAdapter {
         env: this.env
       }),
       runProbeCommand(binaryPath, ["models"], {
-        timeoutMs: Math.max(10_000, this.probeTimeoutMs),
+        timeoutMs: Math.max(15_000, this.probeTimeoutMs),
         env: this.env
       })
     ]);
+
+    const modelsCombined = `${modelsRun.stdout}\n${modelsRun.stderr}`;
+    const modelsUnauth =
+      !modelsRun.timedOut &&
+      /(not\s+logged\s+in|please\s+login|unauthorized|authentication\s+required|opencode\s+auth\s+login)/i.test(
+        modelsCombined
+      );
+
+    if (modelsRun.timedOut || (modelsRun.code !== 0 && !modelsUnauth)) {
+      if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+        const preserved = structuredClone(this.lastReadyProbe.result);
+        this.cachedProbe = {
+          result: preserved,
+          expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+        };
+        return structuredClone(preserved);
+      }
+      const res: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "error",
+        configuredProviders: [],
+        authHint: "opencode auth login",
+        binaryPath,
+        version,
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error: formatProbeFailure("OpenCode CLI", binaryPath, modelsRun, "model list check"),
+        probedAt
+      };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
+      return structuredClone(res);
+    }
 
     const authProviders = authRun.code === 0 ? parseOpenCodeAuthList(authRun.stdout) : [];
     const parsedModels =
@@ -295,6 +336,7 @@ export class OpenCodeCliAdapter implements BackendAdapter {
     );
 
     if (parsedModels.models.length === 0) {
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -308,7 +350,10 @@ export class OpenCodeCliAdapter implements BackendAdapter {
         error: "OpenCode CLI has no usable models configured. Run 'opencode auth login'.",
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+      };
       return structuredClone(res);
     }
 
@@ -324,6 +369,7 @@ export class OpenCodeCliAdapter implements BackendAdapter {
       models: parsedModels.models,
       probedAt
     };
+    this.lastReadyProbe = { result: structuredClone(res), capturedAt: now };
     this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
     return structuredClone(res);
   }

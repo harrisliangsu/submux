@@ -48,6 +48,7 @@ export class AdapterRegistry {
   private readonly adapters = new Map<string, BackendAdapter>();
   private readonly cachedProbes = new Map<string, BackendProbeResult>();
   private readonly inFlightProbes = new Map<string, Promise<BackendProbeResult>>();
+  private readonly inFlightForcedProbes = new Map<string, Promise<BackendProbeResult>>();
 
   public register(adapter: BackendAdapter): void {
     this.adapters.set(adapter.id, adapter);
@@ -93,7 +94,12 @@ export class AdapterRegistry {
       };
     }
 
-    if (!opts?.force) {
+    if (opts?.force) {
+      const existingForced = this.inFlightForcedProbes.get(backendId);
+      if (existingForced) {
+        return existingForced;
+      }
+    } else {
       const existing = this.inFlightProbes.get(backendId);
       if (existing) {
         return existing;
@@ -110,9 +116,15 @@ export class AdapterRegistry {
         if (this.inFlightProbes.get(backendId) === run) {
           this.inFlightProbes.delete(backendId);
         }
+        if (this.inFlightForcedProbes.get(backendId) === run) {
+          this.inFlightForcedProbes.delete(backendId);
+        }
       });
 
     this.inFlightProbes.set(backendId, run);
+    if (opts?.force) {
+      this.inFlightForcedProbes.set(backendId, run);
+    }
     return run;
   }
 
