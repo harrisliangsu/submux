@@ -4,15 +4,19 @@ import type { RunStore } from "./store.js";
 import type { TelemetryLedger } from "./telemetry.js";
 import {
   WorkspaceLockManager,
-  pathsConflict,
-  resolveWorkspaceKey
+  describeClaimConflict,
+  resolveWorkspaceKey,
+  resolveWriteLockClaim,
+  type WriteLockClaim
 } from "./workspace-lock.js";
+import { WriteSetLedger } from "./write-set-ledger.js";
 import {
   SubmuxError,
   isTerminalRunStatus,
   requiresWriteLock,
   type DaemonSnapshot,
   type PermissionLevel,
+  type PlanRecord,
   type RoutingDecision,
   type RunActivitySummary,
   type RunExecutionContext,
@@ -23,11 +27,13 @@ import {
   type RunStatus,
   type RunStreamEvent,
   type RunTiming,
+  type RunWaitReason,
   type SchedulerNotification,
   type SessionRecord,
   type SubmitFeedbackRequest,
   type SubmuxConfig,
-  type SubmuxErrorCode
+  type SubmuxErrorCode,
+  type SyncPlanRequest
 } from "../shared/types.js";
 
 export interface EnqueueSchedulerInput {
@@ -42,6 +48,10 @@ export interface EnqueueSchedulerInput {
   routingDecision?: RoutingDecision;
   sessionId?: string;
   batchId?: string;
+  planId?: string;
+  stepId?: string;
+  targetPaths?: string[];
+  writePaths?: string[];
   timeoutMs?: number;
   idleTimeoutMs?: number;
 }
@@ -49,6 +59,7 @@ export interface EnqueueSchedulerInput {
 export interface WaitOptions {
   runIds?: string[];
   batchId?: string;
+  planId?: string;
   until?: "all" | "any";
   waitMs?: number;
   signal?: AbortSignal;
@@ -59,6 +70,7 @@ export interface WaitResult {
   timedOut: boolean;
   aborted: boolean;
   runs: RunRecord[];
+  plans?: PlanRecord[];
 }
 
 export interface CancelResult {
@@ -80,10 +92,16 @@ interface QueuedEntry {
   runId: string;
   sessionId: string;
   turnIndex: number;
+  enqueuedAt: string;
   enqueuedAtMs: number;
   prompt: string;
   cwd: string;
   workspaceKey: string;
+  planId?: string;
+  stepId?: string;
+  targetPaths?: string[];
+  writePaths?: string[];
+  writeLockClaim: WriteLockClaim;
   profileId?: string;
   backend: string;
   model: string;
@@ -128,10 +146,12 @@ export class RunScheduler {
   private readonly executor: RunExecutor;
   private readonly telemetry?: TelemetryLedger;
   private readonly workspaceLocks: WorkspaceLockManager;
+  private readonly writeSetLedger: WriteSetLedger;
   private readonly platform: NodeJS.Platform;
   private readonly onActivity?: () => void;
 
   private readonly queue: QueuedEntry[] = [];
+  private readonly queuedWaitReasons = new Map<string, RunWaitReason>();
   private readonly running = new Map<string, ActiveRun>();
   private readonly activeSessions = new Set<string>();
   private readonly listeners = new Set<(notification: SchedulerNotification) => void>();
@@ -143,6 +163,7 @@ export class RunScheduler {
     this.telemetry = options.telemetry;
     this.platform = options.platform ?? process.platform;
     this.workspaceLocks = new WorkspaceLockManager(this.platform);
+    this.writeSetLedger = new WriteSetLedger(this.platform);
     this.onActivity = options.onActivity;
   }
 
@@ -202,6 +223,20 @@ export class RunScheduler {
     // Invariant 1: allocate immutable (sessionId, runId) once on enqueue.
     const runId = generateId("run");
     const workspaceKey = input.workspaceKey ?? resolveWorkspaceKey(input.cwd).workspaceKey;
+    const writeLockClaim = resolveWriteLockClaim({
+      cwd: input.cwd,
+      workspaceKey,
+      permission: input.permission,
+      ...(input.writePaths ? { writePaths: input.writePaths } : {}),
+      backend: input.backend,
+      platform: this.platform
+    });
+    const effectiveWritePaths =
+      writeLockClaim.normalizedWritePaths ?? input.writePaths;
+    const attempt =
+      input.planId && input.stepId
+        ? this.store.getNextStepAttempt(input.planId, input.stepId)
+        : undefined;
     const enqueuedAtMs = Date.now();
     const enqueuedAt = new Date(enqueuedAtMs).toISOString();
 
@@ -210,10 +245,17 @@ export class RunScheduler {
       sessionId,
       turnIndex,
       ...(input.batchId !== undefined ? { batchId: input.batchId } : {}),
+      ...(input.planId !== undefined ? { planId: input.planId } : {}),
+      ...(input.stepId !== undefined ? { stepId: input.stepId } : {}),
+      ...(attempt !== undefined ? { attempt } : {}),
       status: "queued",
       prompt: input.prompt,
       cwd: input.cwd,
       workspaceKey,
+      ...(input.targetPaths !== undefined ? { targetPaths: input.targetPaths } : {}),
+      ...(effectiveWritePaths !== undefined ? { writePaths: effectiveWritePaths } : {}),
+      lockMode: writeLockClaim.lockMode,
+      scopeEnforcement: writeLockClaim.scopeEnforcement,
       ...(input.profileId !== undefined ? { profileId: input.profileId } : {}),
       backend: input.backend,
       model: input.model,
@@ -232,10 +274,16 @@ export class RunScheduler {
       runId,
       sessionId,
       turnIndex,
+      enqueuedAt,
       enqueuedAtMs,
       prompt: input.prompt,
       cwd: input.cwd,
       workspaceKey,
+      ...(input.planId !== undefined ? { planId: input.planId } : {}),
+      ...(input.stepId !== undefined ? { stepId: input.stepId } : {}),
+      ...(input.targetPaths !== undefined ? { targetPaths: input.targetPaths } : {}),
+      ...(effectiveWritePaths !== undefined ? { writePaths: effectiveWritePaths } : {}),
+      writeLockClaim,
       ...(input.profileId !== undefined ? { profileId: input.profileId } : {}),
       backend: input.backend,
       model: input.model,
@@ -289,6 +337,81 @@ export class RunScheduler {
     return this.store.listRuns().map((r) => this.decorateRun(r));
   }
 
+  public listPlans(): PlanRecord[] {
+    return this.store.listPlans();
+  }
+
+  public getPlan(planId: string): PlanRecord | undefined {
+    return this.store.getPlan(planId);
+  }
+
+  public async syncPlan(
+    req: SyncPlanRequest
+  ): Promise<{ plan: PlanRecord; cancelledRunIds: string[] }> {
+    this.onActivity?.();
+    const workspaceKey = req.cwd ? resolveWorkspaceKey(req.cwd).workspaceKey : undefined;
+    let plan: PlanRecord | undefined;
+    let obsoleteRunIds: string[] = [];
+
+    if (req.plan) {
+      plan = this.store.upsertPlanDeclaration(req.plan, {
+        ...(req.cwd ? { cwd: req.cwd } : {}),
+        ...(workspaceKey ? { workspaceKey } : {})
+      });
+    }
+
+    if (req.planPatch) {
+      const targetPlanId = req.planPatch.planId ?? req.planId ?? plan?.planId;
+      if (!targetPlanId) {
+        throw new SubmuxError(
+          "INVALID_REQUEST",
+          "planId is required when applying planPatch without an inline plan declaration.",
+          400
+        );
+      }
+      const patched = this.store.applyPlanPatch(targetPlanId, req.planPatch);
+      plan = patched.plan;
+      obsoleteRunIds = patched.obsoleteRunIdsToCancel;
+    }
+
+    if (!plan) {
+      throw new SubmuxError(
+        "INVALID_REQUEST",
+        "Either plan or planPatch must be provided to syncPlan().",
+        400
+      );
+    }
+
+    const cancelledRunIds: string[] = [];
+    for (const runId of obsoleteRunIds) {
+      try {
+        const res = await this.cancel(runId);
+        if (res.cancelled) {
+          cancelledRunIds.push(runId);
+        }
+      } catch {
+        // Ignore already-terminal race during batch cancellation.
+      }
+    }
+
+    if (cancelledRunIds.length > 0) {
+      plan =
+        this.store.recordPlanRevisionCancelledRuns(plan.planId, plan.revision, cancelledRunIds) ??
+        plan;
+    } else {
+      plan = this.store.getPlan(plan.planId) ?? plan;
+    }
+
+    this.notify({
+      type: "plan_updated",
+      timestamp: new Date().toISOString(),
+      planId: plan.planId,
+      plan
+    });
+
+    return { plan, cancelledRunIds };
+  }
+
   public getSnapshot(): DaemonSnapshot {
     return {
       config: this.getConfig(),
@@ -301,6 +424,7 @@ export class RunScheduler {
       },
       runs: this.listRuns(),
       sessions: this.store.listSessions(),
+      plans: this.store.listPlans(),
       ...(this.telemetry ? { telemetry: this.telemetry.getSummary() } : {})
     };
   }
@@ -387,15 +511,51 @@ export class RunScheduler {
       return runs.every((r) => isTerminalRunStatus(r.status));
     };
 
+    const readCurrentPlans = (runs: RunRecord[]): PlanRecord[] | undefined => {
+      const planIds = new Set<string>();
+      if (options.planId) planIds.add(options.planId);
+      for (const r of runs) {
+        if (r.planId) planIds.add(r.planId);
+      }
+      if (planIds.size === 0) return undefined;
+      const list: PlanRecord[] = [];
+      for (const pid of planIds) {
+        const p = this.store.getPlan(pid);
+        if (p) list.push(p);
+      }
+      return list.length > 0 ? list : undefined;
+    };
+
     const initialRuns = readCurrentRuns();
     if (isSatisfied(initialRuns)) {
-      return { done: true, timedOut: false, aborted: false, runs: initialRuns };
+      const plans = readCurrentPlans(initialRuns);
+      return {
+        done: true,
+        timedOut: false,
+        aborted: false,
+        runs: initialRuns,
+        ...(plans ? { plans } : {})
+      };
     }
     if (signal?.aborted) {
-      return { done: false, timedOut: false, aborted: true, runs: initialRuns };
+      const plans = readCurrentPlans(initialRuns);
+      return {
+        done: false,
+        timedOut: false,
+        aborted: true,
+        runs: initialRuns,
+        ...(plans ? { plans } : {})
+      };
     }
     if (waitMs <= 0) {
-      return { done: false, timedOut: false, aborted: false, runs: initialRuns };
+      const plans = readCurrentPlans(initialRuns);
+      return {
+        done: false,
+        timedOut: false,
+        aborted: false,
+        runs: initialRuns,
+        ...(plans ? { plans } : {})
+      };
     }
 
     const targetSet = new Set(targetRunIds);
@@ -411,9 +571,12 @@ export class RunScheduler {
         if (timer) clearTimeout(timer);
         unsubscribe?.();
         signal?.removeEventListener("abort", onAbort);
+        const finalRuns = readCurrentRuns();
+        const plans = readCurrentPlans(finalRuns);
         resolve({
           ...outcome,
-          runs: readCurrentRuns()
+          runs: finalRuns,
+          ...(plans ? { plans } : {})
         });
       };
 
@@ -461,6 +624,7 @@ export class RunScheduler {
     const queueIndex = this.queue.findIndex((item) => item.runId === runId);
     if (queueIndex !== -1) {
       const [dequeued] = this.queue.splice(queueIndex, 1);
+      this.queuedWaitReasons.delete(runId);
       const finishedAtMs = Date.now();
       const finishedAt = new Date(finishedAtMs).toISOString();
       const queuedMs = dequeued ? Math.max(0, finishedAtMs - dequeued.enqueuedAtMs) : 0;
@@ -473,6 +637,7 @@ export class RunScheduler {
         status: "cancelled",
         finishedAt,
         queuePosition: undefined,
+        waitReason: undefined,
         timing,
         errorCode: "CANCELLED",
         errorMessage: "Run cancelled while queued."
@@ -558,7 +723,7 @@ export class RunScheduler {
 
     while (this.running.size < maxConcurrent) {
       let dispatched = false;
-      const blockedWriteKeys: string[] = [];
+      const blockedWriteClaims: WriteLockClaim[] = [];
       const blockedSessionIds = new Set<string>();
 
       for (let i = 0; i < this.queue.length; i++) {
@@ -568,7 +733,7 @@ export class RunScheduler {
         if (this.activeSessions.has(candidate.sessionId) || blockedSessionIds.has(candidate.sessionId)) {
           blockedSessionIds.add(candidate.sessionId);
           if (serializeWrites && candidate.requiresWriteLock) {
-            blockedWriteKeys.push(candidate.workspaceKey);
+            blockedWriteClaims.push(candidate.writeLockClaim);
           }
           continue;
         }
@@ -578,43 +743,47 @@ export class RunScheduler {
         if (backendLimit !== undefined && this.getBackendRunningCount(candidate.backend) >= backendLimit) {
           blockedSessionIds.add(candidate.sessionId);
           if (serializeWrites && candidate.requiresWriteLock) {
-            blockedWriteKeys.push(candidate.workspaceKey);
+            blockedWriteClaims.push(candidate.writeLockClaim);
           }
           continue;
         }
 
-        // Enforce workspace write serialization only for write-capable runs.
+        // Enforce graded workspace write serialization (whole-repo or fine-grained writePaths).
         if (serializeWrites && candidate.requiresWriteLock) {
           const conflictsWithRunning = !this.workspaceLocks.canAcquireWrite(
-            candidate.workspaceKey
+            candidate.writeLockClaim
           );
-          const conflictsWithEarlierQueued = blockedWriteKeys.some((blockedKey) =>
-            pathsConflict(blockedKey, candidate.workspaceKey, this.platform)
+          const conflictsWithEarlierQueued = blockedWriteClaims.some(
+            (blockedClaim) =>
+              describeClaimConflict(blockedClaim, candidate.writeLockClaim, this.platform).conflicts
           );
           if (conflictsWithRunning || conflictsWithEarlierQueued) {
             blockedSessionIds.add(candidate.sessionId);
-            blockedWriteKeys.push(candidate.workspaceKey);
+            blockedWriteClaims.push(candidate.writeLockClaim);
             continue;
           }
         }
 
         // Atomic acquisition of queue removal + write lock + concurrency slot.
         this.queue.splice(i, 1);
+        this.queuedWaitReasons.delete(candidate.runId);
         if (candidate.requiresWriteLock) {
           if (serializeWrites) {
             const acquired = this.workspaceLocks.tryAcquireWrite(
               candidate.runId,
-              candidate.workspaceKey
+              candidate.workspaceKey,
+              candidate.writeLockClaim
             );
             if (!acquired) {
               this.queue.splice(i, 0, candidate);
-              blockedWriteKeys.push(candidate.workspaceKey);
+              blockedWriteClaims.push(candidate.writeLockClaim);
               continue;
             }
           } else {
             this.workspaceLocks.recordWriteUnchecked(
               candidate.runId,
-              candidate.workspaceKey
+              candidate.workspaceKey,
+              candidate.writeLockClaim
             );
           }
         }
@@ -626,6 +795,135 @@ export class RunScheduler {
 
       if (!dispatched) {
         break;
+      }
+    }
+
+    this.recomputeQueuedWaitReasons();
+  }
+
+  /**
+   * Uses the exact admission predicates of `pump()` to attribute why each remaining
+   * `queued` run is currently waiting and which active/earlier runs block it.
+   */
+  private recomputeQueuedWaitReasons(): void {
+    this.queuedWaitReasons.clear();
+    if (this.queue.length === 0) {
+      return;
+    }
+
+    const maxConcurrent = this.config.concurrency.maxConcurrent;
+    const serializeWrites = this.config.concurrency.serializeSameWorkspaceWrites;
+    const activeBySession = new Map<string, string>();
+    const activeByBackend = new Map<string, string[]>();
+    const allRunningIds: string[] = [];
+
+    for (const [runId, active] of this.running.entries()) {
+      allRunningIds.push(runId);
+      activeBySession.set(active.entry.sessionId, runId);
+      const list = activeByBackend.get(active.entry.backend) ?? [];
+      list.push(runId);
+      activeByBackend.set(active.entry.backend, list);
+    }
+
+    const earlierQueuedBySession = new Map<string, string>();
+    const earlierBlockedWriteClaims: Array<{ runId: string; claim: WriteLockClaim }> = [];
+
+    for (const candidate of this.queue) {
+      let reason: RunWaitReason | undefined;
+
+      // 1. Per-session FIFO turn ordering.
+      const runningSessionRunId = activeBySession.get(candidate.sessionId);
+      const queuedSessionRunId = earlierQueuedBySession.get(candidate.sessionId);
+      if (runningSessionRunId || queuedSessionRunId) {
+        reason = {
+          code: "session_fifo",
+          blockerRunIds: [runningSessionRunId ?? queuedSessionRunId!],
+          waitingSince: candidate.enqueuedAt
+        };
+      }
+
+      // 2. Active write-lock conflict (whole-repo or overlapping writePaths).
+      if (!reason && serializeWrites && candidate.requiresWriteLock) {
+        const lockConflict = this.workspaceLocks.findLockConflicts(candidate.writeLockClaim);
+        if (lockConflict.blockerRunIds.length > 0) {
+          reason = {
+            code: "write_lock_active",
+            blockerRunIds: lockConflict.blockerRunIds,
+            ...(lockConflict.conflictScope ? { conflictScope: lockConflict.conflictScope } : {}),
+            waitingSince: candidate.enqueuedAt
+          };
+        }
+      }
+
+      // 3. Per-backend concurrency limit.
+      const backendLimit = this.config.concurrency.backendLimits[candidate.backend];
+      const backendRunningIds = activeByBackend.get(candidate.backend) ?? [];
+      if (!reason && backendLimit !== undefined && backendRunningIds.length >= backendLimit) {
+        reason = {
+          code: "backend_limit",
+          blockerRunIds: [...backendRunningIds],
+          backend: candidate.backend,
+          backendLimit,
+          waitingSince: candidate.enqueuedAt
+        };
+      }
+
+      // 4. Global concurrency pool saturated.
+      if (!reason && allRunningIds.length >= maxConcurrent) {
+        reason = {
+          code: "global_slot_full",
+          blockerRunIds: [...allRunningIds],
+          maxConcurrent,
+          waitingSince: candidate.enqueuedAt
+        };
+      }
+
+      // 5. Starvation guard: ordered behind an earlier queued conflicting write task.
+      if (!reason && serializeWrites && candidate.requiresWriteLock) {
+        const earlierBlockers: string[] = [];
+        let firstScope: string | undefined;
+        for (const earlier of earlierBlockedWriteClaims) {
+          const check = describeClaimConflict(
+            earlier.claim,
+            candidate.writeLockClaim,
+            this.platform
+          );
+          if (check.conflicts) {
+            earlierBlockers.push(earlier.runId);
+            if (!firstScope && check.conflictScope) {
+              firstScope = check.conflictScope;
+            }
+          }
+        }
+        if (earlierBlockers.length > 0) {
+          reason = {
+            code: "write_lock_starvation_guard",
+            blockerRunIds: earlierBlockers,
+            ...(firstScope ? { conflictScope: firstScope } : {}),
+            waitingSince: candidate.enqueuedAt
+          };
+        }
+      }
+
+      // Defensive fallback if paused/custom state ever holds queue.
+      if (!reason) {
+        reason = {
+          code: !this.config.enabled ? "paused" : "global_slot_full",
+          blockerRunIds: [...allRunningIds],
+          maxConcurrent,
+          waitingSince: candidate.enqueuedAt
+        };
+      }
+
+      this.queuedWaitReasons.set(candidate.runId, reason);
+      if (!earlierQueuedBySession.has(candidate.sessionId)) {
+        earlierQueuedBySession.set(candidate.sessionId, candidate.runId);
+      }
+      if (serializeWrites && candidate.requiresWriteLock) {
+        earlierBlockedWriteClaims.push({
+          runId: candidate.runId,
+          claim: candidate.writeLockClaim
+        });
       }
     }
   }
@@ -659,10 +957,22 @@ export class RunScheduler {
     this.running.set(entry.runId, activeRun);
     this.activeSessions.add(entry.sessionId);
 
+    this.writeSetLedger.beginLease({
+      runId: entry.runId,
+      workspaceKey: entry.workspaceKey,
+      lockMode: entry.writeLockClaim.lockMode,
+      scopeEnforcement: entry.writeLockClaim.scopeEnforcement,
+      ...(entry.writeLockClaim.normalizedWritePaths
+        ? { declaredWritePaths: entry.writeLockClaim.normalizedWritePaths }
+        : {}),
+      declaredAbsTargets: entry.writeLockClaim.lockTargets
+    });
+
     const updatedRun = this.store.updateRun(entry.runId, {
       status: "running",
       startedAt,
       queuePosition: undefined,
+      waitReason: undefined,
       timing: {
         ...(entry.routingDecision ? { decisionMs: entry.routingDecision.decisionMs } : {}),
         queuedMs
@@ -724,6 +1034,9 @@ export class RunScheduler {
       model: entry.model,
       reasoningEffort: entry.reasoningEffort,
       permission: entry.permission,
+      ...(entry.writePaths ? { writePaths: entry.writePaths } : {}),
+      lockMode: entry.writeLockClaim.lockMode,
+      scopeEnforcement: entry.writeLockClaim.scopeEnforcement,
       ...(latestSession?.backendThreadId
         ? { backendThreadId: latestSession.backendThreadId }
         : {}),
@@ -899,13 +1212,16 @@ export class RunScheduler {
     this.running.delete(runId);
     this.activeSessions.delete(sessionId);
     this.workspaceLocks.release(runId);
+    const scopeAudit = this.writeSetLedger.finishLease(runId);
 
     const effectiveUsage = patch.usage ?? activeRun.observedUsage;
     const updated = this.store.updateRun(runId, {
       ...patch,
       ...(effectiveUsage !== undefined ? { usage: effectiveUsage } : {}),
+      ...(scopeAudit ? { scopeAudit } : {}),
       finishedAt,
       queuePosition: undefined,
+      waitReason: undefined,
       timing,
       activity
     });
@@ -971,9 +1287,22 @@ export class RunScheduler {
       return batchRuns.map((r) => r.runId);
     }
 
+    if (options.planId) {
+      const planRuns = this.store.getRunsByPlan(options.planId);
+      if (planRuns.length === 0 && !this.store.getPlan(options.planId)) {
+        throw new SubmuxError(
+          "RUN_NOT_FOUND",
+          `No plan or runs found for planId '${options.planId}'.`,
+          404,
+          { planId: options.planId }
+        );
+      }
+      return planRuns.map((r) => r.runId);
+    }
+
     throw new SubmuxError(
       "INVALID_REQUEST",
-      "Either runIds or batchId must be provided to wait().",
+      "Either runIds, batchId, or planId must be provided to wait().",
       400
     );
   }
@@ -992,11 +1321,17 @@ export class RunScheduler {
     if (run.status === "queued") {
       const idx = this.queue.findIndex((item) => item.runId === run.runId);
       if (idx !== -1) {
-        return { ...run, queuePosition: idx + 1 };
+        const waitReason = this.queuedWaitReasons.get(run.runId);
+        return {
+          ...run,
+          queuePosition: idx + 1,
+          ...(waitReason ? { waitReason } : {})
+        };
       }
     }
     const copy = { ...run };
     delete copy.queuePosition;
+    delete copy.waitReason;
     return copy;
   }
 

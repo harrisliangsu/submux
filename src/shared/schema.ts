@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.7.4";
+export const SUBMUX_VERSION = "0.8.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -165,6 +165,74 @@ export const RUN_STREAM_EVENT_TYPES = [
   "error"
 ] as const;
 export const RunStreamEventTypeSchema = z.enum(RUN_STREAM_EVENT_TYPES);
+
+export const LOCK_ISOLATION_MODES = [
+  "read-only",
+  "repo-exclusive",
+  "shared-cooperative",
+  "worktree-isolated"
+] as const;
+export const LockIsolationModeSchema = z.enum(LOCK_ISOLATION_MODES);
+
+export const SCOPE_ENFORCEMENT_LEVELS = [
+  "none",
+  "repo-exclusive",
+  "os-worktree",
+  "tool-restricted",
+  "cooperative-prompt"
+] as const;
+export const ScopeEnforcementLevelSchema = z.enum(SCOPE_ENFORCEMENT_LEVELS);
+
+export const WAIT_REASON_CODES = [
+  "paused",
+  "session_fifo",
+  "global_slot_full",
+  "backend_limit",
+  "write_lock_active",
+  "write_lock_starvation_guard"
+] as const;
+export const WaitReasonCodeSchema = z.enum(WAIT_REASON_CODES);
+
+export const PLAN_HORIZONS = ["rolling", "complete"] as const;
+export const PlanHorizonSchema = z.enum(PLAN_HORIZONS);
+
+export const PLAN_ARCHETYPES = [
+  "direct",
+  "fanout_readonly",
+  "scout_then_edit",
+  "disjoint_writes",
+  "custom"
+] as const;
+export const PlanArchetypeSchema = z.enum(PLAN_ARCHETYPES);
+
+export const PLAN_STEP_EXECUTORS = ["submux", "host"] as const;
+export const PlanStepExecutorSchema = z.enum(PLAN_STEP_EXECUTORS);
+
+export const PLAN_STEP_STATUSES = [
+  "planned",
+  "queued",
+  "running",
+  "completed",
+  "accepted",
+  "failed",
+  "cancelled",
+  "skipped",
+  "superseded"
+] as const;
+export const PlanStepStatusSchema = z.enum(PLAN_STEP_STATUSES);
+
+export const PLAN_STATUSES = ["active", "completed", "failed", "cancelled"] as const;
+export const PlanStatusSchema = z.enum(PLAN_STATUSES);
+
+export const PLAN_REVISION_TRIGGERS = [
+  "initial",
+  "discovery",
+  "user_steer",
+  "review_fix",
+  "scope_fallback",
+  "status_sync"
+] as const;
+export const PlanRevisionTriggerSchema = z.enum(PLAN_REVISION_TRIGGERS);
 
 export const SUBMUX_ERROR_CODES = [
   "SUBMUX_DISABLED",
@@ -438,12 +506,17 @@ export const ReplayRoutingRequestSchema = z.strictObject({
 
 export const PreviewRoutingRequestSchema = z.strictObject({
   prompt: NonEmptyTrimmedString,
+  cwd: NonEmptyTrimmedString.max(500).optional(),
   permission: PermissionLevelSchema.optional(),
   taskScenario: TaskScenarioSchema.optional(),
   taskComplexity: TaskComplexitySchema.optional(),
   decisionConfidence: z.number().min(0).max(1).optional(),
   decisionSource: NonEmptyTrimmedString.max(80).optional(),
-  decisionReason: NonEmptyTrimmedString.max(300).optional()
+  decisionReason: NonEmptyTrimmedString.max(300).optional(),
+  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  diffBase: NonEmptyTrimmedString.max(160).optional(),
+  preferDifferentVendorFrom: NonEmptyTrimmedString.max(128).optional()
 });
 
 export const SubmuxConfigSchema = z
@@ -632,12 +705,37 @@ export const ROUTING_DECISION_SOURCES = [
 ] as const;
 export const RoutingDecisionSourceSchema = z.enum(ROUTING_DECISION_SOURCES);
 
+export const RepoFactDiffSourceSchema = z.enum([
+  "none",
+  "explicit_base",
+  "working_tree",
+  "upstream_branch",
+  "last_commit"
+]);
+
+export const RepoFactSummarySchema = z.object({
+  status: z.enum(["ok", "partial", "timeout", "unavailable"]).default("ok"),
+  elapsedMs: z.number().int().nonnegative().default(0),
+  targetFileCount: z.number().int().nonnegative().default(0),
+  targetLineCount: z.number().int().nonnegative().default(0),
+  topLevelModules: z.array(NonEmptyTrimmedString.max(120)).max(16).default([]),
+  sensitivePaths: z.array(NonEmptyTrimmedString.max(200)).max(12).default([]),
+  diffSource: RepoFactDiffSourceSchema.default("none"),
+  diffFilesChanged: z.number().int().nonnegative().default(0),
+  diffInsertions: z.number().int().nonnegative().default(0),
+  diffDeletions: z.number().int().nonnegative().default(0),
+  filteredNoiseFiles: z.number().int().nonnegative().default(0),
+  compositeUnsplit: z.boolean().default(false)
+});
+
 export const RoutingDecisionCandidateSchema = z.object({
   profileId: ProfileIdSchema.optional(),
   backend: NonEmptyTrimmedString,
   model: NonEmptyTrimmedString,
   reasoningEffort: NonEmptyTrimmedString,
   score: z.number().finite().optional(),
+  meetsCapabilityFloor: z.boolean().optional(),
+  crossVendorBonus: z.number().finite().optional(),
   selected: z.boolean().default(false),
   reason: z.string().max(240).optional()
 });
@@ -656,6 +754,9 @@ export const RoutingDecisionSchema = z.object({
   callerOverrodeEffort: z.boolean().default(false),
   permissionClampedFrom: PermissionLevelSchema.optional(),
   permissionClampedTo: PermissionLevelSchema,
+  preferDifferentVendorFrom: NonEmptyTrimmedString.max(128).optional(),
+  crossVendorApplied: z.boolean().optional(),
+  repoFacts: RepoFactSummarySchema.optional(),
   fallbackReason: z.string().max(240).optional(),
   reason: z.string().max(500),
   candidates: z.array(RoutingDecisionCandidateSchema).max(10).default([])
@@ -764,15 +865,163 @@ export const RunStreamEventSchema = z.object({
   data: z.record(z.string(), z.unknown()).optional()
 });
 
+export const RunWaitReasonSchema = z.object({
+  code: WaitReasonCodeSchema,
+  blockerRunIds: z.array(NonEmptyTrimmedString).default([]),
+  backend: NonEmptyTrimmedString.optional(),
+  backendLimit: z.number().int().min(1).optional(),
+  maxConcurrent: z.number().int().min(1).optional(),
+  conflictScope: z.string().max(400).optional(),
+  waitingSince: z.string().optional()
+});
+
+export const RunScopeAuditSchema = z.object({
+  declaredWritePaths: z.array(NonEmptyTrimmedString.max(260)).default([]),
+  lockMode: LockIsolationModeSchema,
+  enforcement: ScopeEnforcementLevelSchema,
+  modifiedPaths: z.array(NonEmptyTrimmedString.max(260)).default([]),
+  unclaimedDirtyPaths: z.array(NonEmptyTrimmedString.max(260)).default([]),
+  overlappingConcurrency: z.boolean().default(false),
+  clean: z.boolean().default(true),
+  auditedAt: z.string()
+});
+
+export const PlanRevisionEntrySchema = z.object({
+  revision: z.number().int().min(1),
+  timestamp: z.string(),
+  trigger: PlanRevisionTriggerSchema,
+  summary: z.string().trim().max(400),
+  addedStepIds: z.array(NonEmptyTrimmedString.max(96)).default([]),
+  updatedStepIds: z.array(NonEmptyTrimmedString.max(96)).default([]),
+  skippedStepIds: z.array(NonEmptyTrimmedString.max(96)).default([]),
+  supersededStepIds: z.array(NonEmptyTrimmedString.max(96)).default([]),
+  cancelledRunIds: z.array(NonEmptyTrimmedString.max(96)).default([])
+});
+
+export const PlanStepRecordSchema = z.object({
+  stepId: NonEmptyTrimmedString.max(96),
+  title: z.string().trim().min(1).max(240),
+  stage: z.string().trim().max(80).optional(),
+  wave: z.number().int().min(1).max(99).default(1),
+  executor: PlanStepExecutorSchema.default("submux"),
+  delegateReason: z.string().trim().max(300).optional(),
+  dependsOnSteps: z.array(NonEmptyTrimmedString.max(96)).max(32).default([]),
+  scenario: TaskScenarioSchema.optional(),
+  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).default([]),
+  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).default([]),
+  status: PlanStepStatusSchema.default("planned"),
+  addedInRevision: z.number().int().min(1).default(1),
+  supersededInRevision: z.number().int().min(1).optional(),
+  changeNote: z.string().trim().max(300).optional(),
+  runIds: z.array(NonEmptyTrimmedString).default([]),
+  latestRunId: NonEmptyTrimmedString.optional(),
+  outcomeSummary: z.string().trim().max(500).optional(),
+  updatedAt: z.string()
+});
+
+export const PlanRecordSchema = z.object({
+  planId: NonEmptyTrimmedString.max(96),
+  revision: z.number().int().min(1).default(1),
+  horizon: PlanHorizonSchema.default("complete"),
+  status: PlanStatusSchema.default("active"),
+  title: z.string().trim().min(1).max(240),
+  source: z.string().trim().min(1).max(64).default("host"),
+  externalRef: z.string().trim().max(160).optional(),
+  archetype: PlanArchetypeSchema.default("custom"),
+  rationale: z.string().trim().max(500).default(""),
+  cwd: NonEmptyTrimmedString.optional(),
+  workspaceKey: NonEmptyTrimmedString.optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  steps: z.array(PlanStepRecordSchema).min(1).max(64),
+  revisions: z.array(PlanRevisionEntrySchema).max(64).default([])
+});
+
+export const PlanStepInputSchema = z.strictObject({
+  stepId: NonEmptyTrimmedString.max(96),
+  title: z.string().trim().min(1).max(240),
+  stage: z.string().trim().max(80).optional(),
+  wave: z.number().int().min(1).max(99).optional(),
+  executor: PlanStepExecutorSchema.optional(),
+  delegateReason: z.string().trim().max(300).optional(),
+  dependsOnSteps: z.array(NonEmptyTrimmedString.max(96)).max(32).optional(),
+  scenario: TaskScenarioSchema.optional(),
+  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  status: PlanStepStatusSchema.optional(),
+  outcomeSummary: z.string().trim().max(500).optional(),
+  changeNote: z.string().trim().max(300).optional()
+});
+
+export const PlanDeclarationInputSchema = z.strictObject({
+  planId: NonEmptyTrimmedString.max(96).optional(),
+  title: z.string().trim().min(1).max(240),
+  horizon: PlanHorizonSchema.optional(),
+  source: z.string().trim().min(1).max(64).optional(),
+  externalRef: z.string().trim().max(160).optional(),
+  archetype: PlanArchetypeSchema.optional(),
+  rationale: z.string().trim().max(500).optional(),
+  steps: z.array(PlanStepInputSchema).min(1).max(64)
+});
+
+export const PlanStepUpdateInputSchema = z.strictObject({
+  stepId: NonEmptyTrimmedString.max(96),
+  title: z.string().trim().min(1).max(240).optional(),
+  stage: z.string().trim().max(80).optional(),
+  wave: z.number().int().min(1).max(99).optional(),
+  executor: PlanStepExecutorSchema.optional(),
+  delegateReason: z.string().trim().max(300).optional(),
+  dependsOnSteps: z.array(NonEmptyTrimmedString.max(96)).max(32).optional(),
+  scenario: TaskScenarioSchema.optional(),
+  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  status: PlanStepStatusSchema.optional(),
+  outcomeSummary: z.string().trim().max(500).optional(),
+  changeNote: z.string().trim().max(300).optional()
+});
+
+export const PlanPatchInputSchema = z.strictObject({
+  planId: NonEmptyTrimmedString.max(96).optional(),
+  trigger: PlanRevisionTriggerSchema.optional(),
+  summary: z.string().trim().max(400).optional(),
+  title: z.string().trim().min(1).max(240).optional(),
+  rationale: z.string().trim().max(500).optional(),
+  setHorizon: PlanHorizonSchema.optional(),
+  appendSteps: z.array(PlanStepInputSchema).max(32).optional(),
+  updateSteps: z.array(PlanStepUpdateInputSchema).max(64).optional(),
+  skipStepIds: z.array(NonEmptyTrimmedString.max(96)).max(32).optional(),
+  supersedeStepIds: z.array(NonEmptyTrimmedString.max(96)).max(32).optional(),
+  cancelObsoleteRuns: z.boolean().optional()
+});
+
+export const SyncPlanRequestSchema = z
+  .strictObject({
+    op: z.literal("sync_plan").optional(),
+    cwd: NonEmptyTrimmedString.optional(),
+    planId: NonEmptyTrimmedString.max(96).optional(),
+    plan: PlanDeclarationInputSchema.optional(),
+    planPatch: PlanPatchInputSchema.optional()
+  })
+  .refine((val) => Boolean(val.plan || val.planPatch), {
+    message: "Either plan or planPatch must be provided when syncing a plan"
+  });
+
 export const RunRecordSchema = z.object({
   runId: NonEmptyTrimmedString,
   sessionId: NonEmptyTrimmedString,
   turnIndex: z.number().int().min(1),
   batchId: NonEmptyTrimmedString.optional(),
+  planId: NonEmptyTrimmedString.max(96).optional(),
+  stepId: NonEmptyTrimmedString.max(96).optional(),
+  attempt: z.number().int().min(1).optional(),
   status: RunStatusSchema,
   prompt: z.string(),
   cwd: NonEmptyTrimmedString,
   workspaceKey: NonEmptyTrimmedString,
+  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  lockMode: LockIsolationModeSchema.optional(),
+  scopeEnforcement: ScopeEnforcementLevelSchema.optional(),
   profileId: ProfileIdSchema.optional(),
   backend: NonEmptyTrimmedString,
   model: NonEmptyTrimmedString,
@@ -784,6 +1033,7 @@ export const RunRecordSchema = z.object({
   startedAt: z.string().optional(),
   finishedAt: z.string().optional(),
   queuePosition: z.number().int().min(1).optional(),
+  waitReason: RunWaitReasonSchema.optional(),
   backendThreadId: z.string().optional(),
   resultText: z.string().optional(),
   errorCode: SubmuxErrorCodeSchema.optional(),
@@ -793,6 +1043,7 @@ export const RunRecordSchema = z.object({
   routingDecision: RoutingDecisionSchema.optional(),
   timing: RunTimingSchema.optional(),
   activity: RunActivitySummarySchema.optional(),
+  scopeAudit: RunScopeAuditSchema.optional(),
   feedback: RunFeedbackSchema.optional(),
   eventCount: z.number().int().nonnegative().default(0)
 });
@@ -813,7 +1064,8 @@ export const SessionRecordSchema = z.object({
 export const PersistedStoreStateSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   runs: z.record(z.string(), RunRecordSchema).default({}),
-  sessions: z.record(z.string(), SessionRecordSchema).default({})
+  sessions: z.record(z.string(), SessionRecordSchema).default({}),
+  plans: z.record(z.string(), PlanRecordSchema).default({})
 });
 
 export const DaemonLockSchema = z.strictObject({
@@ -832,6 +1084,7 @@ export const WaitMsSchema = z
   });
 
 export const EnqueueRunRequestSchema = z.strictObject({
+  op: z.literal("run").optional(),
   prompt: NonEmptyTrimmedString,
   cwd: NonEmptyTrimmedString,
   profile: ProfileIdSchema.optional(),
@@ -840,6 +1093,14 @@ export const EnqueueRunRequestSchema = z.strictObject({
   permission: PermissionLevelSchema.optional(),
   sessionId: NonEmptyTrimmedString.optional(),
   batchId: NonEmptyTrimmedString.optional(),
+  planId: NonEmptyTrimmedString.max(96).optional(),
+  stepId: NonEmptyTrimmedString.max(96).optional(),
+  plan: PlanDeclarationInputSchema.optional(),
+  planPatch: PlanPatchInputSchema.optional(),
+  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  diffBase: NonEmptyTrimmedString.max(160).optional(),
+  preferDifferentVendorFrom: NonEmptyTrimmedString.max(128).optional(),
   async: z.boolean().optional(),
   waitMs: WaitMsSchema.optional(),
   timeoutMs: z.number().int().min(100).max(86_400_000).optional(),
@@ -855,12 +1116,17 @@ export const WaitRunsRequestSchema = z
   .strictObject({
     runIds: z.array(NonEmptyTrimmedString).min(1).optional(),
     batchId: NonEmptyTrimmedString.optional(),
+    planId: NonEmptyTrimmedString.optional(),
     until: z.enum(["all", "any"]).default("all"),
     waitMs: WaitMsSchema.default(0)
   })
-  .refine((val) => (val.runIds && val.runIds.length > 0) || Boolean(val.batchId), {
-    message: "Either runIds or batchId must be provided"
-  });
+  .refine(
+    (val) =>
+      (val.runIds && val.runIds.length > 0) || Boolean(val.batchId) || Boolean(val.planId),
+    {
+      message: "Either runIds, batchId, or planId must be provided"
+    }
+  );
 
 export const BackendModelInfoSchema = z.object({
   slug: NonEmptyTrimmedString,
