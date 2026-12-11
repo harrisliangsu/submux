@@ -4,6 +4,14 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.7.3
+
+- **Manual model toggles never backfill Top-N.** Fixed [`src/shared/candidate-pool.ts`](src/shared/candidate-pool.ts) so per-vendor Top-N ranking and generation ceilings remain invariant to manual model disable overrides: turning off Top-N models now shrinks the active pool strictly to the user's selection instead of auto-enabling older or lower-ranked models (`4/12 → 3/12 → 1/12 → 0/12`), and the `fallback_only_available` safety net no longer overrides explicit manual disables. Also fixed [`src/daemon/capability-catalog.ts`](src/daemon/capability-catalog.ts) so pure on/off or effort toggles preserve the model's true capability source badge (e.g. `Live Board` / `Curated`) instead of relabeling it `Custom Score`.
+- **Reliable `agy` & `qoder` (and multi-CLI) health probes.** Hardened [`src/adapters/agy-cli.ts`](src/adapters/agy-cli.ts), [`src/adapters/qoder-cli.ts`](src/adapters/qoder-cli.ts), [`src/adapters/process-utils.ts`](src/adapters/process-utils.ts), [`src/adapters/types.ts`](src/adapters/types.ts), and sibling adapters (`grok`, `kimi`, `opencode`, `pi`):
+  - Raised remote model-list probe timeouts (`20s` for `agy models` and `qoder --list-models`) and added automatic 1-retry recovery on transient timeouts, network errors, empty output, or 1-shot OAuth refresh races.
+  - Stopped misclassifying model-list timeouts, non-auth RPC failures, or empty stdout as `unauthenticated` (and fixed `formatProbeFailure` so model-list timeouts accurately report `model list check` instead of `version check`).
+  - Cached transient errors with a short `5s` TTL instead of `60s`, preserved last-known-good `ready` probes across transient background TTL refresh errors (while still returning live errors on forced probes and truthfully clearing state on genuine logout), deduplicated concurrent forced probes, and added parallel `agy --version` capture.
+
 ## 0.7.2
 
 - **Dynamic first-run config seeding (zero Codex lock-in).** Added [`src/daemon/config-seed.ts`](src/daemon/config-seed.ts): when `~/.submux/config.json` does not exist yet on a fresh install, `DaemonServer` automatically seeds `defaults`, `concurrency.backendLimits`, and all 4 built-in routing rules (`coding`, `review`, `research`, `testing`) from the best ready local Phase 1 CLI, its probed models, supported reasoning efforts, and supported permissions — while strictly preserving existing user configs untouched.

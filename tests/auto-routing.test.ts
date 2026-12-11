@@ -1212,4 +1212,92 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
     expect(extrapolatedLow.priorScore).toBeLessThan(88.2);
     expect(measuredLow.score).toBeGreaterThan(extrapolatedLow.score);
   });
+
+  it("never backfills lower-ranked Top-N models when users manually disable models and preserves original capability source", () => {
+    const dir = makeTempDir();
+    const catalog = new CapabilityCatalog(dir);
+    const now = new Date().toISOString();
+
+    const codexBackends: Record<string, BackendProbeResult> = {
+      codex: {
+        backend: "codex",
+        available: true,
+        status: "ready",
+        supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+        models: [
+          { slug: "gpt-6.2-sol", supportedReasoningEfforts: ["low", "medium", "high", "xhigh"] },
+          { slug: "gpt-6.2-astra", supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
+          { slug: "gpt-6.1-sol", supportedReasoningEfforts: ["low", "medium", "high"] },
+          { slug: "gpt-6.1-terra", supportedReasoningEfforts: ["low", "medium", "high"] },
+          { slug: "gpt-5.6-sol", supportedReasoningEfforts: ["low", "medium", "high"] },
+          { slug: "gpt-5.6-terra", supportedReasoningEfforts: ["low", "medium", "high"] },
+          { slug: "codex-auto-review", supportedReasoningEfforts: ["low", "medium", "high"] }
+        ],
+        probedAt: now
+      }
+    };
+
+    const evaluate = (overrides: Record<string, { enabledForAuto?: boolean; disabledForAuto?: boolean }>) => {
+      const cfg = createDefaultConfig();
+      cfg.routing.topModelsPerProvider = 4;
+      cfg.routing.modelOverrides = overrides;
+      return buildSmartCandidatePool({
+        backends: codexBackends,
+        routing: cfg.routing,
+        defaultEffort: "high",
+        resolveCapability: (s) => catalog.resolveModel(s, cfg.routing.modelOverrides),
+        lookupOverride: (s) => cfg.routing.modelOverrides[s]
+      });
+    };
+
+    // Baseline Top-4: exactly 4 models active, older/lower-ranked 3 excluded.
+    const basePool = evaluate({});
+    const baseEligible = basePool.eligibleCandidates.map((c) => c.slug).sort();
+    expect(baseEligible).toEqual(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"]);
+
+    // Manually disabling 1, 2, 3 Top-N models strictly shrinks pool 4 -> 3 -> 2 -> 1 with ZERO backfill!
+    const poolAfter1Off = evaluate({
+      "gpt-6.2-astra": { enabledForAuto: false, disabledForAuto: true }
+    });
+    expect(poolAfter1Off.eligibleCandidates.map((c) => c.slug).sort()).toEqual([
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6.2-sol"
+    ]);
+    expect(poolAfter1Off.candidates.find((c) => c.slug === "gpt-6.2-astra")?.status).toBe("excluded_manual_off");
+    // Pure on/off toggle must NOT falsely relabel capability source as "override"
+    expect(poolAfter1Off.candidates.find((c) => c.slug === "gpt-6.2-astra")?.capability.source).not.toBe("override");
+    expect(poolAfter1Off.candidates.find((c) => c.slug === "gpt-5.6-sol")?.eligible).toBe(false);
+    expect(poolAfter1Off.candidates.find((c) => c.slug === "codex-auto-review")?.eligible).toBe(false);
+
+    const poolAfter3Off = evaluate({
+      "gpt-6.2-astra": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.1-sol": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.1-terra": { enabledForAuto: false, disabledForAuto: true }
+    });
+    expect(poolAfter3Off.eligibleCandidates.map((c) => c.slug)).toEqual(["gpt-6.2-sol"]);
+    expect(poolAfter3Off.candidates.find((c) => c.slug === "gpt-5.6-sol")?.eligible).toBe(false);
+    expect(poolAfter3Off.candidates.find((c) => c.slug === "gpt-5.6-terra")?.eligible).toBe(false);
+    expect(poolAfter3Off.candidates.find((c) => c.slug === "codex-auto-review")?.eligible).toBe(false);
+
+    // Manually disabling ALL Top-4 models keeps 0 eligible (safety net must NOT backfill older models!)
+    const poolAllTop4Off = evaluate({
+      "gpt-6.2-sol": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.2-astra": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.1-sol": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.1-terra": { enabledForAuto: false, disabledForAuto: true }
+    });
+    expect(poolAllTop4Off.eligibleCandidates).toHaveLength(0);
+
+    // Manually pinning a single non-Top-N model ON enables ONLY that model without promoting any others.
+    const poolPinnedOne = evaluate({
+      "gpt-6.2-sol": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.2-astra": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.1-sol": { enabledForAuto: false, disabledForAuto: true },
+      "gpt-6.1-terra": { enabledForAuto: false, disabledForAuto: true },
+      "codex-auto-review": { enabledForAuto: true, disabledForAuto: false }
+    });
+    expect(poolPinnedOne.eligibleCandidates.map((c) => c.slug)).toEqual(["codex-auto-review"]);
+    expect(poolPinnedOne.candidates.find((c) => c.slug === "codex-auto-review")?.status).toBe("pinned_on");
+  });
 });

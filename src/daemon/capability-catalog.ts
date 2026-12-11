@@ -1547,11 +1547,24 @@ export class CapabilityCatalog {
       }
     }
 
+    const hasScoreOverride =
+      override.coding !== undefined ||
+      override.review !== undefined ||
+      override.research !== undefined ||
+      override.testing !== undefined ||
+      override.speed !== undefined ||
+      override.costEfficiency !== undefined ||
+      (override.recommendedScenarios !== undefined && override.recommendedScenarios.length > 0);
+
     return {
       ...base,
       ...(mergedEffortScores ? { effortScores: mergedEffortScores } : {}),
-      source: "override",
-      sourceLabel: override.note ? `User Override (${override.note})` : "User Override",
+      source: hasScoreOverride ? "override" : base.source,
+      sourceLabel: hasScoreOverride
+        ? override.note
+          ? `User Override (${override.note})`
+          : "User Override"
+        : base.sourceLabel,
       scores: {
         coding: override.coding ?? base.scores.coding,
         review: override.review ?? base.scores.review,
