@@ -61,6 +61,17 @@ npx -y submux doctor && npx -y submux ui
 
 完整多宿主設定指南請見 [docs/host-setup.md](docs/host-setup.md)（英文）。
 
+### 可重現同族模型基準評測（`N = 12`，Codex 交替 A/B 對照）
+
+於獨立開源測試固件 `benchmarks/fixtures/mini-ledger` 執行 12 題客觀自動評分任務（3 題定位、3 題隱藏單測實作、3 題並行/邊界修復、3 題唯讀安全審計），在**相同 Codex CLI 與同模型族**下奇偶交替執行：
+
+| 配置組 | 通過率（護欄） | 總耗時 | 中位數單題耗時 | 輸出 Token | 同族歸一化費用 |
+|---|---:|---:|---:|---:|---:|
+| Control（固定 `gpt-6.2-sol @ xhigh`） | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87`（`1.00x`） |
+| **Treatment（`submux v0.7.1` 均衡檔 · Top-4）** | **`11/12 (91.7%)`** | **`410.4s`（`-25.4%` / `1.34x`）** | **`33.4s`（`-27.7%`）** | **`24,721`（`-38.3%`）** | **`635.75`（`-25.1%`）** |
+
+> 12 題中有 **11 題更快**且零品質回退；完整逐題原始紀錄與一行重現指令（`node benchmarks/run-same-family.mjs`）：[benchmarks/README.md](benchmarks/README.md)。
+
 ---
 
 ## 核心功能

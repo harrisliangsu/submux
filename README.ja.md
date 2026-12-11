@@ -61,6 +61,17 @@ npx -y submux doctor && npx -y submux ui
 
 詳細な多ホスト接続手順（汎用 stdio MCP クライアント含む）は [docs/host-setup.md](docs/host-setup.md)（英語）を参照してください。
 
+### 再現可能な同系モデルベンチマーク（`N = 12`・Codex 交互 A/B）
+
+独立したテストフィクスチャ `benchmarks/fixtures/mini-ledger` 上で 12 課題（検索 3・実装 3・並行バグ修正 3・セキュリティ監査 3）を**同一の Codex CLI・同系モデル群**で交互実行・自動採点した結果：
+
+| 構成 | 通過率 | 合計経過時間 | 中央値時間 | 出力トークン | 同系正規化コスト |
+|---|---:|---:|---:|---:|---:|
+| Control（`gpt-6.2-sol @ xhigh` 固定） | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87` (`1.00x`) |
+| **Treatment（`submux v0.7.1` Balanced・Top-4）** | **`11/12 (91.7%)`** | **`410.4s` (`-25.4%` / `1.34x`)** | **`33.4s` (`-27.7%`)** | **`24,721` (`-38.3%`)** | **`635.75` (`-25.1%`)** |
+
+> 品質劣化ゼロのまま **11/12 課題で高速化**。全課題ログと 1 コマンド再現手順（`node benchmarks/run-same-family.mjs`）：[benchmarks/README.md](benchmarks/README.md)。
+
 ---
 
 ## 主な機能

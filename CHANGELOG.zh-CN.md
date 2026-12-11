@@ -4,6 +4,13 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.7.1
+
+- **修复 Agents 模型目录表头文字重叠与滚动穿透。** 将 `.smx-model-table` 由纵向挤压的 flex 容器改为 block 布局，为粘性表头 `.smx-model-table-head` 补齐 `z-index: 4` 与多层不透明底色（彻底消除禁用行 `opacity < 1` 层叠覆盖及半透明宿主主题变量下的滚动穿透），并为其余限高滚动列表统一补齐 `flex-shrink: 0`。
+- **修复路由费用/耗时估算倒挂并校准能力门槛。** 将 `estimateBenchmarkCostUsd()` 与 `estimateBenchmarkWallSec()` 改为锚定至最近实测档位按倍率单调缩放（修复仅测得 `max` 时反算出 `xhigh > max` 的倒挂问题）；校准 `review/high`、`review/extreme` 目标思考深度与五档 `capabilityFloors`，避免 `balanced` 档因旧代 `max` 失控多烧 Token，同时补齐英文单文件定位规则信号。
+- **平滑清理旧配置残留后端。** `RoutingConfigSchema` 解析时自动剔除一期前已移除的 `claude` / `omp` / `gemini` / `qwen` 残留项并去重 `disabledBackends`，升级后不再出现虚高的自定义项计数。
+- **开源可复现 `N = 12` 同族模型基准评测套件。** 新增 [`benchmarks/run-same-family.mjs`](benchmarks/run-same-family.mjs)、独立 `mini-ledger` 测试固件与全量原始结果（`benchmarks/results/same-family-v0.7.1.json`）：同族 Codex 24 轮交替实测在保持相同 `91.7% (11/12)` 通过率下，总耗时 **`-25.4%`**（中位数 **`-27.7%`**，11/12 题更快）、输出 Token **`-38.3%`**、同族归一化花费 **`-25.1%`**。
+
 ## 0.7.0
 
 - **聚焦一期主/子 Agent 支持边界（100% 真机端到端验证）。** 正式收敛为 **5 组主 Agent**（`Antigravity / agy CLI`、`Codex / Codex CLI`、`Kimi Code / Kimi Code CLI`、`Grok Build`、`OpenCode`，均支持 `submux init --target <host|all>` 幂等一键接入）与 **7 个子 Agent CLI**（`agy`、`codex`、`kimi`、`grok`、`opencode`、`pi`、`qoder`），移除未真机验证的适配器（`claude`、`omp`、`gemini`、`qwen`）与宿主（`claude`、`cursor`）。

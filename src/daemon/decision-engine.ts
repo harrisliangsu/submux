@@ -148,7 +148,8 @@ const COMPLEXITY_REDUCE_RULES: SignalRule[] = [
   },
   {
     tag: "quick_lookup",
-    pattern: /(快速|查一下|看一眼|哪里定义|quick\s+check|where\s+is|list\s+files|find\s+file)/i,
+    pattern:
+      /(快速|查一下|看一眼|哪里定义|quick\s+check|where\s+is|locate\s+(the|where)|find\s+(file|where)|list\s+files)/i,
     weight: 1.6
   }
 ];
