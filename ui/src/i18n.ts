@@ -282,12 +282,16 @@ export interface UiMessages {
     rankingSyncedChip: (source: string, count: number, dateStr: string) => string;
     rankingUnsyncedChip: string;
     rankingColModel: string;
+    rankingColEffort: string;
     rankingColScore: string;
     rankingColSource: string;
     rankingColEmpirical: string;
     rankingColBoardScore: string;
     rankingColMetrics: string;
     rankingColStatus: string;
+    rankingEffortMore: (extraCount: number) => string;
+    rankingEffortCollapse: string;
+    rankingEffortExpandTitle: (totalCount: number) => string;
     rankingInstalledBadge: (agent: string) => string;
     rankingNotInstalledBadge: string;
     rankingCredibility: Record<CapabilitySource, string>;
@@ -766,13 +770,17 @@ const ZH_CN: UiMessages = {
     rankingSortOverall: "综合",
     rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} 条 · ${dateStr}`,
     rankingUnsyncedChip: "内置先验",
-    rankingColModel: "模型 · 深度",
+    rankingColModel: "模型",
+    rankingColEffort: "最优深度",
     rankingColScore: "综合分",
     rankingColSource: "来源",
     rankingColEmpirical: "实测",
     rankingColBoardScore: "榜单分",
     rankingColMetrics: "细分 · 耗时 / 成本",
     rankingColStatus: "状态",
+    rankingEffortMore: (extraCount) => `+${extraCount}`,
+    rankingEffortCollapse: "收起",
+    rankingEffortExpandTitle: (totalCount) => `查看全部 ${totalCount} 档思考深度评测`,
     rankingInstalledBadge: (agent) => `已接入 · ${agent}`,
     rankingNotInstalledBadge: "未接入",
     rankingCredibility: {
@@ -1336,13 +1344,17 @@ const EN: UiMessages = {
     rankingSortOverall: "Overall",
     rankingSyncedChip: (source, count, dateStr) => `${source} · ${count} · ${dateStr}`,
     rankingUnsyncedChip: "Built-in Prior",
-    rankingColModel: "Model · Effort",
+    rankingColModel: "Model",
+    rankingColEffort: "Peak Effort",
     rankingColScore: "Score",
     rankingColSource: "Source",
     rankingColEmpirical: "Local",
     rankingColBoardScore: "Board",
     rankingColMetrics: "Breakdown · Time / Cost",
     rankingColStatus: "Status",
+    rankingEffortMore: (extraCount) => `+${extraCount}`,
+    rankingEffortCollapse: "Hide",
+    rankingEffortExpandTitle: (totalCount) => `Inspect all ${totalCount} measured reasoning efforts`,
     rankingInstalledBadge: (agent) => `Installed · ${agent}`,
     rankingNotInstalledBadge: "Not Installed",
     rankingCredibility: {

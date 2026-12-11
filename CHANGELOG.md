@@ -4,6 +4,11 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.7.4
+
+- **Equal-height Model Leaderboard table with expandable effort drawer.** Redesigned both the Installed Models and Full Public Leaderboard tables in [`ui/src/views/ProfilesView.tsx`](ui/src/views/ProfilesView.tsx) and [`ui/src/styles.css`](ui/src/styles.css) so every row renders at a strict uniform height (`62px` desktop) with balanced column proportions (`Model`, dedicated `Peak Effort`, `Score` with inline mini bar, wider `Source`, and right-aligned `Local` stats), subtle `#1` left-accent highlight, and an on-demand `+N` expandable drawer to inspect all measured reasoning efforts without inflating row heights.
+- **Stable evaluation-score ordering in Agents model catalogs.** Updated [`ui/src/views/AgentsView.tsx`](ui/src/views/AgentsView.tsx) to sort each Agent's model catalog deterministically by natural vendor Top-N tier (invariant to manual toggles) and benchmark evaluation score descending instead of dynamic `eligible` state — toggling models ON/OFF now updates switches and status badges cleanly in place with zero row jumping, alongside balanced column widths and no-wrap local telemetry lines.
+
 ## 0.7.3
 
 - **Manual model toggles never backfill Top-N.** Fixed [`src/shared/candidate-pool.ts`](src/shared/candidate-pool.ts) so per-vendor Top-N ranking and generation ceilings remain invariant to manual model disable overrides: turning off Top-N models now shrinks the active pool strictly to the user's selection instead of auto-enabling older or lower-ranked models (`4/12 → 3/12 → 1/12 → 0/12`), and the `fallback_only_available` safety net no longer overrides explicit manual disables. Also fixed [`src/daemon/capability-catalog.ts`](src/daemon/capability-catalog.ts) so pure on/off or effort toggles preserve the model's true capability source badge (e.g. `Live Board` / `Curated`) instead of relabeling it `Custom Score`.
