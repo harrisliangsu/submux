@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.8.0";
+export const SUBMUX_VERSION = "0.8.1";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -718,8 +718,8 @@ export const RepoFactSummarySchema = z.object({
   elapsedMs: z.number().int().nonnegative().default(0),
   targetFileCount: z.number().int().nonnegative().default(0),
   targetLineCount: z.number().int().nonnegative().default(0),
-  topLevelModules: z.array(NonEmptyTrimmedString.max(120)).max(16).default([]),
-  sensitivePaths: z.array(NonEmptyTrimmedString.max(200)).max(12).default([]),
+  topLevelModules: z.array(NonEmptyTrimmedString.max(512)).max(16).default([]),
+  sensitivePaths: z.array(NonEmptyTrimmedString.max(4096)).max(12).default([]),
   diffSource: RepoFactDiffSourceSchema.default("none"),
   diffFilesChanged: z.number().int().nonnegative().default(0),
   diffInsertions: z.number().int().nonnegative().default(0),
@@ -875,22 +875,27 @@ export const RunWaitReasonSchema = z.object({
   waitingSince: z.string().optional()
 });
 
-export const RunScopeAuditSchema = z.object({
-  declaredWritePaths: z.array(NonEmptyTrimmedString.max(260)).default([]),
-  lockMode: LockIsolationModeSchema,
-  enforcement: ScopeEnforcementLevelSchema,
-  modifiedPaths: z.array(NonEmptyTrimmedString.max(260)).default([]),
-  unclaimedDirtyPaths: z.array(NonEmptyTrimmedString.max(260)).default([]),
-  overlappingConcurrency: z.boolean().default(false),
-  clean: z.boolean().default(true),
-  auditedAt: z.string()
-});
+export const RunScopeAuditSchema = z
+  .object({
+    auditStatus: z.enum(["verified", "unverified"]).default("unverified"),
+    declaredWritePaths: z.array(z.string().min(1).max(4096)).default([]),
+    lockMode: LockIsolationModeSchema,
+    enforcement: ScopeEnforcementLevelSchema,
+    modifiedPaths: z.array(z.string().min(1).max(4096)).default([]),
+    unclaimedDirtyPaths: z.array(z.string().min(1).max(4096)).default([]),
+    overlappingConcurrency: z.boolean().default(false),
+    clean: z.boolean().default(false),
+    auditedAt: z.string()
+  })
+  .transform((val) =>
+    val.auditStatus !== "verified" && val.clean ? { ...val, clean: false } : val
+  );
 
 export const PlanRevisionEntrySchema = z.object({
   revision: z.number().int().min(1),
   timestamp: z.string(),
   trigger: PlanRevisionTriggerSchema,
-  summary: z.string().trim().max(400),
+  summary: z.string().trim().max(1000),
   addedStepIds: z.array(NonEmptyTrimmedString.max(96)).default([]),
   updatedStepIds: z.array(NonEmptyTrimmedString.max(96)).default([]),
   skippedStepIds: z.array(NonEmptyTrimmedString.max(96)).default([]),
@@ -907,12 +912,13 @@ export const PlanStepRecordSchema = z.object({
   delegateReason: z.string().trim().max(300).optional(),
   dependsOnSteps: z.array(NonEmptyTrimmedString.max(96)).max(32).default([]),
   scenario: TaskScenarioSchema.optional(),
-  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).default([]),
-  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).default([]),
+  targetPaths: z.array(NonEmptyTrimmedString.max(4096)).max(64).default([]),
+  writePaths: z.array(NonEmptyTrimmedString.max(4096)).max(64).default([]),
+  writePathsNormalized: z.boolean().optional(),
   status: PlanStepStatusSchema.default("planned"),
   addedInRevision: z.number().int().min(1).default(1),
   supersededInRevision: z.number().int().min(1).optional(),
-  changeNote: z.string().trim().max(300).optional(),
+  changeNote: z.string().trim().max(1000).optional(),
   runIds: z.array(NonEmptyTrimmedString).default([]),
   latestRunId: NonEmptyTrimmedString.optional(),
   outcomeSummary: z.string().trim().max(500).optional(),
@@ -933,7 +939,7 @@ export const PlanRecordSchema = z.object({
   workspaceKey: NonEmptyTrimmedString.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
-  steps: z.array(PlanStepRecordSchema).min(1).max(64),
+  steps: z.array(PlanStepRecordSchema).min(1).max(4096),
   revisions: z.array(PlanRevisionEntrySchema).max(64).default([])
 });
 
@@ -953,16 +959,32 @@ export const PlanStepInputSchema = z.strictObject({
   changeNote: z.string().trim().max(300).optional()
 });
 
-export const PlanDeclarationInputSchema = z.strictObject({
-  planId: NonEmptyTrimmedString.max(96).optional(),
-  title: z.string().trim().min(1).max(240),
-  horizon: PlanHorizonSchema.optional(),
-  source: z.string().trim().min(1).max(64).optional(),
-  externalRef: z.string().trim().max(160).optional(),
-  archetype: PlanArchetypeSchema.optional(),
-  rationale: z.string().trim().max(500).optional(),
-  steps: z.array(PlanStepInputSchema).min(1).max(64)
-});
+export const PlanDeclarationInputSchema = z
+  .strictObject({
+    planId: NonEmptyTrimmedString.max(96).optional(),
+    title: z.string().trim().min(1).max(240),
+    horizon: PlanHorizonSchema.optional(),
+    source: z.string().trim().min(1).max(64).optional(),
+    externalRef: z.string().trim().max(160).optional(),
+    archetype: PlanArchetypeSchema.optional(),
+    rationale: z.string().trim().max(500).optional(),
+    steps: z.array(PlanStepInputSchema).min(1).max(64)
+  })
+  .superRefine((plan, ctx) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < plan.steps.length; i++) {
+      const id = plan.steps[i]?.stepId.trim();
+      if (!id) continue;
+      if (seen.has(id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["steps", i, "stepId"],
+          message: `Duplicate stepId in plan declaration: ${id}`
+        });
+      }
+      seen.add(id);
+    }
+  });
 
 export const PlanStepUpdateInputSchema = z.strictObject({
   stepId: NonEmptyTrimmedString.max(96),
@@ -1018,8 +1040,8 @@ export const RunRecordSchema = z.object({
   prompt: z.string(),
   cwd: NonEmptyTrimmedString,
   workspaceKey: NonEmptyTrimmedString,
-  targetPaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
-  writePaths: z.array(NonEmptyTrimmedString.max(260)).max(64).optional(),
+  targetPaths: z.array(NonEmptyTrimmedString.max(4096)).max(64).optional(),
+  writePaths: z.array(NonEmptyTrimmedString.max(4096)).max(64).optional(),
   lockMode: LockIsolationModeSchema.optional(),
   scopeEnforcement: ScopeEnforcementLevelSchema.optional(),
   profileId: ProfileIdSchema.optional(),

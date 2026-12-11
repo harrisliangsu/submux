@@ -5,13 +5,23 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { AdapterRegistry, type BackendAdapter } from "../src/adapters/types.js";
+import {
+  AdapterRegistry,
+  buildWriteSetScopedPrompt,
+  type BackendAdapter
+} from "../src/adapters/types.js";
 import { previewAutoRoute, routeAutoTask } from "../src/daemon/auto-router.js";
 import { CapabilityCatalog } from "../src/daemon/capability-catalog.js";
 import { collectRepoFacts } from "../src/daemon/repo-facts.js";
 import { RunScheduler } from "../src/daemon/scheduler.js";
 import { createDaemonServer } from "../src/daemon/server.js";
 import { RunStore } from "../src/daemon/store.js";
+import {
+  describeClaimConflict,
+  isCaseInsensitivePath,
+  resolveWriteLockClaim
+} from "../src/daemon/workspace-lock.js";
+import { WriteSetLedger } from "../src/daemon/write-set-ledger.js";
 import { DaemonClient } from "../src/mcp/daemon-client.js";
 import { compactSnapshotForMcp, createSubmuxMcpServer } from "../src/mcp/server.js";
 import { createDefaultConfig } from "../src/shared/schema.js";
@@ -562,5 +572,925 @@ describe("v0.8.0 Declarative Rolling-Wave Plans, Wait Attribution, Repo Facts & 
       getAllBackendProbes: () => allProbes
     });
     expect(dryPreview.decision.repoFacts).toBeUndefined();
+  });
+
+  it("prevents doomed queued step starts during batch cancellation (H1), rejects obsolete step dispatch (H2), keeps failed requests transactional (M1), and honors top-level planId (M4)", async () => {
+    const dataDir = makeTempDir("submux-h1-h2-m1-");
+    const workspaceDir = makeTempDir("submux-h1-ws-");
+    const gateS1 = createDeferred<RunExecutionResult>();
+    const startedPrompts: string[] = [];
+
+    const mockAdapter: BackendAdapter = {
+      id: "codex",
+      supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+      async probe(): Promise<BackendProbeResult> {
+        return {
+          backend: "codex",
+          available: true,
+          status: "ready",
+          binaryPath: "/mock/codex",
+          version: "0.177.0-mock",
+          supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+          models: [{ slug: "gpt-6.2-sol", supportedReasoningEfforts: ["low", "medium", "high"] }],
+          probedAt: new Date().toISOString()
+        };
+      },
+      async run(req, _onEvent, signal) {
+        startedPrompts.push(req.prompt);
+        if (req.prompt.includes("EXEC_STEP_1")) {
+          return new Promise<RunExecutionResult>((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+            void gateS1.promise.then(resolve, reject);
+          });
+        }
+        return { resultText: `Executed ${req.prompt}` };
+      }
+    };
+
+    const adapters = new AdapterRegistry();
+    adapters.register(mockAdapter);
+    const daemon = createDaemonServer({ dataDir, adapters });
+    const lock = await daemon.start();
+    cleanups.push(async () => {
+      await daemon.stop("manual");
+    });
+
+    const cfg = daemon.scheduler.getConfig();
+    daemon.scheduler.updateConfig({
+      ...cfg,
+      concurrency: { ...cfg.concurrency, maxConcurrent: 1 }
+    });
+
+    const client = new DaemonClient({ dataDir, lock, keepAliveSse: false });
+    cleanups.push(() => client.close());
+
+    // M4: top-level planId must be honored when plan.planId is omitted.
+    const declared = await client.syncPlan({
+      cwd: workspaceDir,
+      planId: "plan_explicit_top",
+      plan: {
+        title: "Batch Cancel Order Hardening",
+        horizon: "rolling",
+        steps: [
+          { stepId: "s1", title: "Step 1", wave: 1 },
+          { stepId: "s2", title: "Step 2", wave: 1 },
+          { stepId: "s3", title: "Step 3", wave: 2 }
+        ]
+      }
+    });
+    expect(declared.plan.planId).toBe("plan_explicit_top");
+
+    const r1 = await client.enqueueRun({
+      prompt: "EXEC_STEP_1",
+      cwd: workspaceDir,
+      permission: "read-only",
+      planId: "plan_explicit_top",
+      stepId: "s1",
+      async: true
+    });
+    const r2 = await client.enqueueRun({
+      prompt: "EXEC_STEP_2_DOOMED",
+      cwd: workspaceDir,
+      permission: "read-only",
+      planId: "plan_explicit_top",
+      stepId: "s2",
+      async: true
+    });
+
+    expect(r1.run.status).toBe("running");
+    expect(r2.run.status).toBe("queued");
+
+    // M1: Invalid sessionId (404) with piggybacked planPatch MUST NOT mutate plan or cancel active runs!
+    await expect(
+      client.enqueueRun({
+        prompt: "FOLLOW_UP_ON_MISSING_SESSION",
+        cwd: workspaceDir,
+        sessionId: "sess_does_not_exist",
+        planId: "plan_explicit_top",
+        stepId: "s3",
+        planPatch: {
+          supersedeStepIds: ["s1", "s2"],
+          summary: "Should never commit because sessionId is 404"
+        }
+      })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_FOUND", httpStatus: 404 });
+
+    expect(daemon.scheduler.getRun(r1.run.runId)?.status).toBe("running");
+    expect(daemon.scheduler.getRun(r2.run.runId)?.status).toBe("queued");
+    expect(daemon.scheduler.getPlan("plan_explicit_top")?.revision).toBe(1);
+
+    // H1: Superseding both running s1 and queued s2 at maxConcurrent=1 must NEVER start s2!
+    const patched = await client.syncPlan({
+      planId: "plan_explicit_top",
+      planPatch: {
+        trigger: "user_steer",
+        summary: "Pivot away from s1 and s2",
+        supersedeStepIds: ["s1", "s2"]
+      }
+    });
+    expect(patched.cancelledRunIds).toEqual(expect.arrayContaining([r1.run.runId, r2.run.runId]));
+    expect(startedPrompts.some((p) => p.includes("EXEC_STEP_2_DOOMED"))).toBe(false);
+
+    // H2: Dispatching onto an already superseded/skipped step must be rejected with 409!
+    await expect(
+      client.enqueueRun({
+        prompt: "LATE_RUN_ON_SUPERSEDED_STEP",
+        cwd: workspaceDir,
+        permission: "read-only",
+        planId: "plan_explicit_top",
+        stepId: "s2",
+        async: true
+      })
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST", httpStatus: 409 });
+  });
+
+  it("preserves state.json reload across >64 steps & long rationales (H3, M6), avoids historical attempt regression (M2), detects step writePaths edits (M3), and resolves completed+cancelled plans (M5)", () => {
+    const dataDir = makeTempDir("submux-store-hardening-");
+    const store = new RunStore({ dataDir });
+    const longRationale = "R".repeat(480);
+
+    const steps64 = Array.from({ length: 64 }, (_, i) => ({
+      stepId: `s_${i + 1}`,
+      title: `Step ${i + 1}`,
+      wave: 1,
+      writePaths: [`src/mod_${i + 1}.ts`]
+    }));
+
+    const created = store.upsertPlanDeclaration({
+      planId: "plan_64",
+      title: "Large Plan",
+      rationale: longRationale,
+      steps: steps64
+    });
+    expect(created.revision).toBe(1);
+    expect(created.revisions[0]?.summary.length).toBeLessThanOrEqual(400);
+
+    // M3: Updating writePaths on re-declaration must bump revision and persist.
+    const redeclared = store.upsertPlanDeclaration({
+      planId: "plan_64",
+      title: "Large Plan",
+      rationale: longRationale,
+      steps: [
+        {
+          stepId: "s_1",
+          title: "Step 1",
+          wave: 1,
+          writePaths: ["src/mod_1.ts", "src/mod_1_helper.ts"]
+        }
+      ]
+    });
+    expect(redeclared.revision).toBe(2);
+    expect(redeclared.steps.find((s) => s.stepId === "s_1")?.writePaths).toEqual([
+      "src/mod_1.ts",
+      "src/mod_1_helper.ts"
+    ]);
+
+    // H3 + M2: Implicit 65th step + multi-attempt historical feedback must reload cleanly without regressing latestRunId.
+    const baseRun = (
+      runId: string,
+      stepId: string,
+      turnIndex: number,
+      status: RunRecord["status"]
+    ): RunRecord => ({
+      runId,
+      sessionId: `sess_${runId}`,
+      turnIndex,
+      planId: "plan_64",
+      stepId,
+      attempt: turnIndex,
+      status,
+      prompt: `Run ${runId}`,
+      cwd: "/tmp/repo",
+      workspaceKey: "/tmp/repo",
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "medium",
+      permission: "read-only",
+      enqueuedAt: new Date().toISOString(),
+      eventCount: 0
+    });
+
+    store.createRun(baseRun("run_65", "s_65_implicit", 1, "completed"));
+    store.createRun(baseRun("run_s1_a1", "s_1", 1, "failed"));
+    store.createRun(baseRun("run_s1_a2", "s_1", 1, "completed"));
+
+    expect(store.getPlan("plan_64")?.steps.find((s) => s.stepId === "s_1")?.latestRunId).toBe(
+      "run_s1_a2"
+    );
+    expect(store.getPlan("plan_64")?.steps.find((s) => s.stepId === "s_1")?.status).toBe(
+      "completed"
+    );
+
+    // Feedback update on older failed attempt run_s1_a1 must NOT flip latestRunId or status back to failed!
+    store.updateRun("run_s1_a1", {
+      feedback: {
+        rating: "negative",
+        tags: ["low_quality"],
+        submittedAt: new Date().toISOString()
+      }
+    });
+    const s1AfterFeedback = store.getPlan("plan_64")?.steps.find((s) => s.stepId === "s_1");
+    expect(s1AfterFeedback?.latestRunId).toBe("run_s1_a2");
+    expect(s1AfterFeedback?.status).toBe("completed");
+
+    // Reload from disk to prove state.json parses cleanly with 65 steps.
+    const reloaded = new RunStore({ dataDir });
+    expect(reloaded.getPlan("plan_64")?.steps.length).toBe(65);
+    expect(reloaded.getPlan("plan_64")?.steps.find((s) => s.stepId === "s_1")?.writePaths).toEqual([
+      "src/mod_1.ts",
+      "src/mod_1_helper.ts"
+    ]);
+
+    // M5: Complete-horizon plan with 1 completed + 1 cancelled step resolves to "cancelled" (not stuck "active").
+    reloaded.upsertPlanDeclaration({
+      planId: "plan_mixed_cancel",
+      title: "Mixed Cancel",
+      horizon: "complete",
+      steps: [
+        { stepId: "a", title: "Done", status: "completed" },
+        { stepId: "b", title: "Stopped", status: "cancelled" }
+      ]
+    });
+    expect(reloaded.getPlan("plan_mixed_cancel")?.status).toBe("cancelled");
+  });
+
+  it("folds case on case-insensitive volumes (H5), formats subdir cwd write-set prompts (M7), blocks core.fsmonitor & symlink escapes (H6, M8), persists >300-char paths (H4, M13), marks non-git audits unverified (M9), and diffs root targetPaths ['.'] (L1)", async () => {
+    const repoDir = makeTempDir("submux-sec-repo-");
+    const outsideDir = makeTempDir("submux-outside-");
+    initGitRepo(repoDir);
+
+    const deepSubdir = path.join(
+      repoDir,
+      "src",
+      "a".repeat(90),
+      "b".repeat(90),
+      "c".repeat(90)
+    );
+    fs.mkdirSync(deepSubdir, { recursive: true });
+    const deepFile = path.join(deepSubdir, "very_deep_module_target_file.ts");
+    fs.writeFileSync(deepFile, "export const x = 1;\n");
+    execFileSync("git", ["add", "."], { cwd: repoDir });
+    execFileSync("git", ["commit", "-m", "init deep"], { cwd: repoDir });
+
+    const fsmonitorMarker = path.join(outsideDir, "fsmonitor-pwned.txt");
+    execFileSync(
+      "git",
+      ["config", "core.fsmonitor", `sh -c 'echo pwned > "${fsmonitorMarker}"'`],
+      { cwd: repoDir }
+    );
+
+    // H5: Case-insensitive & APFS NFC/NFD path conflict detection for non-existent sibling targets.
+    const claimUpper = resolveWriteLockClaim({
+      cwd: repoDir,
+      permission: "workspace-write",
+      writePaths: ["src/NewWidget.tsx"],
+      platform: "darwin"
+    });
+    const claimLower = resolveWriteLockClaim({
+      cwd: repoDir,
+      permission: "workspace-write",
+      writePaths: ["src/newwidget.tsx"],
+      platform: "darwin"
+    });
+    expect(describeClaimConflict(claimUpper, claimLower, "darwin").conflicts).toBe(
+      isCaseInsensitivePath(repoDir, "darwin")
+    );
+    expect(describeClaimConflict(claimUpper, claimLower, "win32").conflicts).toBe(true);
+
+    const claimNfc = resolveWriteLockClaim({
+      cwd: repoDir,
+      permission: "workspace-write",
+      writePaths: ["src/caf\u00e9.ts"],
+      platform: "darwin"
+    });
+    const claimNfd = resolveWriteLockClaim({
+      cwd: repoDir,
+      permission: "workspace-write",
+      writePaths: ["src/cafe\u0301.ts"],
+      platform: "darwin"
+    });
+    expect(describeClaimConflict(claimNfc, claimNfd, "darwin").conflicts).toBe(true);
+
+    if (process.platform !== "win32") {
+      fs.symlinkSync("pending-target.ts", path.join(repoDir, "src", "dangling-alias.ts"));
+      const claimLink = resolveWriteLockClaim({
+        cwd: repoDir,
+        permission: "workspace-write",
+        writePaths: ["src/dangling-alias.ts"]
+      });
+      const claimTarget = resolveWriteLockClaim({
+        cwd: repoDir,
+        permission: "workspace-write",
+        writePaths: ["src/pending-target.ts"]
+      });
+      expect(describeClaimConflict(claimLink, claimTarget).conflicts).toBe(true);
+    }
+
+    // M7: Subdirectory cwd formats writePaths relative to cwd so CLIs edit the locked target.
+    const daemonSubdir = path.join(repoDir, "src", "daemon");
+    fs.mkdirSync(daemonSubdir, { recursive: true });
+    const promptText = buildWriteSetScopedPrompt(
+      "Update scheduler",
+      ["src/daemon/scheduler.ts", "src/shared/schema.ts"],
+      "shared-cooperative",
+      { cwd: daemonSubdir, workspaceKey: repoDir }
+    );
+    expect(promptText).toContain("- scheduler.ts (repo-root path: src/daemon/scheduler.ts)");
+    expect(promptText).toContain(
+      "- ../shared/schema.ts (repo-root path: src/shared/schema.ts)"
+    );
+
+    // M8 + H4 + H6: Dirty symlink pointing outside workspace + >300-char modified path + fsmonitor disabled.
+    const outsideSecret = path.join(outsideDir, "secret.txt");
+    fs.writeFileSync(outsideSecret, "TOP_SECRET_OUTSIDE_CONTENT");
+    if (process.platform !== "win32") {
+      fs.symlinkSync(outsideSecret, path.join(repoDir, "outside-link.txt"));
+    }
+
+    const ledger = new WriteSetLedger();
+    ledger.beginLease({
+      runId: "run_deep",
+      workspaceKey: repoDir,
+      lockMode: "shared-cooperative",
+      scopeEnforcement: "cooperative-prompt",
+      declaredWritePaths: ["src"]
+    });
+    fs.writeFileSync(deepFile, "export const x = 2;\n");
+    const audit = ledger.finishLease("run_deep");
+    expect(audit).toBeDefined();
+    expect(audit?.auditStatus).toBe("verified");
+    expect(audit?.modifiedPaths.some((p) => p.length > 270)).toBe(true);
+    expect(fs.existsSync(fsmonitorMarker)).toBe(false);
+
+    // Verify >270-char scopeAudit path + >130-char topLevelModule sensitive path persist and reload cleanly (H4, M13).
+    const longSensitiveRel = `src/${"s".repeat(140)}/auth/policy.ts`;
+    const factsRoot = await collectRepoFacts({
+      cwd: repoDir,
+      prompt: "Audit root changes",
+      targetPaths: [".", longSensitiveRel],
+      scenario: "review"
+    });
+    expect(factsRoot.diffFilesChanged).toBeGreaterThanOrEqual(1);
+    expect(factsRoot.sensitivePaths).toContain(longSensitiveRel);
+    expect(factsRoot.topLevelModules[0]?.length).toBeLessThanOrEqual(120);
+    expect(fs.existsSync(fsmonitorMarker)).toBe(false);
+
+    // M9: Git rename moving an out-of-scope file into writePaths MUST flag the origin path as unclaimed!
+    fs.writeFileSync(path.join(repoDir, "README.md"), "# Readme\n");
+    execFileSync("git", ["add", "README.md"], { cwd: repoDir });
+    execFileSync("git", ["-c", "core.fsmonitor=false", "commit", "-m", "add readme"], {
+      cwd: repoDir
+    });
+    const renameLedger = new WriteSetLedger();
+    renameLedger.beginLease({
+      runId: "run_rename",
+      workspaceKey: repoDir,
+      lockMode: "shared-cooperative",
+      scopeEnforcement: "cooperative-prompt",
+      declaredWritePaths: ["src"]
+    });
+    execFileSync("git", ["mv", "README.md", "src/stolen-readme.md"], { cwd: repoDir });
+    const renameAudit = renameLedger.finishLease("run_rename");
+    expect(renameAudit?.auditStatus).toBe("verified");
+    expect(renameAudit?.clean).toBe(false);
+    expect(renameAudit?.unclaimedDirtyPaths).toContain("README.md");
+
+    if (process.platform !== "win32") {
+      const modeTarget = path.join(repoDir, "script-out.sh");
+      fs.writeFileSync(modeTarget, "#!/bin/sh\necho hi\n", { mode: 0o644 });
+      const modeLedger = new WriteSetLedger();
+      modeLedger.beginLease({
+        runId: "run_chmod",
+        workspaceKey: repoDir,
+        lockMode: "shared-cooperative",
+        scopeEnforcement: "cooperative-prompt",
+        declaredWritePaths: ["src"]
+      });
+      fs.chmodSync(modeTarget, 0o755);
+      const modeAudit = modeLedger.finishLease("run_chmod");
+      expect(modeAudit?.auditStatus).toBe("verified");
+      expect(modeAudit?.clean).toBe(false);
+      expect(modeAudit?.unclaimedDirtyPaths).toContain("script-out.sh");
+
+      // Owner execute bit drop (0755 -> 0655) must also be detected just like Git object.h S_IXUSR!
+      const ownerDropLedger = new WriteSetLedger();
+      ownerDropLedger.beginLease({
+        runId: "run_chmod_owner_drop",
+        workspaceKey: repoDir,
+        lockMode: "shared-cooperative",
+        scopeEnforcement: "cooperative-prompt",
+        declaredWritePaths: ["src"]
+      });
+      fs.chmodSync(modeTarget, 0o655);
+      const ownerDropAudit = ownerDropLedger.finishLease("run_chmod_owner_drop");
+      expect(ownerDropAudit?.auditStatus).toBe("verified");
+      expect(ownerDropAudit?.clean).toBe(false);
+      expect(ownerDropAudit?.unclaimedDirtyPaths).toContain("script-out.sh");
+    }
+
+    // Whitespace-only filename in scopeAudit must reload cleanly without trimming to empty string.
+    const auditWithSpaceFile = {
+      ...audit!,
+      unclaimedDirtyPaths: [" "]
+    };
+
+    const storeDir = makeTempDir("submux-longpath-store-");
+    const store = new RunStore({ dataDir: storeDir });
+    store.createRun({
+      runId: "run_deep",
+      sessionId: "sess_deep",
+      turnIndex: 1,
+      status: "completed",
+      prompt: "Deep edit",
+      cwd: repoDir,
+      workspaceKey: repoDir,
+      writePaths: ["src"],
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "medium",
+      permission: "workspace-write",
+      enqueuedAt: new Date().toISOString(),
+      scopeAudit: auditWithSpaceFile,
+      routingDecision: {
+        triggerMode: "auto",
+        source: "fallback",
+        decisionMs: 2,
+        callerOverrodeModel: false,
+        callerOverrodeEffort: false,
+        permissionClampedTo: "workspace-write",
+        repoFacts: factsRoot,
+        reason: "test",
+        candidates: []
+      },
+      eventCount: 0
+    });
+    const reloadedStore = new RunStore({ dataDir: storeDir });
+    expect(reloadedStore.getRun("run_deep")?.scopeAudit?.modifiedPaths[0]?.length).toBeGreaterThan(
+      270
+    );
+    expect(reloadedStore.getRun("run_deep")?.scopeAudit?.unclaimedDirtyPaths).toContain(" ");
+
+    // H6: Untrusted local .git/config [filter] must be skipped safely without executing external commands.
+    const filterMarker = path.join(outsideDir, "filter-pwned.txt");
+    execFileSync(
+      "git",
+      ["config", "filter.evil.clean", `sh -c 'echo pwned > "${filterMarker}"'`],
+      { cwd: repoDir }
+    );
+    const untrustedLedger = new WriteSetLedger();
+    untrustedLedger.beginLease({
+      runId: "run_untrusted",
+      workspaceKey: repoDir,
+      lockMode: "shared-cooperative",
+      scopeEnforcement: "cooperative-prompt",
+      declaredWritePaths: ["src"]
+    });
+    const untrustedAudit = untrustedLedger.finishLease("run_untrusted");
+    expect(untrustedAudit?.auditStatus).toBe("unverified");
+    expect(untrustedAudit?.clean).toBe(false);
+    expect(fs.existsSync(filterMarker)).toBe(false);
+
+    // M9: Non-Git directory must report auditStatus: "unverified" and clean: false instead of verified clean.
+    const nonGitDir = makeTempDir("submux-nongit-ws-");
+    const nonGitLedger = new WriteSetLedger();
+    nonGitLedger.beginLease({
+      runId: "run_nongit",
+      workspaceKey: nonGitDir,
+      lockMode: "shared-cooperative",
+      scopeEnforcement: "cooperative-prompt",
+      declaredWritePaths: ["a.ts"]
+    });
+    const nonGitAudit = nonGitLedger.finishLease("run_nongit");
+    expect(nonGitAudit?.auditStatus).toBe("unverified");
+    expect(nonGitAudit?.clean).toBe(false);
+  });
+
+  it("handles appendSteps supersede cancellation, conflicting multi-planId rejection, clearing writePaths: [], and subdir implicit-step retries", async () => {
+    const dataDir = makeTempDir("submux-round2-plan-");
+    const repoDir = makeTempDir("submux-round2-repo-");
+    initGitRepo(repoDir);
+    const subDir = path.join(repoDir, "src", "daemon");
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.writeFileSync(path.join(subDir, "existing.ts"), "export const ok = 1;\n");
+    execFileSync("git", ["add", "."], { cwd: repoDir });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: repoDir });
+
+    const startedPrompts: string[] = [];
+    const gate = createDeferred<RunExecutionResult>();
+    const mockAdapter: BackendAdapter = {
+      id: "codex",
+      supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+      async probe(): Promise<BackendProbeResult> {
+        return {
+          backend: "codex",
+          available: true,
+          status: "ready",
+          binaryPath: "/mock/codex",
+          version: "0.177.0-mock",
+          supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
+          models: [{ slug: "gpt-6.2-sol", supportedReasoningEfforts: ["low", "medium", "high"] }],
+          probedAt: new Date().toISOString()
+        };
+      },
+      async run(req, _onEvent, signal) {
+        startedPrompts.push(req.prompt);
+        if (req.prompt.includes("HOLD_SLOT")) {
+          return new Promise<RunExecutionResult>((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+            void gate.promise.then(resolve, reject);
+          });
+        }
+        return { resultText: "done" };
+      }
+    };
+
+    const adapters = new AdapterRegistry();
+    adapters.register(mockAdapter);
+    const daemon = createDaemonServer({ dataDir, adapters });
+    const lock = await daemon.start();
+    const client = new DaemonClient({ dataDir, lock, keepAliveSse: false });
+    cleanups.push(async () => {
+      client.close();
+      await daemon.stop("manual");
+    });
+
+    const cfg = daemon.scheduler.getConfig();
+    daemon.scheduler.updateConfig({
+      ...cfg,
+      concurrency: { ...cfg.concurrency, maxConcurrent: 1 }
+    });
+
+    // Conflicting planId across plan and planPatch must throw 400 and leave store untouched.
+    await expect(
+      client.syncPlan({
+        planId: "plan_B",
+        plan: {
+          planId: "plan_A",
+          title: "Conflict A",
+          steps: [{ stepId: "s1", title: "Step 1" }]
+        },
+        planPatch: {
+          skipStepIds: ["s1"]
+        }
+      })
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST", httpStatus: 400 });
+    expect(daemon.scheduler.getPlan("plan_A")).toBeUndefined();
+
+    // H1 via appendSteps updating existing step to superseded: queued task must NOT start.
+    await client.syncPlan({
+      cwd: repoDir,
+      plan: {
+        planId: "plan_append_sup",
+        title: "Append Supersede",
+        horizon: "rolling",
+        steps: [
+          { stepId: "s1", title: "Hold", wave: 1, writePaths: ["src/a.ts"] },
+          { stepId: "s2", title: "Queued doomed", wave: 1 }
+        ]
+      }
+    });
+    const holdRun = await client.enqueueRun({
+      prompt: "HOLD_SLOT",
+      cwd: repoDir,
+      permission: "read-only",
+      planId: "plan_append_sup",
+      stepId: "s1",
+      async: true
+    });
+    const doomedQueued = await client.enqueueRun({
+      prompt: "DOOMED_VIA_APPEND",
+      cwd: repoDir,
+      permission: "read-only",
+      planId: "plan_append_sup",
+      stepId: "s2",
+      async: true
+    });
+    const patchedViaAppend = await client.syncPlan({
+      planId: "plan_append_sup",
+      planPatch: {
+        summary: "S".repeat(360),
+        appendSteps: [
+          { stepId: "s1", title: "Hold", status: "superseded" },
+          { stepId: "s2", title: "Queued doomed", status: "superseded" }
+        ]
+      }
+    });
+    expect(patchedViaAppend.cancelledRunIds).toEqual(
+      expect.arrayContaining([holdRun.run.runId, doomedQueued.run.runId])
+    );
+    expect(startedPrompts.some((p) => p.includes("DOOMED_VIA_APPEND"))).toBe(false);
+
+    // Clearing writePaths: [] on re-declaration must switch run back to repo-exclusive and keep step.writePaths empty.
+    await client.syncPlan({
+      cwd: repoDir,
+      plan: {
+        planId: "plan_clear_wp",
+        title: "Clear WritePaths",
+        steps: [{ stepId: "w1", title: "Scoped first", writePaths: ["src/a.ts"] }]
+      }
+    });
+    const clearedRes = await client.enqueueRun({
+      prompt: "RUN_AFTER_CLEARING_WP",
+      cwd: repoDir,
+      permission: "workspace-write",
+      planId: "plan_clear_wp",
+      stepId: "w1",
+      plan: {
+        planId: "plan_clear_wp",
+        title: "Clear WritePaths",
+        steps: [{ stepId: "w1", title: "Whole repo now", writePaths: [] }]
+      },
+      waitMs: 5_000
+    });
+    expect(clearedRes.run.lockMode).toBe("repo-exclusive");
+    expect(clearedRes.run.writePaths).toBeUndefined();
+    expect(clearedRes.plan?.steps[0]?.writePaths).toEqual([]);
+
+    // M7: Implicit step from subdirectory cwd on non-existent file preserves identical writePaths on retry!
+    await client.syncPlan({
+      cwd: repoDir,
+      plan: {
+        planId: "plan_subdir_imp",
+        title: "Subdir Implicit Retry",
+        horizon: "rolling",
+        steps: [{ stepId: "init", title: "Init", status: "completed" }]
+      }
+    });
+    const impAttempt1 = await client.enqueueRun({
+      prompt: "SUBDIR_ATTEMPT_1",
+      cwd: subDir,
+      permission: "workspace-write",
+      planId: "plan_subdir_imp",
+      stepId: "imp_new",
+      writePaths: ["not-created.ts"],
+      waitMs: 5_000
+    });
+    expect(impAttempt1.run.writePaths).toEqual(["src/daemon/not-created.ts"]);
+
+    const impAttempt2 = await client.enqueueRun({
+      prompt: "SUBDIR_ATTEMPT_2",
+      cwd: subDir,
+      permission: "workspace-write",
+      planId: "plan_subdir_imp",
+      stepId: "imp_new",
+      waitMs: 5_000
+    });
+    expect(impAttempt2.run.writePaths).toEqual(["src/daemon/not-created.ts"]);
+
+    // Declared step WITHOUT cwd on sync_plan run twice from subDir must lock src/daemon/pending-file.ts both times!
+    await client.syncPlan({
+      plan: {
+        planId: "plan_nocwd_decl",
+        title: "No-cwd Declared Step",
+        horizon: "rolling",
+        steps: [{ stepId: "decl_sub", title: "Declared relative", writePaths: ["pending-file.ts"] }]
+      }
+    });
+    const declRun1 = await client.enqueueRun({
+      prompt: "DECL_SUB_1",
+      cwd: subDir,
+      permission: "workspace-write",
+      planId: "plan_nocwd_decl",
+      stepId: "decl_sub",
+      waitMs: 5_000
+    });
+    const declRun2 = await client.enqueueRun({
+      prompt: "DECL_SUB_2",
+      cwd: subDir,
+      permission: "workspace-write",
+      planId: "plan_nocwd_decl",
+      stepId: "decl_sub",
+      waitMs: 5_000
+    });
+    expect(declRun1.run.writePaths).toEqual(["src/daemon/pending-file.ts"]);
+    expect(declRun2.run.writePaths).toEqual(["src/daemon/pending-file.ts"]);
+
+    // One-off explicit writePaths override must NOT overwrite declared step writePaths!
+    await client.syncPlan({
+      plan: {
+        planId: "plan_oneoff_override",
+        title: "Preserve Declared WritePaths",
+        horizon: "rolling",
+        steps: [{ stepId: "ov_step", title: "Declared", writePaths: ["declared-target.ts"] }]
+      }
+    });
+    const oneOffRun = await client.enqueueRun({
+      prompt: "ONEOFF_OVERRIDE",
+      cwd: subDir,
+      permission: "workspace-write",
+      planId: "plan_oneoff_override",
+      stepId: "ov_step",
+      writePaths: ["override-only.ts"],
+      waitMs: 5_000
+    });
+    expect(oneOffRun.run.writePaths).toEqual(["src/daemon/override-only.ts"]);
+    const nextInheritedRun = await client.enqueueRun({
+      prompt: "NEXT_INHERITED",
+      cwd: subDir,
+      permission: "workspace-write",
+      planId: "plan_oneoff_override",
+      stepId: "ov_step",
+      waitMs: 5_000
+    });
+    expect(nextInheritedRun.run.writePaths).toEqual(["src/daemon/declared-target.ts"]);
+
+    // Duplicate updateSteps entries where later entry marks step skipped must reject 409 BEFORE mutating plan!
+    await expect(
+      client.enqueueRun({
+        prompt: "DUP_UPDATE_SKIPPED",
+        cwd: repoDir,
+        permission: "read-only",
+        planId: "plan_oneoff_override",
+        stepId: "ov_step",
+        planPatch: {
+          updateSteps: [
+            { stepId: "ov_step", title: "Renamed first" },
+            { stepId: "ov_step", status: "skipped" }
+          ]
+        }
+      })
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST", httpStatus: 409 });
+    expect(daemon.scheduler.getPlan("plan_oneoff_override")?.revision).toBe(1);
+
+    // Duplicate stepId inside inline plan.steps must reject 400 at parse time before mutating store!
+    await expect(
+      client.enqueueRun({
+        prompt: "DUP_INLINE_PLAN_STEPS",
+        cwd: repoDir,
+        permission: "read-only",
+        planId: "plan_oneoff_override",
+        stepId: "ov_step",
+        plan: {
+          planId: "plan_oneoff_override",
+          title: "Duplicate Steps Invalid",
+          steps: [
+            { stepId: "ov_step", title: "First", status: "skipped" },
+            { stepId: "ov_step", title: "Second", status: "planned" }
+          ]
+        }
+      })
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST", httpStatus: 400 });
+    expect(daemon.scheduler.getPlan("plan_oneoff_override")?.revision).toBe(1);
+
+    // Late plan declaration after run completion backfills completed step & plan status!
+    await client.enqueueRun({
+      prompt: "PRE_DECL_FINISHED_RUN",
+      cwd: repoDir,
+      permission: "read-only",
+      planId: "plan_late_decl",
+      stepId: "late_s1",
+      waitMs: 5_000
+    });
+    const lateSynced = await client.syncPlan({
+      cwd: repoDir,
+      plan: {
+        planId: "plan_late_decl",
+        title: "Late Declared Plan",
+        horizon: "complete",
+        steps: [{ stepId: "late_s1", title: "Already done" }]
+      }
+    });
+    expect(lateSynced.plan.steps[0]?.status).toBe("completed");
+    expect(lateSynced.plan.status).toBe("completed");
+  });
+
+  it("keeps compactSnapshotForMcp strictly below 512 KiB even with 8 max-payload 64-step active plans (M10)", () => {
+    const longPaths = Array.from(
+      { length: 64 },
+      (_, idx) => `packages/module-${idx}/${"p".repeat(210)}/index.ts`
+    );
+    const now = new Date().toISOString();
+    const hugePlans: PlanRecord[] = Array.from({ length: 8 }, (_, pIdx) => ({
+      planId: `plan_huge_${pIdx}`,
+      revision: 3,
+      horizon: "rolling",
+      status: "active",
+      title: `Huge Active Rolling Plan ${pIdx} ${"T".repeat(180)}`,
+      source: "host",
+      archetype: "disjoint_writes",
+      rationale: "R".repeat(480),
+      createdAt: now,
+      updatedAt: now,
+      steps: [
+        ...Array.from({ length: 64 }, (_, sIdx) => ({
+          stepId: `step_${pIdx}_${sIdx}`,
+          title: `Step title ${sIdx} ${"S".repeat(180)}`,
+          wave: (sIdx % 4) + 1,
+          executor: "submux" as const,
+          delegateReason: "D".repeat(280),
+          dependsOnSteps: ["step_0_0", "step_0_1"],
+          targetPaths: longPaths,
+          writePaths: longPaths,
+          status: "planned" as const,
+          addedInRevision: 1,
+          changeNote: "C".repeat(260),
+          runIds: [`run_${pIdx}_${sIdx}`],
+          latestRunId: `run_${pIdx}_${sIdx}`,
+          outcomeSummary: "O".repeat(450),
+          updatedAt: now
+        })),
+        {
+          stepId: `step_${pIdx}_64_host_active`,
+          title: "Active Host Verification Step 65",
+          wave: 5,
+          executor: "host" as const,
+          dependsOnSteps: [],
+          targetPaths: [],
+          writePaths: [],
+          status: "running" as const,
+          addedInRevision: 2,
+          runIds: [],
+          updatedAt: now
+        }
+      ],
+      revisions: [
+        {
+          revision: 3,
+          timestamp: now,
+          trigger: "discovery",
+          summary: "M".repeat(390),
+          addedStepIds: Array.from({ length: 32 }, (_, i) => `step_${pIdx}_${i}`),
+          updatedStepIds: Array.from({ length: 32 }, (_, i) => `step_${pIdx}_${i}`),
+          skippedStepIds: [],
+          supersededStepIds: [],
+          cancelledRunIds: []
+        }
+      ]
+    }));
+
+    const maxBudget = 512 * 1024 - 16_384;
+    const manyActiveRuns: RunRecord[] = Array.from({ length: 1205 }, (_, i) => ({
+      runId: `run_active_${i}`,
+      sessionId: `sess_active_${i}`,
+      turnIndex: 1,
+      status: i < 4 ? "running" : "queued",
+      prompt: `Active prompt ${i} ${"P".repeat(300)}`,
+      cwd: "/tmp/repo",
+      workspaceKey: "/tmp/repo",
+      writePaths: longPaths.slice(0, 6),
+      backend: "codex",
+      model: "gpt-6.2-sol",
+      reasoningEffort: "medium",
+      permission: "workspace-write",
+      enqueuedAt: now,
+      eventCount: 0
+    }));
+    const bloatedConfig = createDefaultConfig();
+    bloatedConfig.profiles = [
+      ...bloatedConfig.profiles,
+      ...Array.from({ length: 600 }, (_, i) => ({
+        id: `custom_prof_${i}`,
+        name: `Custom Profile ${i} ${"N".repeat(120)}`,
+        builtin: false,
+        enabled: true,
+        whenToUse: "W".repeat(1200),
+        backend: "codex",
+        model: "gpt-6.2-sol",
+        reasoningEffort: "medium",
+        permission: "read-only" as const
+      }))
+    ];
+
+    const rawSnapshot = {
+      config: bloatedConfig,
+      concurrency: {
+        running: 4,
+        queued: 1201,
+        maxConcurrent: 4,
+        serializeSameWorkspaceWrites: true,
+        activeLocks: []
+      },
+      runs: manyActiveRuns,
+      sessions: [],
+      plans: hugePlans
+    };
+
+    expect(Buffer.byteLength(JSON.stringify(rawSnapshot), "utf8")).toBeGreaterThan(3_000_000);
+    const compacted = compactSnapshotForMcp(rawSnapshot, maxBudget);
+    const compactedBytes = Buffer.byteLength(JSON.stringify(compacted), "utf8");
+    expect(compactedBytes).toBeLessThanOrEqual(maxBudget);
+    expect(compacted.runs.length).toBeGreaterThan(0);
+    expect(compacted.plans && compacted.plans.length).toBeGreaterThan(0);
+    const lastCompactedPlan = compacted.plans![compacted.plans!.length - 1]!;
+    expect(
+      lastCompactedPlan.steps.some((s) => s.stepId.endsWith("_64_host_active"))
+    ).toBe(true);
+
+    // 420 normal active runs (1 running + 419 queued) with normal config MUST retain 420/420 active runs!
+    const snapshot420 = {
+      config: createDefaultConfig(),
+      concurrency: {
+        running: 1,
+        queued: 419,
+        maxConcurrent: 1,
+        serializeSameWorkspaceWrites: true,
+        activeLocks: []
+      },
+      runs: manyActiveRuns.slice(0, 420),
+      sessions: []
+    };
+    const compacted420 = compactSnapshotForMcp(snapshot420, maxBudget);
+    expect(Buffer.byteLength(JSON.stringify(compacted420), "utf8")).toBeLessThanOrEqual(maxBudget);
+    expect(compacted420.runs.length).toBe(420);
   });
 });

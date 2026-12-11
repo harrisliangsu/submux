@@ -47,29 +47,50 @@ function stripTrailingSeparator(p: string, pathMod: typeof path.posix | typeof p
   return trimmed;
 }
 
-function resolveRealPathFallback(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  try {
-    return fs.realpathSync(resolved);
-  } catch {
-    // Walk up until we find an existing ancestor so parent symlinks are still resolved.
-    const missingSegments: string[] = [];
-    let current = resolved;
-    while (true) {
-      const parent = path.dirname(current);
-      if (parent === current) {
-        return resolved;
+export function resolveRealPathFallback(targetPath: string): string {
+  let candidate = path.resolve(targetPath);
+  // Follow up to 16 hops of existing symlinks even when the ultimate target file does not exist yet.
+  for (let hop = 0; hop < 16; hop++) {
+    try {
+      return fs.realpathSync(candidate);
+    } catch {
+      const missingSegments: string[] = [];
+      let current = candidate;
+      let chasedDanglingSymlink = false;
+
+      while (true) {
+        try {
+          const st = fs.lstatSync(current);
+          if (st.isSymbolicLink()) {
+            const rawLink = fs.readlinkSync(current);
+            const resolvedLink = path.resolve(path.dirname(current), rawLink);
+            candidate =
+              missingSegments.length > 0
+                ? path.join(resolvedLink, ...missingSegments)
+                : resolvedLink;
+            chasedDanglingSymlink = true;
+            break;
+          }
+          const realAncestor = fs.realpathSync(current);
+          return missingSegments.length > 0
+            ? path.join(realAncestor, ...missingSegments)
+            : realAncestor;
+        } catch {
+          const parent = path.dirname(current);
+          if (parent === current) {
+            return candidate;
+          }
+          missingSegments.unshift(path.basename(current));
+          current = parent;
+        }
       }
-      missingSegments.unshift(path.basename(current));
-      current = parent;
-      try {
-        const realAncestor = fs.realpathSync(current);
-        return path.join(realAncestor, ...missingSegments);
-      } catch {
-        // Keep walking up.
+
+      if (!chasedDanglingSymlink) {
+        return candidate;
       }
     }
   }
+  return candidate;
 }
 
 export function findNearestGitRoot(startPath: string): string | undefined {
@@ -116,6 +137,182 @@ export function resolveWorkspaceKey(cwd: string): WorkspaceResolution {
   };
 }
 
+const CASE_SENSITIVITY_CACHE_LIMIT = 512;
+const caseInsensitiveDirCache = new Map<string, boolean>();
+
+function toggleAsciiCase(input: string): string {
+  let changed = false;
+  let out = "";
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (ch >= "a" && ch <= "z") {
+      out += ch.toUpperCase();
+      changed = true;
+    } else if (ch >= "A" && ch <= "Z") {
+      out += ch.toLowerCase();
+      changed = true;
+    } else {
+      out += ch;
+    }
+  }
+  return changed ? out : "";
+}
+
+function probeSameInodeWhenCaseToggled(candidatePath: string): boolean | undefined {
+  const parent = path.dirname(candidatePath);
+  if (parent === candidatePath) return undefined;
+  const toggledBase = toggleAsciiCase(path.basename(candidatePath));
+  if (!toggledBase) return undefined;
+  try {
+    const statOrig = fs.lstatSync(candidatePath);
+    try {
+      const statAlt = fs.lstatSync(path.join(parent, toggledBase));
+      return statOrig.dev === statAlt.dev && statOrig.ino === statAlt.ino;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+        return false;
+      }
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+export function isCaseInsensitivePath(
+  targetPath: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (platform === "win32") return true;
+  if (platform !== process.platform) {
+    // Foreign platform simulation in cross-platform tests: macOS APFS defaults to case-insensitive.
+    return platform === "darwin";
+  }
+
+  let current = path.resolve(targetPath);
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+
+  let cacheKey = current;
+  try {
+    if (fs.lstatSync(current).isFile()) {
+      cacheKey = path.dirname(current);
+    }
+  } catch {
+    // Keep current as cacheKey.
+  }
+
+  const cached = caseInsensitiveDirCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  let detected = probeSameInodeWhenCaseToggled(current);
+  if (detected === undefined) {
+    try {
+      const entries = fs.readdirSync(cacheKey);
+      for (const entry of entries) {
+        if (!toggleAsciiCase(entry)) continue;
+        detected = probeSameInodeWhenCaseToggled(path.join(cacheKey, entry));
+        if (detected !== undefined) break;
+      }
+    } catch {
+      // Ignore unreadable directory and fall back.
+    }
+  }
+  if (detected === undefined && cacheKey !== current) {
+    detected = probeSameInodeWhenCaseToggled(cacheKey);
+  }
+
+  const result = detected ?? platform === "darwin";
+  if (caseInsensitiveDirCache.size >= CASE_SENSITIVITY_CACHE_LIMIT) {
+    const firstKey = caseInsensitiveDirCache.keys().next().value;
+    if (firstKey !== undefined) caseInsensitiveDirCache.delete(firstKey);
+  }
+  caseInsensitiveDirCache.set(cacheKey, result);
+  return result;
+}
+
+function shouldFoldPathCase(
+  pathA: string,
+  pathB: string,
+  platform: NodeJS.Platform
+): boolean {
+  if (platform === "win32") return true;
+  return isCaseInsensitivePath(pathA, platform) || isCaseInsensitivePath(pathB, platform);
+}
+
+function normalizePathForComparison(
+  rawNormPath: string,
+  foldCase: boolean,
+  platform: NodeJS.Platform
+): string {
+  // macOS APFS/HFS+ treats canonically equivalent Unicode sequences (NFC vs NFD) as the same entry.
+  const unicodeAligned = platform === "darwin" ? rawNormPath.normalize("NFC") : rawNormPath;
+  return foldCase ? unicodeAligned.toLowerCase() : unicodeAligned;
+}
+
+export function isSafeLocalGitRepoForDaemon(gitRoot: string): boolean {
+  const dotGit = path.join(gitRoot, ".git");
+  try {
+    const st = fs.lstatSync(dotGit);
+    if (st.isSymbolicLink()) return false;
+    let gitDir: string;
+    let commonDir: string;
+    if (st.isDirectory()) {
+      gitDir = dotGit;
+      commonDir = dotGit;
+    } else if (st.isFile()) {
+      const raw = fs.readFileSync(dotGit, "utf8").trim();
+      const m = /^gitdir:\s*(.+)$/i.exec(raw);
+      if (!m?.[1]) return false;
+      gitDir = path.resolve(gitRoot, m[1].trim());
+      if (fs.lstatSync(gitDir).isSymbolicLink()) return false;
+      commonDir = gitDir;
+      const commondirFile = path.join(gitDir, "commondir");
+      if (fs.existsSync(commondirFile)) {
+        if (fs.lstatSync(commondirFile).isSymbolicLink()) return false;
+        const relCommon = fs.readFileSync(commondirFile, "utf8").trim();
+        if (relCommon) {
+          commonDir = path.resolve(gitDir, relCommon);
+          if (fs.lstatSync(commonDir).isSymbolicLink()) return false;
+        }
+      }
+    } else {
+      return false;
+    }
+
+    const configCandidates = new Set<string>([
+      path.join(commonDir, "config"),
+      path.join(gitDir, "config"),
+      path.join(gitDir, "config.worktree")
+    ]);
+    for (const cfgPath of configCandidates) {
+      if (!fs.existsSync(cfgPath)) continue;
+      const cfgStat = fs.lstatSync(cfgPath);
+      if (cfgStat.isSymbolicLink() || !cfgStat.isFile() || cfgStat.size > 256 * 1024) {
+        return false;
+      }
+      const cfgRaw = fs.readFileSync(cfgPath, "utf8");
+      if (/^\s*\[(filter|include|includeif)\b/im.test(cfgRaw)) {
+        return false;
+      }
+      if (/^\s*(textconv|external|sshcommand|gitproxy|askpass|worktree)\s*=/im.test(cfgRaw)) {
+        return false;
+      }
+      if (/^\s*\[diff(?:\s|\])/im.test(cfgRaw) && /^\s*command\s*=/im.test(cfgRaw)) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isSameOrSubpath(
   ancestor: string,
   candidate: string,
@@ -129,6 +326,21 @@ function isSameOrSubpath(
     return true;
   }
   return rel !== ".." && !rel.startsWith(`..${pathMod.sep}`) && !pathMod.isAbsolute(rel);
+}
+
+export function isPathInsideOrEqual(
+  ancestor: string,
+  candidate: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  const isWin = platform === "win32";
+  const pathMod = isWin ? path.win32 : path.posix;
+  const normA = stripTrailingSeparator(pathMod.normalize(ancestor), pathMod);
+  const normB = stripTrailingSeparator(pathMod.normalize(candidate), pathMod);
+  const fold = shouldFoldPathCase(normA, normB, platform);
+  const cmpA = normalizePathForComparison(normA, fold, platform);
+  const cmpB = normalizePathForComparison(normB, fold, platform);
+  return isSameOrSubpath(cmpA, cmpB, pathMod);
 }
 
 /**
@@ -146,9 +358,10 @@ export function pathsConflict(
 
   const normA = stripTrailingSeparator(pathMod.normalize(keyA), pathMod);
   const normB = stripTrailingSeparator(pathMod.normalize(keyB), pathMod);
+  const fold = shouldFoldPathCase(normA, normB, platform);
 
-  const cmpA = isWin ? normA.toLowerCase() : normA;
-  const cmpB = isWin ? normB.toLowerCase() : normB;
+  const cmpA = normalizePathForComparison(normA, fold, platform);
+  const cmpB = normalizePathForComparison(normB, fold, platform);
 
   return isSameOrSubpath(cmpA, cmpB, pathMod) || isSameOrSubpath(cmpB, cmpA, pathMod);
 }
@@ -164,8 +377,9 @@ function isStrictSubpath(
   const pathMod = isWin ? path.win32 : path.posix;
   const normA = stripTrailingSeparator(pathMod.normalize(ancestor), pathMod);
   const normB = stripTrailingSeparator(pathMod.normalize(candidate), pathMod);
-  const cmpA = isWin ? normA.toLowerCase() : normA;
-  const cmpB = isWin ? normB.toLowerCase() : normB;
+  const fold = shouldFoldPathCase(normA, normB, platform);
+  const cmpA = normalizePathForComparison(normA, fold, platform);
+  const cmpB = normalizePathForComparison(normB, fold, platform);
   if (cmpA === cmpB) return false;
   return isSameOrSubpath(cmpA, cmpB, pathMod);
 }
@@ -173,6 +387,7 @@ function isStrictSubpath(
 export function resolveWriteLockClaim(params: {
   cwd: string;
   workspaceKey?: string;
+  writePathsBaseDir?: string;
   permission: PermissionLevel;
   writePaths?: readonly string[];
   backend?: string;
@@ -206,18 +421,29 @@ export function resolveWriteLockClaim(params: {
     const absTargets: string[] = [];
     const relTargets: string[] = [];
     const seenAbs = new Set<string>();
+    const foldCase = isCaseInsensitivePath(workspaceKey, platform);
+    const explicitBase = params.writePathsBaseDir
+      ? stripTrailingSeparator(resolveRealPathFallback(params.writePathsBaseDir), path)
+      : undefined;
     let validAll = true;
 
     for (const rawEntry of params.writePaths!) {
       const trimmed = rawEntry.trim();
       if (!trimmed) continue;
 
-      const fromCwd = path.resolve(ws.realCwd, trimmed);
-      const fromRoot = path.resolve(workspaceKey, trimmed);
-      const chosenRaw =
-        ws.realCwd !== workspaceKey && !fs.existsSync(fromCwd) && fs.existsSync(fromRoot)
-          ? fromRoot
-          : fromCwd;
+      let chosenRaw: string;
+      if (explicitBase) {
+        chosenRaw = path.resolve(explicitBase, trimmed);
+      } else {
+        const fromCwd = path.resolve(ws.realCwd, trimmed);
+        const fromRoot = path.resolve(workspaceKey, trimmed);
+        const preferRoot =
+          ws.realCwd !== workspaceKey &&
+          !fs.existsSync(fromCwd) &&
+          (fs.existsSync(fromRoot) ||
+            (!fs.existsSync(path.dirname(fromCwd)) && fs.existsSync(path.dirname(fromRoot))));
+        chosenRaw = preferRoot ? fromRoot : fromCwd;
+      }
       const realTarget = stripTrailingSeparator(resolveRealPathFallback(chosenRaw), path);
 
       // Any path claiming workspace root itself (".") or escaping outside workspaceKey
@@ -227,11 +453,12 @@ export function resolveWriteLockClaim(params: {
         break;
       }
 
-      const dedupeKey = platform === "win32" ? realTarget.toLowerCase() : realTarget;
+      const dedupeKey = normalizePathForComparison(realTarget, foldCase, platform);
       if (!seenAbs.has(dedupeKey)) {
         seenAbs.add(dedupeKey);
         absTargets.push(realTarget);
-        relTargets.push(path.relative(workspaceKey, realTarget).replace(/\\/g, "/"));
+        const rel = path.relative(workspaceKey, realTarget);
+        relTargets.push(platform === "win32" ? rel.replace(/\\/g, "/") : rel);
       }
     }
 

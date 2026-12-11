@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { terminateProcessGroup } from "./process-kill.js";
-import type { RunStore } from "./store.js";
+import { MAX_PLAN_STEPS, type RunStore } from "./store.js";
 import type { TelemetryLedger } from "./telemetry.js";
 import {
   WorkspaceLockManager,
@@ -50,8 +50,11 @@ export interface EnqueueSchedulerInput {
   batchId?: string;
   planId?: string;
   stepId?: string;
+  requireExistingPlan?: boolean;
   targetPaths?: string[];
   writePaths?: string[];
+  writePathsBaseDir?: string;
+  usedInheritedStepWritePaths?: boolean;
   timeoutMs?: number;
   idleTimeoutMs?: number;
 }
@@ -200,6 +203,49 @@ export class RunScheduler {
   }
 
   public enqueue(input: EnqueueSchedulerInput): { run: RunRecord; session: SessionRecord } {
+    if (input.planId) {
+      const existingPlan = this.store.getPlan(input.planId);
+      if (!existingPlan && input.requireExistingPlan) {
+        throw new SubmuxError(
+          "INVALID_REQUEST",
+          `Plan '${input.planId}' was closed or removed before run dispatch.`,
+          409,
+          { planId: input.planId }
+        );
+      }
+      if (existingPlan && input.stepId) {
+        const existingStep = existingPlan.steps.find((s) => s.stepId === input.stepId);
+        if (
+          existingStep &&
+          (existingStep.status === "skipped" || existingStep.status === "superseded")
+        ) {
+          throw new SubmuxError(
+            "INVALID_REQUEST",
+            `Cannot dispatch run for plan step '${input.stepId}' because its status is '${existingStep.status}'.`,
+            409,
+            {
+              planId: input.planId,
+              stepId: input.stepId,
+              stepStatus: existingStep.status
+            }
+          );
+        }
+        const existingStepCeiling = Math.max(MAX_PLAN_STEPS, existingPlan.steps.length);
+        if (!existingStep && existingPlan.steps.length + 1 > existingStepCeiling) {
+          throw new SubmuxError(
+            "INVALID_REQUEST",
+            `Plan '${input.planId}' exceeds maximum limit of ${MAX_PLAN_STEPS} steps.`,
+            400,
+            {
+              planId: input.planId,
+              stepId: input.stepId,
+              maxSteps: MAX_PLAN_STEPS
+            }
+          );
+        }
+      }
+    }
+
     let sessionId: string;
     let turnIndex: number;
 
@@ -226,6 +272,7 @@ export class RunScheduler {
     const writeLockClaim = resolveWriteLockClaim({
       cwd: input.cwd,
       workspaceKey,
+      ...(input.writePathsBaseDir ? { writePathsBaseDir: input.writePathsBaseDir } : {}),
       permission: input.permission,
       ...(input.writePaths ? { writePaths: input.writePaths } : {}),
       backend: input.backend,
@@ -268,7 +315,9 @@ export class RunScheduler {
       eventCount: 0
     };
 
-    const { session } = this.store.createRun(record);
+    const { session } = this.store.createRun(record, {
+      ...(input.usedInheritedStepWritePaths ? { usedInheritedStepWritePaths: true } : {})
+    });
 
     const entry: QueuedEntry = {
       runId,
@@ -345,71 +394,93 @@ export class RunScheduler {
     return this.store.getPlan(planId);
   }
 
+  public beginSyncPlanSync(req: SyncPlanRequest): {
+    plan: PlanRecord;
+    completeCancellation: () => Promise<{ plan: PlanRecord; cancelledRunIds: string[] }>;
+  } {
+    this.onActivity?.();
+    const workspaceKey = req.cwd ? resolveWorkspaceKey(req.cwd).workspaceKey : undefined;
+    const synced = this.store.syncPlanAtomic(req, {
+      ...(req.cwd ? { cwd: req.cwd } : {}),
+      ...(workspaceKey ? { workspaceKey } : {})
+    });
+    const initialPlan: PlanRecord = synced.plan;
+    const obsoleteRunIds = synced.obsoleteRunIdsToCancel;
+
+    const cancelledRunIds: string[] = [];
+    const remainingObsoleteIds: string[] = [];
+    let cancelledQueuedAny = false;
+
+    // Dequeue all doomed queued runs synchronously FIRST (with pump deferred) so
+    // terminating an active running step never dispatches a doomed queued step into a freed slot.
+    for (const runId of obsoleteRunIds) {
+      const syncQueued = this.cancelQueuedRunSync(runId, { deferPump: true });
+      if (syncQueued) {
+        cancelledQueuedAny = true;
+        if (syncQueued.cancelled) {
+          cancelledRunIds.push(runId);
+        }
+      } else {
+        remainingObsoleteIds.push(runId);
+      }
+    }
+
+    return {
+      plan: initialPlan,
+      completeCancellation: async () => {
+        let plan = initialPlan;
+        if (cancelledQueuedAny && remainingObsoleteIds.length === 0) {
+          this.pump();
+        }
+        if (remainingObsoleteIds.length > 0) {
+          const runningResults = await Promise.all(
+            remainingObsoleteIds.map(async (runId) => {
+              try {
+                const res = await this.cancel(runId);
+                return res.cancelled ? runId : undefined;
+              } catch {
+                return undefined;
+              }
+            })
+          );
+          for (const cancelledId of runningResults) {
+            if (cancelledId) {
+              cancelledRunIds.push(cancelledId);
+            }
+          }
+          if (cancelledQueuedAny) {
+            this.pump();
+          }
+        }
+
+        if (cancelledRunIds.length > 0) {
+          plan =
+            this.store.recordPlanRevisionCancelledRuns(
+              plan.planId,
+              plan.revision,
+              cancelledRunIds
+            ) ?? plan;
+        } else {
+          plan = this.store.getPlan(plan.planId) ?? plan;
+        }
+
+        this.notify({
+          type: "plan_updated",
+          timestamp: new Date().toISOString(),
+          planId: plan.planId,
+          plan
+        });
+
+        return { plan, cancelledRunIds };
+      }
+    };
+  }
+
   public async syncPlan(
     req: SyncPlanRequest
   ): Promise<{ plan: PlanRecord; cancelledRunIds: string[] }> {
-    this.onActivity?.();
-    const workspaceKey = req.cwd ? resolveWorkspaceKey(req.cwd).workspaceKey : undefined;
-    let plan: PlanRecord | undefined;
-    let obsoleteRunIds: string[] = [];
-
-    if (req.plan) {
-      plan = this.store.upsertPlanDeclaration(req.plan, {
-        ...(req.cwd ? { cwd: req.cwd } : {}),
-        ...(workspaceKey ? { workspaceKey } : {})
-      });
-    }
-
-    if (req.planPatch) {
-      const targetPlanId = req.planPatch.planId ?? req.planId ?? plan?.planId;
-      if (!targetPlanId) {
-        throw new SubmuxError(
-          "INVALID_REQUEST",
-          "planId is required when applying planPatch without an inline plan declaration.",
-          400
-        );
-      }
-      const patched = this.store.applyPlanPatch(targetPlanId, req.planPatch);
-      plan = patched.plan;
-      obsoleteRunIds = patched.obsoleteRunIdsToCancel;
-    }
-
-    if (!plan) {
-      throw new SubmuxError(
-        "INVALID_REQUEST",
-        "Either plan or planPatch must be provided to syncPlan().",
-        400
-      );
-    }
-
-    const cancelledRunIds: string[] = [];
-    for (const runId of obsoleteRunIds) {
-      try {
-        const res = await this.cancel(runId);
-        if (res.cancelled) {
-          cancelledRunIds.push(runId);
-        }
-      } catch {
-        // Ignore already-terminal race during batch cancellation.
-      }
-    }
-
-    if (cancelledRunIds.length > 0) {
-      plan =
-        this.store.recordPlanRevisionCancelledRuns(plan.planId, plan.revision, cancelledRunIds) ??
-        plan;
-    } else {
-      plan = this.store.getPlan(plan.planId) ?? plan;
-    }
-
-    this.notify({
-      type: "plan_updated",
-      timestamp: new Date().toISOString(),
-      planId: plan.planId,
-      plan
-    });
-
-    return { plan, cancelledRunIds };
+    const tx = this.beginSyncPlanSync(req);
+    return tx.completeCancellation();
   }
 
   public getSnapshot(): DaemonSnapshot {
@@ -613,6 +684,67 @@ export class RunScheduler {
     });
   }
 
+  private cancelQueuedRunSync(
+    runId: string,
+    opts?: { deferPump?: boolean }
+  ): CancelResult | undefined {
+    const queueIndex = this.queue.findIndex((item) => item.runId === runId);
+    if (queueIndex === -1) {
+      return undefined;
+    }
+    const [dequeued] = this.queue.splice(queueIndex, 1);
+    this.queuedWaitReasons.delete(runId);
+    const finishedAtMs = Date.now();
+    const finishedAt = new Date(finishedAtMs).toISOString();
+    const queuedMs = dequeued ? Math.max(0, finishedAtMs - dequeued.enqueuedAtMs) : 0;
+    const timing: RunTiming = {
+      ...(dequeued?.routingDecision ? { decisionMs: dequeued.routingDecision.decisionMs } : {}),
+      queuedMs,
+      totalMs: queuedMs
+    };
+    const updated = this.store.updateRun(runId, {
+      status: "cancelled",
+      finishedAt,
+      queuePosition: undefined,
+      waitReason: undefined,
+      timing,
+      errorCode: "CANCELLED",
+      errorMessage: "Run cancelled while queued."
+    });
+    try {
+      this.telemetry?.recordRunOutcome(updated);
+    } catch {
+      // Never allow telemetry failure to interrupt cancellation.
+    }
+    const ev = this.store.appendEvent(runId, {
+      type: "error",
+      message: "Run cancelled while queued.",
+      data: { code: "CANCELLED", phase: "queued" }
+    });
+
+    this.notify({
+      type: "run_event",
+      timestamp: ev.timestamp,
+      runId,
+      sessionId: updated.sessionId,
+      event: ev
+    });
+    this.notify({
+      type: "run_finished",
+      timestamp: finishedAt,
+      runId,
+      sessionId: updated.sessionId,
+      run: updated
+    });
+
+    if (!opts?.deferPump) {
+      // Cancelling a queued write run might unblock a later queued write on a conflicting root.
+      this.pump();
+    }
+
+    return { run: updated, cancelled: true, alreadyTerminal: false };
+  }
+
   /**
    * Atomically cancels either a `queued` run (guaranteed 0 execution starts) or
    * a `running` run (SIGTERM -> grace -> SIGKILL process group) (Invariant 5).
@@ -621,57 +753,9 @@ export class RunScheduler {
     this.onActivity?.();
 
     // 1. Queued run: atomic synchronous dequeue -> 0 execution starts guaranteed.
-    const queueIndex = this.queue.findIndex((item) => item.runId === runId);
-    if (queueIndex !== -1) {
-      const [dequeued] = this.queue.splice(queueIndex, 1);
-      this.queuedWaitReasons.delete(runId);
-      const finishedAtMs = Date.now();
-      const finishedAt = new Date(finishedAtMs).toISOString();
-      const queuedMs = dequeued ? Math.max(0, finishedAtMs - dequeued.enqueuedAtMs) : 0;
-      const timing: RunTiming = {
-        ...(dequeued?.routingDecision ? { decisionMs: dequeued.routingDecision.decisionMs } : {}),
-        queuedMs,
-        totalMs: queuedMs
-      };
-      const updated = this.store.updateRun(runId, {
-        status: "cancelled",
-        finishedAt,
-        queuePosition: undefined,
-        waitReason: undefined,
-        timing,
-        errorCode: "CANCELLED",
-        errorMessage: "Run cancelled while queued."
-      });
-      try {
-        this.telemetry?.recordRunOutcome(updated);
-      } catch {
-        // Never allow telemetry failure to interrupt cancellation.
-      }
-      const ev = this.store.appendEvent(runId, {
-        type: "error",
-        message: "Run cancelled while queued.",
-        data: { code: "CANCELLED", phase: "queued" }
-      });
-
-      this.notify({
-        type: "run_event",
-        timestamp: ev.timestamp,
-        runId,
-        sessionId: updated.sessionId,
-        event: ev
-      });
-      this.notify({
-        type: "run_finished",
-        timestamp: finishedAt,
-        runId,
-        sessionId: updated.sessionId,
-        run: updated
-      });
-
-      // Cancelling a queued write run might unblock a later queued write on a conflicting root.
-      this.pump();
-
-      return { run: updated, cancelled: true, alreadyTerminal: false };
+    const queuedCancelled = this.cancelQueuedRunSync(runId);
+    if (queuedCancelled) {
+      return queuedCancelled;
     }
 
     // 2. Running run: abort signal + SIGTERM -> grace -> SIGKILL process group.
@@ -721,7 +805,7 @@ export class RunScheduler {
     const maxConcurrent = this.config.concurrency.maxConcurrent;
     const serializeWrites = this.config.concurrency.serializeSameWorkspaceWrites;
 
-    while (this.running.size < maxConcurrent) {
+    while (this.config.enabled && this.running.size < maxConcurrent) {
       let dispatched = false;
       const blockedWriteClaims: WriteLockClaim[] = [];
       const blockedSessionIds = new Set<string>();

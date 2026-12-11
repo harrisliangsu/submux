@@ -22,10 +22,13 @@ import {
   type BackendProbeResult,
   type CapabilityCatalogSnapshot,
   type DaemonLock,
+  type EnqueueRunRequest,
   type PlanRecord,
+  type PlanStepStatus,
   type RunExecutor,
   type SchedulerNotification,
-  type SubmuxConfig
+  type SubmuxConfig,
+  type TaskScenario
 } from "../shared/types.js";
 import { isSmartDispatchRequest, previewAutoRoute, routeAutoTask } from "./auto-router.js";
 import { seedFreshConfigFromProbes } from "./config-seed.js";
@@ -42,11 +45,178 @@ import {
 import { clampPermission } from "./policy.js";
 import { runRoutingReplay } from "./replay.js";
 import { RunScheduler } from "./scheduler.js";
-import { RunStore } from "./store.js";
+import { MAX_PLAN_STEPS, resolveSingleTargetPlanId, RunStore } from "./store.js";
 import { TelemetryLedger } from "./telemetry.js";
 
 const LOOPBACK_HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
+
+interface PreviewedPlanAndStep {
+  effectivePlanId?: string;
+  targetPaths?: string[];
+  writePaths?: string[];
+  writePathsBaseDir?: string;
+  scenario?: TaskScenario;
+}
+
+function previewPlanAndStepForEnqueue(
+  scheduler: RunScheduler,
+  parsed: EnqueueRunRequest,
+  preallocatedPlanId?: string,
+  requireExistingPlan?: boolean
+): PreviewedPlanAndStep {
+  const effectivePlanId = resolveSingleTargetPlanId(parsed, preallocatedPlanId);
+  const existingPlan = effectivePlanId ? scheduler.getPlan(effectivePlanId) : undefined;
+
+  if (requireExistingPlan && effectivePlanId && !existingPlan) {
+    throw new SubmuxError(
+      "INVALID_REQUEST",
+      `Plan '${effectivePlanId}' was closed or removed before run dispatch.`,
+      409,
+      { planId: effectivePlanId }
+    );
+  }
+
+  if (parsed.planPatch && !parsed.plan) {
+    if (!effectivePlanId) {
+      throw new SubmuxError(
+        "INVALID_REQUEST",
+        "planId is required when applying planPatch without an inline plan declaration.",
+        400
+      );
+    }
+    if (!existingPlan) {
+      throw new SubmuxError("INVALID_REQUEST", `Plan '${effectivePlanId}' does not exist.`, 404, {
+        planId: effectivePlanId
+      });
+    }
+  }
+
+  // Pre-validate total step ceiling (including implicit step creation) before mutating store or cancelling active runs.
+  const knownStepIds = new Set<string>(existingPlan?.steps.map((s) => s.stepId) ?? []);
+  if (parsed.plan) {
+    for (const s of parsed.plan.steps) {
+      knownStepIds.add(s.stepId.trim());
+    }
+  }
+  if (parsed.planPatch?.appendSteps) {
+    for (const s of parsed.planPatch.appendSteps) {
+      knownStepIds.add(s.stepId.trim());
+    }
+  }
+  if (effectivePlanId && parsed.stepId && (existingPlan || parsed.plan)) {
+    knownStepIds.add(parsed.stepId.trim());
+  }
+  const effectiveStepCeiling = Math.max(MAX_PLAN_STEPS, existingPlan?.steps.length ?? 0);
+  if (knownStepIds.size > effectiveStepCeiling) {
+    throw new SubmuxError(
+      "INVALID_REQUEST",
+      `Plan '${effectivePlanId ?? "new"}' exceeds maximum limit of ${MAX_PLAN_STEPS} steps (${knownStepIds.size}).`,
+      400,
+      { stepCount: knownStepIds.size, maxSteps: MAX_PLAN_STEPS }
+    );
+  }
+
+  if (!effectivePlanId || !parsed.stepId) {
+    return { ...(effectivePlanId ? { effectivePlanId } : {}) };
+  }
+
+  const targetStepId = parsed.stepId.trim();
+  const existingStep = existingPlan?.steps.find((s) => s.stepId === targetStepId);
+  let targetPaths: string[] | undefined =
+    existingStep && existingStep.targetPaths.length > 0 ? existingStep.targetPaths : undefined;
+  let writePaths: string[] | undefined =
+    existingStep && existingStep.writePaths.length > 0 ? existingStep.writePaths : undefined;
+  let writePathsBaseDir: string | undefined = existingStep?.writePathsNormalized
+    ? existingPlan?.workspaceKey
+    : existingPlan?.cwd;
+  let scenario: TaskScenario | undefined = existingStep?.scenario;
+  let stepStatus: PlanStepStatus | undefined = existingStep?.status;
+
+  if (parsed.plan) {
+    for (const declStep of parsed.plan.steps) {
+      if (declStep.stepId.trim() !== targetStepId) continue;
+      if (declStep.targetPaths !== undefined) {
+        targetPaths =
+          declStep.targetPaths.length > 0 ? [...new Set(declStep.targetPaths)] : undefined;
+      }
+      if (declStep.writePaths !== undefined) {
+        writePaths = declStep.writePaths.length > 0 ? [...new Set(declStep.writePaths)] : undefined;
+        writePathsBaseDir = parsed.cwd;
+      }
+      if (declStep.scenario !== undefined) {
+        scenario = declStep.scenario;
+      }
+      stepStatus = declStep.status ?? stepStatus ?? "planned";
+    }
+  }
+
+  if (parsed.planPatch) {
+    if (parsed.planPatch.updateSteps) {
+      for (const updStep of parsed.planPatch.updateSteps) {
+        if (updStep.stepId.trim() !== targetStepId) continue;
+        if (updStep.targetPaths !== undefined) {
+          targetPaths =
+            updStep.targetPaths.length > 0 ? [...new Set(updStep.targetPaths)] : undefined;
+        }
+        if (updStep.writePaths !== undefined) {
+          writePaths = updStep.writePaths.length > 0 ? [...new Set(updStep.writePaths)] : undefined;
+          writePathsBaseDir = parsed.cwd;
+        }
+        if (updStep.scenario !== undefined) {
+          scenario = updStep.scenario;
+        }
+        if (updStep.status !== undefined) {
+          stepStatus = updStep.status;
+        }
+      }
+    }
+    if (parsed.planPatch.appendSteps) {
+      for (const appStep of parsed.planPatch.appendSteps) {
+        if (appStep.stepId.trim() !== targetStepId) continue;
+        if (appStep.targetPaths !== undefined) {
+          targetPaths =
+            appStep.targetPaths.length > 0 ? [...new Set(appStep.targetPaths)] : undefined;
+        }
+        if (appStep.writePaths !== undefined) {
+          writePaths = appStep.writePaths.length > 0 ? [...new Set(appStep.writePaths)] : undefined;
+          writePathsBaseDir = parsed.cwd;
+        }
+        if (appStep.scenario !== undefined) {
+          scenario = appStep.scenario;
+        }
+        stepStatus = appStep.status ?? stepStatus ?? "planned";
+      }
+    }
+    if (parsed.planPatch.skipStepIds?.some((id) => id.trim() === targetStepId)) {
+      stepStatus = "skipped";
+    }
+    if (parsed.planPatch.supersedeStepIds?.some((id) => id.trim() === targetStepId)) {
+      stepStatus = "superseded";
+    }
+  }
+
+  if (stepStatus === "skipped" || stepStatus === "superseded") {
+    throw new SubmuxError(
+      "INVALID_REQUEST",
+      `Cannot dispatch run for plan step '${targetStepId}' because its status is '${stepStatus}'.`,
+      409,
+      {
+        planId: effectivePlanId,
+        stepId: targetStepId,
+        stepStatus
+      }
+    );
+  }
+
+  return {
+    effectivePlanId,
+    ...(targetPaths ? { targetPaths } : {}),
+    ...(writePaths ? { writePaths } : {}),
+    ...(writePaths && writePathsBaseDir ? { writePathsBaseDir } : {}),
+    ...(scenario ? { scenario } : {})
+  };
+}
 
 export type DaemonShutdownReason = "manual" | "idle" | "signal";
 
@@ -631,45 +801,14 @@ export class DaemonServer {
         }
         const parsed = EnqueueRunRequestSchema.parse(raw);
 
-        let syncedPlan: PlanRecord | undefined;
-        let syncedCancelledRunIds: string[] = [];
-        if (parsed.plan || parsed.planPatch) {
-          const synced = await this.scheduler.syncPlan({
-            cwd: parsed.cwd,
-            ...(parsed.planId ? { planId: parsed.planId } : {}),
-            ...(parsed.plan ? { plan: parsed.plan } : {}),
-            ...(parsed.planPatch ? { planPatch: parsed.planPatch } : {})
-          });
-          syncedPlan = synced.plan;
-          syncedCancelledRunIds = synced.cancelledRunIds;
+        let currentConfig = this.scheduler.getConfig();
+        if (!currentConfig.enabled) {
+          throw new SubmuxError(
+            "SUBMUX_DISABLED",
+            "submux is currently disabled in configuration.",
+            403
+          );
         }
-
-        const effectivePlanId = syncedPlan?.planId ?? parsed.planId;
-        const declaredStep =
-          effectivePlanId && parsed.stepId
-            ? this.scheduler
-                .getPlan(effectivePlanId)
-                ?.steps.find((s) => s.stepId === parsed.stepId)
-            : undefined;
-        const effectiveTargetPaths =
-          parsed.targetPaths ??
-          (declaredStep && declaredStep.targetPaths.length > 0
-            ? declaredStep.targetPaths
-            : undefined);
-        const effectiveWritePaths =
-          parsed.writePaths ??
-          (declaredStep && declaredStep.writePaths.length > 0
-            ? declaredStep.writePaths
-            : undefined);
-        const effectiveTaskScenario = parsed.taskScenario ?? declaredStep?.scenario;
-
-        const routingRequest = {
-          ...parsed,
-          ...(effectivePlanId ? { planId: effectivePlanId } : {}),
-          ...(effectiveTargetPaths ? { targetPaths: effectiveTargetPaths } : {}),
-          ...(effectiveWritePaths ? { writePaths: effectiveWritePaths } : {}),
-          ...(effectiveTaskScenario ? { taskScenario: effectiveTaskScenario } : {})
-        };
 
         let inheritedProfileId: string | undefined;
         if (parsed.sessionId) {
@@ -685,7 +824,32 @@ export class DaemonServer {
           inheritedProfileId = session.profileId;
         }
 
-        let currentConfig = this.scheduler.getConfig();
+        const preallocatedPlanId =
+          parsed.plan && !parsed.plan.planId && !parsed.planId && !parsed.planPatch?.planId
+            ? `plan_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`
+            : undefined;
+        const previewed = previewPlanAndStepForEnqueue(
+          this.scheduler,
+          parsed,
+          preallocatedPlanId
+        );
+
+        const effectivePlanId = previewed.effectivePlanId;
+        const hadExistingPlanAtStart = Boolean(
+          effectivePlanId && this.scheduler.getPlan(effectivePlanId)
+        );
+        const initialTargetPaths = parsed.targetPaths ?? previewed.targetPaths;
+        const initialWritePaths = parsed.writePaths ?? previewed.writePaths;
+        const effectiveTaskScenario = parsed.taskScenario ?? previewed.scenario;
+
+        const routingRequest = {
+          ...parsed,
+          ...(effectivePlanId ? { planId: effectivePlanId } : {}),
+          ...(initialTargetPaths ? { targetPaths: initialTargetPaths } : {}),
+          ...(initialWritePaths ? { writePaths: initialWritePaths } : {}),
+          ...(effectiveTaskScenario ? { taskScenario: effectiveTaskScenario } : {})
+        };
+
         let probeLookup = this.getBackendProbe;
         let allProbes: Record<string, BackendProbeResult> | undefined;
         if (!probeLookup && this.adapters) {
@@ -779,6 +943,75 @@ export class DaemonServer {
           resolvedPolicy.permission = finalPermission;
         }
 
+        // Re-verify session and target step non-obsolescence right before committing any
+        // piggybacked plan/planPatch so failed requests never mutate plans or kill active runs.
+        if (parsed.sessionId && !this.store.getSession(parsed.sessionId)) {
+          throw new SubmuxError(
+            "SESSION_NOT_FOUND",
+            `Session '${parsed.sessionId}' does not exist.`,
+            404,
+            { sessionId: parsed.sessionId }
+          );
+        }
+        const refreshedPreview = previewPlanAndStepForEnqueue(
+          this.scheduler,
+          parsed,
+          preallocatedPlanId,
+          hadExistingPlanAtStart
+        );
+        let finalTargetPaths = parsed.targetPaths ?? refreshedPreview.targetPaths;
+        let finalWritePaths = parsed.writePaths ?? refreshedPreview.writePaths;
+        let finalWritePathsBaseDir =
+          parsed.writePaths === undefined ? refreshedPreview.writePathsBaseDir : undefined;
+
+        // Atomically commit plan/planPatch AND enqueue the run in the same synchronous tick
+        // BEFORE awaiting process termination so concurrent config toggles never leave partial mutations.
+        let syncTx: ReturnType<RunScheduler["beginSyncPlanSync"]> | undefined;
+        if (parsed.plan || parsed.planPatch) {
+          syncTx = this.scheduler.beginSyncPlanSync({
+            cwd: parsed.cwd,
+            ...(effectivePlanId ? { planId: effectivePlanId } : {}),
+            ...(parsed.plan
+              ? {
+                  plan:
+                    !parsed.plan.planId && effectivePlanId
+                      ? { ...parsed.plan, planId: effectivePlanId }
+                      : parsed.plan
+                }
+              : {}),
+            ...(parsed.planPatch
+              ? {
+                  planPatch:
+                    !parsed.planPatch.planId && effectivePlanId
+                      ? { ...parsed.planPatch, planId: effectivePlanId }
+                      : parsed.planPatch
+                }
+              : {})
+          });
+
+          const committedPlan = syncTx.plan;
+          if (parsed.stepId && committedPlan) {
+            const committedStep = committedPlan.steps.find(
+              (s) => s.stepId === parsed.stepId!.trim()
+            );
+            if (parsed.targetPaths === undefined) {
+              finalTargetPaths =
+                committedStep && committedStep.targetPaths.length > 0
+                  ? committedStep.targetPaths
+                  : undefined;
+            }
+            if (parsed.writePaths === undefined) {
+              finalWritePaths =
+                committedStep && committedStep.writePaths.length > 0
+                  ? committedStep.writePaths
+                  : undefined;
+              finalWritePathsBaseDir = committedStep?.writePathsNormalized
+                ? committedPlan.workspaceKey
+                : committedPlan.cwd;
+            }
+          }
+        }
+
         const enqueued = this.scheduler.enqueue({
           prompt: parsed.prompt,
           cwd: parsed.cwd,
@@ -794,14 +1027,30 @@ export class DaemonServer {
           ...(parsed.batchId !== undefined ? { batchId: parsed.batchId } : {}),
           ...(effectivePlanId !== undefined ? { planId: effectivePlanId } : {}),
           ...(parsed.stepId !== undefined ? { stepId: parsed.stepId } : {}),
-          ...(effectiveTargetPaths !== undefined ? { targetPaths: effectiveTargetPaths } : {}),
-          ...(effectiveWritePaths !== undefined ? { writePaths: effectiveWritePaths } : {}),
+          ...(hadExistingPlanAtStart || Boolean(parsed.plan || parsed.planPatch)
+            ? { requireExistingPlan: true }
+            : {}),
+          ...(finalTargetPaths !== undefined ? { targetPaths: finalTargetPaths } : {}),
+          ...(finalWritePaths !== undefined ? { writePaths: finalWritePaths } : {}),
+          ...(finalWritePaths !== undefined && finalWritePathsBaseDir
+            ? { writePathsBaseDir: finalWritePathsBaseDir }
+            : {}),
+          ...(parsed.writePaths === undefined && finalWritePaths !== undefined
+            ? { usedInheritedStepWritePaths: true }
+            : {}),
           ...(parsed.timeoutMs !== undefined ? { timeoutMs: parsed.timeoutMs } : {}),
           ...(parsed.idleTimeoutMs !== undefined
             ? { idleTimeoutMs: parsed.idleTimeoutMs }
             : {})
         });
 
+        let syncedCancelledRunIds: string[] = [];
+        if (syncTx) {
+          const completedSync = await syncTx.completeCancellation();
+          syncedCancelledRunIds = completedSync.cancelledRunIds;
+        }
+
+        const latestRun = this.scheduler.getRun(enqueued.run.runId) ?? enqueued.run;
         const latestPlan = effectivePlanId ? this.scheduler.getPlan(effectivePlanId) : undefined;
 
         const shouldWait = !parsed.async && parsed.waitMs !== undefined && parsed.waitMs > 0;
@@ -838,6 +1087,7 @@ export class DaemonServer {
 
         sendJson(res, 201, {
           ...enqueued,
+          run: latestRun,
           ...(latestPlan ? { plan: latestPlan } : {}),
           ...(syncedCancelledRunIds.length > 0
             ? { cancelledRunIds: syncedCancelledRunIds }
