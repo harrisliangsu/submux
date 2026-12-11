@@ -55,9 +55,11 @@ Pushing a `v*` tag triggers [`.github/workflows/release.yml`](../.github/workflo
 3. Packs `submux-<version>.tgz` via `npm pack`.
 4. Assembles bilingual release notes (Chinese first, English second) via `scripts/release-notes.mjs`.
 5. Creates or updates the GitHub Release `v<version>` with `submux-<version>.tgz` attached.
+6. If the repository secret `NPM_TOKEN` is configured, automatically runs `npm publish --provenance --access public` to `https://registry.npmjs.org`.
 
-To publish to npm manually after the GitHub Release is live:
+To publish to npm manually after the GitHub Release is live (`package.json` already pins `publishConfig.registry` to `https://registry.npmjs.org/`):
 
 ```bash
+npm login --registry=https://registry.npmjs.org
 npm publish --registry=https://registry.npmjs.org
 ```

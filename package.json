@@ -1,8 +1,12 @@
 {
   "name": "submux",
   "version": "0.6.0",
-  "description": "Cross-host MCP Subagent Router & Concurrency Control Plane",
+  "description": "Stop burning flagship quota on routine tasks — route subagents across Claude Code, Codex, OpenCode & 6 more local AI CLIs by task difficulty with 5-tier Cost-Performance routing and embedded MCP App / Web UI",
   "author": "Harris Su",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
   "homepage": "https://github.com/harrisliangsu/submux#readme",
   "repository": {
     "type": "git",
@@ -49,6 +53,7 @@
     "typecheck:ui": "tsc --noEmit -p ui/tsconfig.json",
     "typecheck": "npm run typecheck:core && npm run typecheck:ui",
     "check:docs": "node scripts/check-docs.mjs",
+    "prepublishOnly": "npm run check:docs && npm run typecheck && npm run build && npm test",
     "test": "vitest run",
     "test:watch": "vitest"
   },

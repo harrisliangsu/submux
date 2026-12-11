@@ -5,8 +5,8 @@
 <h1 align="center">submux</h1>
 
 <p align="center">
-  <b>코딩, 코드 리뷰, 탐색, 테스트 하위 작업을 로컬의 여러 AI CLI 에이전트로 하나의 컨트롤 플레인에서 최적 라우팅합니다.</b><br>
-  내장 MCP App과 Localhost Web UI를 함께 제공하는 오픈소스 MCP 서브에이전트 라우터 및 동시성 스케줄러.
+  <b>단순한 하위 작업에 플래그십 한도와 최고 추론 깊이를 낭비하지 마세요.</b><br>
+  하나의 대화에서 로컬에 로그인된 <b>Claude Code · Codex · OpenCode 등 9개 AI CLI</b>를 작업 난이도에 맞춰 자동 라우팅 — 내장 MCP App &amp; Localhost Web UI 제공.
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/routing-console.png" width="760" alt="submux 스마트 라우팅 콘솔: 5단계 가성비 티어, 후보 풀 관리, 공개 벤치마크 순위">
+  <img src="docs/images/demo.gif" width="800" alt="submux 24초 실기 데모: 5단계 가성비 스마트 라우팅, 실시간 라우트 시뮬레이터, 9개 CLI 후보 풀 및 Pareto 가지치기, 큐 캐시 지표와 실행 로그">
 </p>
 
 - **하나의 로컬 데몬으로 모든 호스트 연결** — **Antigravity**, **Codex CLI**, **Claude Code**, **Cursor**, **OpenCode**, **Pi / OMP** 및 모든 표준 stdio MCP 클라이언트를 단일 `submuxd`로 연결해 동시성 한도, FIFO 큐, 동일 워크스페이스 쓰기 직렬화를 통합 관리합니다.
@@ -44,23 +44,32 @@
 
 ---
 
-## 빠른 시작
+## 빠른 시작 (빌드 없이 원라인 설치)
 
-**Node.js 22 이상**이 필요합니다.
+**Node.js 22 이상**이 필요합니다. 사전 빌드된 GitHub Release 패키지로 바로 설치할 수 있습니다.
 
 ```bash
-# 호스트 에이전트 자동 연결 (--dry-run으로 미리보기 가능)
-npx submux init --target antigravity
-npx submux init --target codex
-npx submux init --target claude
-npx submux init --target cursor
+# 1. 최신 사전 빌드 릴리스 전역 설치 (클론·빌드 불필요)
+npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
 
-# 환경 진단 및 로컬 Web 콘솔 열기
-npx submux doctor
-npx submux ui
+# 2. 호스트 에이전트 연결 (antigravity | codex | claude | cursor | all; --dry-run 미리보기 가능)
+submux init --target all --local
+
+# 3. 환경 진단 및 로컬 Web 콘솔 열기
+submux doctor && submux ui
 ```
 
 OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi 및 일반 MCP 클라이언트 연동은 [docs/host-setup.md](docs/host-setup.md)(영문)를 참고하세요.
+
+### 정직한 벤치마크 비교 (4개 과제 · 동일 조건)
+
+| 구성 | 후보 풀 | 4개 과제 완료율 | 총 소요 시간 | 출력 토큰 | 정규화 비용 |
+|---|---:|---:|---:|---:|---:|
+| 단일 플래그십 (`xhigh`) 기준선 | `1` 모델 | `100% (4/4)` | `1,062s` | `213.4k` | `1.00x` |
+| 무필터 멀티 에이전트 풀 (`v0.5`) | `397` 조합 | `50% (2/4)` | `724s` *(2건 실패)* | — | — |
+| **submux `v0.6` (`Balanced`, Codex 풀)** | **`8`개 정선 조합** | **`100% (4/4)`** | **`226s` (`4.7x` 빠름)** | **`11.2k` (`-94.7%`)** | **`0.19x` (`-81.1%`)** |
+
+> **투명한 설명**: 라우터 자체가 단일 모델을 마법처럼 저렴하게 만들지는 않습니다. 단순 조회·반복 코딩에서 `xhigh` 과잉 추론을 막고, 캐시 히트율 `75%–93%`의 특화 CLI로 분배하며, Top-2 + Pareto 가지치기로 구세대 모델 노이즈를 제거한 결과입니다.
 
 ---
 
