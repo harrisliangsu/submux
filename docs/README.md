@@ -9,8 +9,8 @@ Maintained documentation map for **submux**. Update the topic document that owns
 | Document | Owns |
 |---|---|
 | [features.md](features.md) | Complete feature specification: orthogonal policies, 3-layer Candidate Pool, 5-tier quantitative engine, concurrency locks, observability, and dual-mode UI |
-| [supported-agents.md](supported-agents.md) | All 9 Agent CLI backends: binary detection, 3-tier auth readiness, permission isolation honesty, model catalog probing, and streaming parsers |
-| [host-setup.md](host-setup.md) | Multi-host integration guide for Antigravity, Codex CLI, Claude Code, Cursor, OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi, and generic stdio MCP clients |
+| [supported-agents.md](supported-agents.md) | All 7 Phase 1 Agent CLI backends (`agy`, `codex`, `kimi`, `grok`, `opencode`, `pi`, `qoder`): binary detection, 3-tier auth readiness, permission honesty, and streaming parsers |
+| [host-setup.md](host-setup.md) | Multi-host integration guide for Antigravity/`agy`, Codex, Kimi Code, Grok Build, OpenCode, and generic stdio MCP clients |
 | [reference.md](reference.md) | CLI commands, MCP model-visible & app-only tool contracts, `~/.submux/config.json` schema, and loopback HTTP/SSE endpoints |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Deep technical design, process topology, scheduler state machine, and security boundary architecture |
 | [development.md](development.md) | Local development workflow, test suite layout, single-file UI bundling, localization (`ui/src/i18n.ts`), and verification standards |

@@ -30,7 +30,7 @@ npm pack --dry-run     # Preview exact npm tarball contents before releasing
 ### Local Host Linking & Live Debugging
 
 ```bash
-# Link your local build into Antigravity, Codex, Claude Code, or Cursor (non-destructive merge)
+# Link your local build into Antigravity/agy, Codex, Kimi Code, Grok Build, or OpenCode (non-destructive merge)
 node dist/cli/index.js init --target antigravity --local
 
 # Inspect live daemon & probed backends
@@ -48,7 +48,7 @@ node dist/cli/index.js ui
 |---|---|
 | `src/shared/` | Zod config/RPC schemas (`schema.ts`), types (`types.ts`), shared 3-layer candidate pool (`candidate-pool.ts`), quantitative routing scorer (`routing-score.ts`), SSRF-safe public fetch (`http-fetch.ts`) |
 | `src/daemon/` | Single local daemon (`server.ts`), lifecycle & lockfile (`lifecycle.ts`), concurrency scheduler (`scheduler.ts`), workspace locks (`workspace-lock.ts`), atomic store (`store.ts`), smart router (`auto-router.ts`), decision engine (`decision-engine.ts`), capability catalog (`capability-catalog.ts`), telemetry ledger (`telemetry.ts`), replay eval (`replay.ts`) |
-| `src/adapters/` | `BackendAdapter` interface, registry, shared `shell: false` process utils, and 9 Agent CLI adapters |
+| `src/adapters/` | `BackendAdapter` interface, registry, shared `shell: false` process utils, and 7 Agent CLI adapters |
 | `src/mcp/` | Thin stdio MCP proxy (`server.ts`, `daemon-client.ts`) exposing 5 model-visible tools, 14 app-only tools, and `ui://submux/app.html` |
 | `src/cli/` | `submux` CLI entrypoint (`index.ts`) and idempotent multi-host installer (`init.ts`) |
 | `ui/` | React + Vite single-file console (`App.tsx`, `views/`, `transport/`, `i18n.ts`, `styles.css`) |

@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>別再把旗艦模型與滿血思考深度浪費在簡單子任務上。</b><br>
-  在一個對話中自動排程本機已登入的 <b>Claude Code、Codex、OpenCode 等 9 款 AI CLI</b>，依任務難度精準配對模型與思考深度——內建原生 MCP App 與 Localhost Web 控制台。
+  在一個對話中自動排程本機已登入的 <b>Antigravity (`agy`)、Codex、Kimi Code、Grok Build、OpenCode、Pi、Qoder</b> 7 款 AI CLI，依任務難度精準配對模型與思考深度——內建原生 MCP App 與 Localhost Web 控制台。
 </p>
 
 <p align="center">
@@ -31,12 +31,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="800" alt="submux 24 秒實機演示：五檔性價比智慧路由、即時路由試測、9 款本地 AI CLI 候選池與 Pareto 深度裁剪、佇列快取指標與唯讀執行紀錄">
+  <img src="docs/images/demo.gif" width="800" alt="submux 實機演示：五檔性價比智慧路由、即時路由試測、7 款本地 AI CLI 候選池與 Top-4 可調重置、佇列快取指標與唯讀執行紀錄、5 宿主接入">
 </p>
 
-- **單一本地常駐程式，串聯所有宿主**——將 **Antigravity**、**Codex CLI**、**Claude Code**、**Cursor**、**OpenCode**、**Pi / OMP** 或任何標準 stdio MCP 用戶端連接至同一個 `submuxd`，統一管理並行上限、FIFO 排隊與工作區寫入互斥鎖。
-- **內建 9 款 Agent CLI 後端與真實登入狀態檢測**——自動識別「已就緒」「未登入供應商」「未安裝」「執行異常」，涵蓋 Codex CLI、Claude Code、Pi、OMP、OpenCode、Gemini CLI、Kimi Code、Qwen Code 與 Qoder CLI。
-- **三層候選池精選 + 五檔量化性價比引擎**——可依 Agent、同供應商 Top-N 模型與 Pareto 裁剪後的思考深度逐層開關，並在**省錢優先 / 速度優先 / 均衡性價比 / 效果優先 / 旗艦拉滿**之間量化調校。
+- **單一本地常駐程式，串聯 5 組主流宿主**——將 **Antigravity / `agy` CLI**、**Codex / Codex CLI**、**Kimi Code / Kimi Code CLI**、**Grok Build**、**OpenCode** 或任何標準 stdio MCP 用戶端連接至同一個 `submuxd`，統一管理並行上限、FIFO 排隊與工作區寫入互斥鎖。
+- **內建 7 款實機驗證的 Agent CLI 後端，真實檢測登入狀態**——自動識別「已就緒」「未登入供應商」「未安裝」「執行異常」，涵蓋 **Antigravity CLI（`agy`）**、**Codex CLI**、**Kimi Code CLI**、**Grok Build**、**OpenCode**、**Pi** 與 **Qoder CLI**。
+- **三層候選池精選 + 五檔量化性價比引擎**——在**設定 / 路由策略 / Agents** 中自由調整同供應商預設 Top-N（預設 Top 4，同時保留旗艦與次新代如 `gpt-6.2` / `gpt-6.1`）、開關 Pareto 思考深度裁剪、手動啟停單一 Agent / 模型 / 思考深度，並支援**一鍵重置回預設**；在**省錢優先 / 速度優先 / 均衡性價比 / 效果優先 / 旗艦拉滿**之間量化調校。
 - **純本地執行，零明文金鑰**——僅綁定 `127.0.0.1` 並以 `0600` 鎖檔 Bearer Token 驗證，子行程皆以 `shell: false` 啟動，不儲存任何 API 金鑰，直接沿用你本機既有的登入與訂閱。
 
 <p align="center">
@@ -50,7 +50,7 @@
 需要 **Node.js 22 或更新版本**。
 
 ```bash
-# 1. 連接宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 預覽）
+# 1. 連接宿主 Agent（antigravity | codex | kimi | grok | opencode | all；可加 --dry-run 預覽）
 npx -y submux init --target all
 
 # 2. 環境檢查並開啟本地 Web 控制台
@@ -60,16 +60,6 @@ npx -y submux doctor && npx -y submux ui
 亦可全域安裝：`npm i -g submux`，之後直接執行 `submux init --target all` 與 `submux ui`。
 
 完整多宿主設定指南請見 [docs/host-setup.md](docs/host-setup.md)（英文）。
-
-### 誠實評測對比（4 題同口徑基準）
-
-| 配置組 | 候選池規模 | 4 題完成率 | 總耗時 | 輸出 Token | 參考成本比 |
-|---|---:|---:|---:|---:|---:|
-| 單旗艦滿血（`xhigh`）對照組 | `1` 模型 | `100% (4/4)` | `1,062s` | `213.4k` | `1.00x` |
-| 全量未篩選多 Agent 池（`v0.5`） | `397` 組合 | `50% (2/4)` | `724s` *（2 題失敗）* | — | — |
-| **submux `v0.6`（均衡性價比 · Codex 池）** | **`8` 精選組合** | **`100% (4/4)`** | **`226s`（快 `4.7x`）** | **`11.2k`（`-94.7%`）** | **`0.19x`（省 `81.1%`）** |
-
-> **誠實說明**：路由層本身不會讓單一模型憑空變便宜；真實收益來自避免簡單查詢繼續燒 `xhigh` 思考深度、將任務分流至快取命中率 `75%–93%` 的專精 CLI，並以 Top-2 + Pareto 裁剪移除舊模型雜訊。
 
 ---
 
@@ -81,13 +71,17 @@ npx -y submux doctor && npx -y submux ui
 - **主 / 子協作分工**——提供**主思考 · 子執行**、**主分派 · 子全權**與**協同參與**三種分工模式。
 
 ### 三層候選池治理與五檔量化性價比
-- **逐層精細開關**——在 **Agents** 分頁可單獨開關 Agent、釘選或排除特定模型，並點擊思考深度膠囊逐項啟停。
-- **以評測數據為依據的預設精選**——依供應商取 **Top 2**（自動過濾舊代與未上榜模型），搭配 **Pareto 深度裁剪**剔除被支配或高成本低收益的思考檔位。
+- **逐層精細開關與一鍵重置**——在 **Agents** 分頁可單獨開關 Agent、釘選或排除特定模型，並點擊思考深度膠囊逐項啟停；在**設定**與**路由策略**可自訂同供應商 Top-N（`Top 1..6` 或全部）與 Pareto 深度裁剪，隨時一鍵重置回預設值。
+- **以評測數據為依據的預設精選**——依供應商預設取 **Top 4**（保留最新與次新主力如 `gpt-6.2` / `gpt-6.1`，同時自動過濾更舊世代模型），搭配 **Pareto 深度裁剪**剔除被支配或高成本低收益的思考檔位。
 - **五檔性價比調校與回放評測**——支援 `economy` / `fast` / `balanced` / `quality` / `flagship` 五檔，公開呈現權重、參考美元預算與複雜度最低能力門檻，並提供即時**路由試測**與 **16 案例回放評測**。
 - **多來源公開榜單**——可同步 **Artificial Analysis Coding Agents**、**LMArena Coding**、**SWE-bench Verified**、**LiveCodeBench** 或自訂 JSON/CSV URL。
 
 <p align="center">
-  <img src="docs/images/agents-console.png" width="760" alt="submux Agents 分頁：9 款 Agent CLI 狀態、智慧路由開關與可點擊思考深度">
+  <img src="docs/images/routing-console.png" width="760" alt="submux 智慧路由控制台：五檔性價比選擇器、候選池治理與公開榜單">
+</p>
+
+<p align="center">
+  <img src="docs/images/agents-console.png" width="760" alt="submux Agents 分頁：7 款 Agent CLI 狀態、智慧路由開關、Top-4 模型與可點擊思考深度">
 </p>
 
 ### 並行隔離、全鏈路可觀測與雙模介面
@@ -98,7 +92,16 @@ npx -y submux doctor && npx -y submux ui
   <img src="docs/images/queue-console.png" width="760" alt="submux 任務佇列分頁：並行池總覽、路由決策與唯讀對話紀錄">
 </p>
 
-**完整功能說明**（英文）：[docs/features.md](docs/features.md)。支援的 9 款 Agent CLI 與驗證矩陣：[docs/supported-agents.md](docs/supported-agents.md)。
+**完整功能說明**（英文）：[docs/features.md](docs/features.md)。支援的 5 組宿主與 7 款 Agent CLI 矩陣：[docs/supported-agents.md](docs/supported-agents.md)。
+
+---
+
+## 支援的宿主與子 Agent
+
+| 類別 | 支援清單 |
+|---|---|
+| **宿主 MCP 用戶端（5 組）** | **Antigravity / `agy` CLI**（原生 MCP App + Skill）、**Codex / Codex CLI**、**Kimi Code / Kimi Code CLI**、**Grok Build**、**OpenCode**，以及任何標準 stdio MCP 用戶端（[多宿主設定指南](docs/host-setup.md)） |
+| **子 Agent CLI 後端（7 款）** | **Antigravity CLI（`agy`）**、**Codex CLI**、**Kimi Code CLI**、**Grok Build**、**OpenCode**、**Pi**、**Qoder CLI**（[完整驗證矩陣](docs/supported-agents.md)） |
 
 ---
 

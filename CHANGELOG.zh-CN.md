@@ -4,6 +4,13 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.7.0
+
+- **聚焦一期主/子 Agent 支持边界（100% 真机端到端验证）。** 正式收敛为 **5 组主 Agent**（`Antigravity / agy CLI`、`Codex / Codex CLI`、`Kimi Code / Kimi Code CLI`、`Grok Build`、`OpenCode`，均支持 `submux init --target <host|all>` 幂等一键接入）与 **7 个子 Agent CLI**（`agy`、`codex`、`kimi`、`grok`、`opencode`、`pi`、`qoder`），移除未真机验证的适配器（`claude`、`omp`、`gemini`、`qwen`）与宿主（`claude`、`cursor`）。
+- **新增 `agy`（Antigravity CLI）与 `grok`（Grok Build）适配器。** 实现 `AgyCliAdapter`（自动聚合 `*-low/medium/high/xhigh` 思考深度变体、流式 NDJSON、`--resume` 续接与用量统计）和 `GrokCliAdapter`（真实鉴权探测 + `--output-format streaming-json` 执行），并补齐 `xAI / Grok` 供应商归类与内置能力先验。
+- **候选池默认筛选可调与一键重置默认。** 将默认同供应商 `topModelsPerProvider` 由 `2` 调升至 **`4`**（默认涵盖最新与次新代，如 `gpt-6.2-*` 与 `gpt-6.1-*`）；在 **设置** 页新增独立的「候选池与默认筛选」面板（可调 `Top 1..6` / 全部、Pareto 深度裁剪开关、以及显示当前自定义项数的一键「重置为默认」），并在 **路由策略** 页、**Agents** 顶栏与单个自定义模型行均提供一键恢复默认。
+- **控制台细节修复。** 统一「候选池」与「榜单激活池」的模型去重口径，消除计数偏差；修复英文只读对话记录步骤中的单复数格式（`1 file` / `1 tool`）。
+
 ## 0.6.0
 
 - **三层候选池精选治理（Agent × 同供应商 Top-N × Pareto 思考深度裁剪）。** 在 **Agents** 页可一键控制任意 Agent 是否参与智能路由（`routing.disabledBackends`），手动钉选或排除单个模型（`enabledForAuto` / `disabledForAuto`），并点击单个思考深度胶囊单独启停（`enabledEfforts`）。

@@ -108,10 +108,10 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
     expect(second[0]?.files.every((f) => f.action === "unchanged")).toBe(true);
   });
 
-  it("merges non-destructively into Codex, Claude Code, and Cursor configs and is idempotent on rerun", () => {
+  it("merges non-destructively into Codex, Kimi Code, Grok Build, and OpenCode configs and is idempotent on rerun", () => {
     const homeDir = makeTempHome();
 
-    // Pre-populate existing user configs across all 3 hosts.
+    // Pre-populate existing user configs across hosts.
     fs.mkdirSync(path.join(homeDir, ".codex"), { recursive: true });
     fs.writeFileSync(
       path.join(homeDir, ".codex", "config.toml"),
@@ -119,13 +119,13 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
       "utf8"
     );
 
+    fs.mkdirSync(path.join(homeDir, ".kimi-code"), { recursive: true });
     fs.writeFileSync(
-      path.join(homeDir, ".claude.json"),
+      path.join(homeDir, ".kimi-code", "mcp.json"),
       JSON.stringify(
         {
-          theme: "dark",
           mcpServers: {
-            postgres: { command: "uvx", args: ["mcp-server-postgres"] }
+            postgres: { transport: "stdio", command: "uvx", args: ["mcp-server-postgres"] }
           }
         },
         null,
@@ -134,13 +134,23 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
       "utf8"
     );
 
-    fs.mkdirSync(path.join(homeDir, ".cursor"), { recursive: true });
+    fs.mkdirSync(path.join(homeDir, ".grok"), { recursive: true });
     fs.writeFileSync(
-      path.join(homeDir, ".cursor", "mcp.json"),
+      path.join(homeDir, ".grok", "config.toml"),
+      '# keep grok\n[mcp_servers.devtools]\ncommand = "npx"\nargs = ["-y", "devtools-mcp"]\n',
+      "utf8"
+    );
+
+    fs.mkdirSync(path.join(homeDir, ".config", "opencode"), { recursive: true });
+    fs.writeFileSync(
+      path.join(homeDir, ".config", "opencode", "opencode.json"),
       JSON.stringify(
         {
-          mcpServers: {
-            linear: { command: "npx", args: ["-y", "linear-mcp"] }
+          $schema: "https://opencode.ai/config.json",
+          mcp: {
+            servers: {
+              linear: { type: "local", command: ["npx", "-y", "linear-mcp"] }
+            }
           }
         },
         null,
@@ -151,14 +161,14 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
 
     // Dry run must not mutate any files.
     const dryResults = runInit({ target: "all", homeDir, dryRun: true });
-    expect(dryResults).toHaveLength(4);
+    expect(dryResults).toHaveLength(5);
     expect(
       fs.existsSync(path.join(homeDir, ".gemini", "config", "plugins", "submux", "plugin.json"))
     ).toBe(false);
 
-    // Real install across all targets.
+    // Real install across all 5 Phase 1 targets.
     const first = runInit({ target: "all", homeDir });
-    expect(first).toHaveLength(4);
+    expect(first).toHaveLength(5);
 
     // Verify Codex preserved existing entries.
     const codexToml = fs.readFileSync(path.join(homeDir, ".codex", "config.toml"), "utf8");
@@ -167,38 +177,49 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
     expect(codexToml).toContain("[mcp_servers.submux]");
     expect(fs.existsSync(path.join(homeDir, ".codex", "skills", "submux", "SKILL.md"))).toBe(true);
 
-    // Verify Claude preserved theme + postgres MCP server.
-    const claudeJson = JSON.parse(
-      fs.readFileSync(path.join(homeDir, ".claude.json"), "utf8")
-    ) as { theme: string; mcpServers: Record<string, unknown> };
-    expect(claudeJson.theme).toBe("dark");
-    expect(claudeJson.mcpServers.postgres).toEqual({
+    // Verify Kimi Code preserved postgres MCP server.
+    const kimiJson = JSON.parse(
+      fs.readFileSync(path.join(homeDir, ".kimi-code", "mcp.json"), "utf8")
+    ) as { mcpServers: Record<string, unknown> };
+    expect(kimiJson.mcpServers.postgres).toEqual({
+      transport: "stdio",
       command: "uvx",
       args: ["mcp-server-postgres"]
     });
-    expect(claudeJson.mcpServers.submux).toEqual({
-      type: "stdio",
+    expect(kimiJson.mcpServers.submux).toEqual({
+      transport: "stdio",
       command: "npx",
       args: ["-y", "submux", "mcp"]
     });
-    expect(fs.existsSync(path.join(homeDir, ".claude", "skills", "submux", "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(homeDir, ".kimi-code", "skills", "submux", "SKILL.md"))).toBe(true);
 
-    // Verify Cursor preserved linear MCP server.
-    const cursorJson = JSON.parse(
-      fs.readFileSync(path.join(homeDir, ".cursor", "mcp.json"), "utf8")
-    ) as { mcpServers: Record<string, unknown> };
-    expect(cursorJson.mcpServers.linear).toEqual({
-      command: "npx",
-      args: ["-y", "linear-mcp"]
-    });
-    expect(cursorJson.mcpServers.submux).toEqual({
-      command: "npx",
-      args: ["-y", "submux", "mcp"]
-    });
-    expect(fs.existsSync(path.join(homeDir, ".cursor", "skills", "submux", "SKILL.md"))).toBe(true);
+    // Verify Grok Build preserved existing TOML config & added [mcp_servers.submux].
+    const grokToml = fs.readFileSync(path.join(homeDir, ".grok", "config.toml"), "utf8");
+    expect(grokToml).toContain("# keep grok");
+    expect(grokToml).toContain("[mcp_servers.devtools]");
+    expect(grokToml).toContain("[mcp_servers.submux]");
+    expect(fs.existsSync(path.join(homeDir, ".grok", "skills", "submux", "SKILL.md"))).toBe(true);
 
-    // Inspect status reports all 4 installed.
+    // Verify OpenCode preserved $schema & linear MCP server.
+    const opencodeJson = JSON.parse(
+      fs.readFileSync(path.join(homeDir, ".config", "opencode", "opencode.json"), "utf8")
+    ) as { $schema: string; mcp: { servers: Record<string, unknown> } };
+    expect(opencodeJson.$schema).toBe("https://opencode.ai/config.json");
+    expect(opencodeJson.mcp.servers.linear).toEqual({
+      type: "local",
+      command: ["npx", "-y", "linear-mcp"]
+    });
+    expect(opencodeJson.mcp.servers.submux).toEqual({
+      type: "local",
+      command: ["npx", "-y", "submux", "mcp"]
+    });
+    expect(
+      fs.existsSync(path.join(homeDir, ".config", "opencode", "skills", "submux", "SKILL.md"))
+    ).toBe(true);
+
+    // Inspect status reports all 5 installed.
     const statuses = inspectHostInstallations(homeDir);
+    expect(statuses).toHaveLength(5);
     expect(statuses.every((s) => s.installed)).toBe(true);
 
     // Second run MUST be completely unchanged across every file of every host.
