@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/submux"><img src="https://img.shields.io/npm/v/submux?color=CB3837&logo=npm&logoColor=white" alt="npm"></a>
   <a href="https://github.com/harrisliangsu/submux/releases/latest"><img src="https://img.shields.io/github/v/release/harrisliangsu/submux?color=black" alt="최신 릴리스"></a>
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+">
   <a href="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml"><img src="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml/badge.svg" alt="CI Build"></a>
@@ -44,20 +45,19 @@
 
 ---
 
-## 빠른 시작 (빌드 없이 원라인 설치)
+## 빠른 시작 (원라인 실행)
 
-**Node.js 22 이상**이 필요합니다. 사전 빌드된 GitHub Release 패키지로 바로 설치할 수 있습니다.
+**Node.js 22 이상**이 필요합니다.
 
 ```bash
-# 1. 최신 사전 빌드 릴리스 전역 설치 (클론·빌드 불필요)
-npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
+# 1. 호스트 에이전트 연결 (antigravity | codex | claude | cursor | all; --dry-run 미리보기 가능)
+npx -y submux init --target all
 
-# 2. 호스트 에이전트 연결 (antigravity | codex | claude | cursor | all; --dry-run 미리보기 가능)
-submux init --target all --local
-
-# 3. 환경 진단 및 로컬 Web 콘솔 열기
-submux doctor && submux ui
+# 2. 환경 진단 및 로컬 Web 콘솔 열기
+npx -y submux doctor && npx -y submux ui
 ```
+
+전역 설치를 원하면 `npm i -g submux`를 실행하세요.
 
 OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi 및 일반 MCP 클라이언트 연동은 [docs/host-setup.md](docs/host-setup.md)(영문)를 참고하세요.
 

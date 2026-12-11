@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/submux"><img src="https://img.shields.io/npm/v/submux?color=CB3837&logo=npm&logoColor=white" alt="npm"></a>
   <a href="https://github.com/harrisliangsu/submux/releases/latest"><img src="https://img.shields.io/github/v/release/harrisliangsu/submux?color=black" alt="Последний релиз"></a>
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+">
   <a href="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml"><img src="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml/badge.svg" alt="CI Build"></a>
@@ -44,20 +45,19 @@
 
 ---
 
-## Быстрый старт (без сборки)
+## Быстрый старт (одной командой)
 
-Требуется **Node.js 22 или выше**. Устанавливается в одну команду из готового релиза на GitHub:
+Требуется **Node.js 22 или выше**.
 
 ```bash
-# 1. Глобальная установка готового пакета (без клонирования и сборки)
-npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
+# 1. Подключить хост-агент (antigravity | codex | claude | cursor | all; --dry-run для предпросмотра)
+npx -y submux init --target all
 
-# 2. Подключить хост-агент (antigravity | codex | claude | cursor | all; --dry-run для предпросмотра)
-submux init --target all --local
-
-# 3. Диагностика окружения и запуск локальной Web-консоли
-submux doctor && submux ui
+# 2. Диагностика окружения и запуск локальной Web-консоли
+npx -y submux doctor && npx -y submux ui
 ```
+
+Для глобальной установки используйте `npm i -g submux`.
 
 Настройка OpenCode, Pi/OMP, Gemini/Qwen/Qoder/Kimi и универсальных MCP-клиентов: [docs/host-setup.md](docs/host-setup.md) (на английском).
 
