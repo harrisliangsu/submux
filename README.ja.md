@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/logo.svg" width="96" alt="submux">
+  <img src="plugins/shared/assets/logo.svg" width="96" alt="submux">
 </p>
 
 <h1 align="center">submux</h1>
@@ -61,24 +61,24 @@ npx -y submux doctor && npx -y submux ui
 
 詳細な多ホスト接続手順（汎用 stdio MCP クライアント含む）は [docs/host-setup.md](docs/host-setup.md)（英語）を参照してください。
 
-### 再現可能な同系モデルベンチマーク（`N = 12`・Codex 交互 A/B）
+### 再現可能な同系モデルベンチマーク（`3×` 反復・`N = 36` ペア / `72` 回実測）
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 同系モデル 12 課題ベンチマーク：通過率 11/12 維持、総時間 -25.4%、出力トークン -38.3%、コスト -25.1%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 反復同系モデルベンチマーク（36 ペア / 72 実行）：通過率 34/36 維持、総時間 -18.1%(p=0.029)、出力トークン -29.2%、コスト -8.3%" />
   </picture>
 </p>
 
-独立したテストフィクスチャ `benchmarks/fixtures/mini-ledger` 上で 12 課題（検索 3・実装 3・並行バグ修正 3・セキュリティ監査 3）を**同一の Codex CLI・同系モデル群**で交互実行・自動採点した結果：
+独立したテストフィクスチャ `benchmarks/fixtures/mini-ledger` 上で 12 課題を**同一の Codex CLI・同系モデル群**にて **3 回独立交互反復（`36` ペア / `72` 回実測）**した結果：
 
 | 構成 | 通過率 | 合計経過時間 | 中央値時間 | 出力トークン | 同系正規化コスト |
 |---|---:|---:|---:|---:|---:|
-| Control（`gpt-6.2-sol @ xhigh` 固定） | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87` (`1.00x`) |
-| **Treatment（`submux v0.7.1` Balanced・Top-4）** | **`11/12 (91.7%)`** | **`410.4s` (`-25.4%` / `1.34x`)** | **`33.4s` (`-27.7%`)** | **`24,721` (`-38.3%`)** | **`635.75` (`-25.1%`)** |
+| Control（`gpt-6.2-sol @ xhigh` 固定） | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85` (`1.00x`) |
+| **Treatment（`submux v0.7.2` Balanced・Top-4）** | **`34/36 (94.4%)`** | **`1854.9s` (`-18.1%` / `1.22x`)** | **`49.6s` (`-8.1%`)** | **`82,776` (`-29.2%`)** | **`2,174.33` (`-8.3%`)** |
 
-> 品質劣化ゼロのまま **11/12 課題で高速化**。全課題ログと 1 コマンド再現手順（`node benchmarks/run-same-family.mjs`）：[benchmarks/README.md](benchmarks/README.md)。
+> 3 回の反復すべてで通過率劣化ゼロ、**25/36 ペアで高速化**（`p = 0.029`）、**34/36 ペアで出力トークン削減**（`p < 1e-6`）。詳細ログと 1 コマンド再現手順（`node benchmarks/run-same-family.mjs --runs 3`）：[benchmarks/README.md](benchmarks/README.md)。
 
 ---
 

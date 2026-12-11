@@ -1161,5 +1161,55 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
     expect(medUsd).toBeLessThan(highUsd);
     expect(highUsd).toBeLessThan(xhighUsd);
     expect(xhighUsd).toBeLessThan(maxUsd);
+
+    // 6. Extrapolating a single max-only benchmark down to `low` must never inflate capability
+    // above its measured max or outscore a directly measured faster/cheaper model at `low`.
+    const measuredMultiCap = {
+      ...catalog.resolveModel("gpt-6.2-sol"),
+      costUsd: 0.9,
+      wallTimeSec: 756,
+      effortScores: {
+        low: { coding: 72.3, review: 71.7, research: 74.8, testing: 72.7, speed: 94.4, costEfficiency: 93.1, costUsd: 0.33, wallTimeSec: 432 },
+        medium: { coding: 81.2, review: 81.0, research: 80.8, testing: 79.1, speed: 91.6, costEfficiency: 87.4, costUsd: 0.57, wallTimeSec: 506 },
+        xhigh: { coding: 85.7, review: 86.9, research: 81.6, testing: 85.2, speed: 84.7, costEfficiency: 82.7, costUsd: 0.9, wallTimeSec: 756 }
+      }
+    };
+    const singleMaxOnlyOlder = {
+      ...catalog.resolveModel("gpt-6.1-sol"),
+      costUsd: 1.51,
+      wallTimeSec: 1314,
+      scores: { coding: 87.9, review: 91.6, research: 88.2, testing: 82.5, speed: 75.1, costEfficiency: 77.3 },
+      effortScores: {
+        max: { coding: 87.9, review: 91.6, research: 88.2, testing: 82.5, speed: 75.1, costEfficiency: 77.3, costUsd: 1.51, wallTimeSec: 1314 }
+      }
+    };
+    expect(estimateBenchmarkCostUsd(singleMaxOnlyOlder, "low")).toBeGreaterThanOrEqual(
+      estimateBenchmarkCostUsd(measuredMultiCap, "low")
+    );
+    const { scoreCandidateCombination } = await import("../src/shared/routing-score.js");
+    const measuredLow = scoreCandidateCombination({
+      backend: "codex",
+      capability: measuredMultiCap,
+      effort: "low",
+      scenario: "research",
+      complexity: "low",
+      strategy: "balanced",
+      hostRole: "sub-full",
+      enableEmpiricalCalibration: false,
+      empiricalMinSamples: 2
+    });
+    const extrapolatedLow = scoreCandidateCombination({
+      backend: "codex",
+      capability: singleMaxOnlyOlder,
+      effort: "low",
+      scenario: "research",
+      complexity: "low",
+      strategy: "balanced",
+      hostRole: "sub-full",
+      enableEmpiricalCalibration: false,
+      empiricalMinSamples: 2
+    });
+    expect(extrapolatedLow.priorScore).toBeLessThan(88.2);
+    expect(measuredLow.score).toBeGreaterThan(extrapolatedLow.score);
   });
 });

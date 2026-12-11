@@ -47,13 +47,14 @@ node dist/cli/index.js ui
 | Path | Responsibility |
 |---|---|
 | `src/shared/` | Zod config/RPC schemas (`schema.ts`), types (`types.ts`), shared 3-layer candidate pool (`candidate-pool.ts`), quantitative routing scorer (`routing-score.ts`), SSRF-safe public fetch (`http-fetch.ts`) |
-| `src/daemon/` | Single local daemon (`server.ts`), lifecycle & lockfile (`lifecycle.ts`), concurrency scheduler (`scheduler.ts`), workspace locks (`workspace-lock.ts`), atomic store (`store.ts`), smart router (`auto-router.ts`), decision engine (`decision-engine.ts`), capability catalog (`capability-catalog.ts`), telemetry ledger (`telemetry.ts`), replay eval (`replay.ts`) |
-| `src/adapters/` | `BackendAdapter` interface, registry, shared `shell: false` process utils, and 7 Agent CLI adapters |
-| `src/mcp/` | Thin stdio MCP proxy (`server.ts`, `daemon-client.ts`) exposing 5 model-visible tools, 14 app-only tools, and `ui://submux/app.html` |
-| `src/cli/` | `submux` CLI entrypoint (`index.ts`) and idempotent multi-host installer (`init.ts`) |
+| `src/daemon/` | Single local daemon (`server.ts`), lifecycle & lockfile (`lifecycle.ts`), concurrency scheduler (`scheduler.ts`), workspace locks (`workspace-lock.ts`), atomic store (`store.ts`), dynamic first-run seeding (`config-seed.ts`), smart router (`auto-router.ts`), decision engine (`decision-engine.ts`), capability catalog (`capability-catalog.ts`), telemetry ledger (`telemetry.ts`), replay eval (`replay.ts`) |
+| `src/adapters/` | `BackendAdapter` interface, registry, shared `shell: false` process utils, and 7 Sub-Agent CLI adapters (`agy`, `codex`, `kimi`, `grok`, `opencode`, `pi`, `qoder`) |
+| `src/hosts/` | `HostIntegration` interface, registry, idempotent JSON/TOML utils, and 5 Host Agent integrations (`antigravity`, `codex`, `kimi`, `grok`, `opencode`) — symmetric with `src/adapters/` |
+| `src/mcp/` | Thin stdio MCP proxy (`server.ts`, `daemon-client.ts`) exposing 5 model-visible tools, 14 app-only tools, and standard SEP-1865 MCP App `ui://submux/app.html` |
+| `src/cli/` | `submux` CLI entrypoint (`index.ts`) and compatibility facade (`init.ts` → `src/hosts/`) |
 | `ui/` | React + Vite single-file console (`App.tsx`, `views/`, `transport/`, `i18n.ts`, `styles.css`) |
-| `plugin/` | Antigravity plugin manifest (`plugin.json`, `mcp_config.json`, `assets/logo.svg`, `skills/submux/SKILL.md`) |
-| `tests/` | 14 Vitest unit & integration suites |
+| `plugins/` | Modular per-host plugin manifests & templates (`antigravity/`, `codex/`, `opencode/`, `kimi/`, `grok/`) + `shared/` (`assets/logo.svg`, `skills/submux/SKILL.md`) |
+| `tests/` | 15 Vitest unit & integration suites |
 | `scripts/` | Documentation parity checker (`check-docs.mjs`) and bilingual release-note assembler (`release-notes.mjs`) |
 
 ---

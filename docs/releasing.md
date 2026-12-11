@@ -6,12 +6,15 @@ How a new version of **submux** is prepared, verified, tagged, and published.
 
 ## Single Source of Version Truth
 
-Four files carry the package version and must always match (verified automatically by `npm run check:docs` and `.github/workflows/release.yml`):
+Seven files carry the package version and must always match (verified automatically by `npm run check:docs` and `.github/workflows/release.yml`):
 
 1. `package.json` (`"version"`)
-2. `plugin/plugin.json` (`"version"`)
-3. `src/shared/schema.ts` (`SUBMUX_VERSION`)
-4. `ui/src/transport/mcp-app.ts` (`clientInfo.version`)
+2. `plugins/antigravity/plugin.json` (`"version"`)
+3. `plugins/codex/.codex-plugin/plugin.json` (`"version"`)
+4. `plugins/kimi/kimi.plugin.json` (`"version"`)
+5. `plugins/grok/.claude-plugin/plugin.json` (`"version"`)
+6. `src/shared/schema.ts` (`SUBMUX_VERSION`)
+7. `ui/src/transport/mcp-app.ts` (`clientInfo.version`)
 
 ---
 

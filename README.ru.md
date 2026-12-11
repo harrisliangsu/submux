@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/logo.svg" width="96" alt="submux">
+  <img src="plugins/shared/assets/logo.svg" width="96" alt="submux">
 </p>
 
 <h1 align="center">submux</h1>
@@ -61,24 +61,24 @@ npx -y submux doctor && npx -y submux ui
 
 Подробная настройка всех 5 хостов и универсальных stdio MCP-клиентов: [docs/host-setup.md](docs/host-setup.md) (на английском).
 
-### Воспроизводимый бенчмарк в одном семействе моделей (`N = 12`, Codex A/B)
+### Воспроизводимый бенчмарк в одном семействе (`3×` повтора · `N = 36` пар / `72` запуска)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="Бенчмарк submux v0.7.1 (N=12): точность 11/12 без потерь, время -25.4%, выходные токены -38.3%, стоимость -25.1%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="Бенчмарк submux v0.7.2 (3x повтора, 36 пар / 72 запуска): точность 34/36 без потерь, время -18.1% (p=0.029), выходные токены -29.2%, стоимость -8.3%" />
   </picture>
 </p>
 
-На независимом проекте `benchmarks/fixtures/mini-ledger` (12 задач с автопроверкой: 3 поиска, 3 реализации, 3 исправления гонок/границ, 3 аудита безопасности) в чередующемся порядке на **одном Codex CLI и одном семействе моделей**:
+На независимом проекте `benchmarks/fixtures/mini-ledger` (12 задач с автопроверкой) проведены **3 независимых чередующихся прогона (`36` пар / `72` реальных запуска Codex CLI)** в одном семействе моделей:
 
 | Конфигурация | Прохождение | Общее время | Медиана | Выходные токены | Норм. стоимость |
 |---|---:|---:|---:|---:|---:|
-| Control (`gpt-6.2-sol @ xhigh` всегда) | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87` (`1.00x`) |
-| **Treatment (`submux v0.7.1` Balanced · Top-4)** | **`11/12 (91.7%)`** | **`410.4s` (`-25.4%` / `1.34x`)** | **`33.4s` (`-27.7%`)** | **`24,721` (`-38.3%`)** | **`635.75` (`-25.1%`)** |
+| Control (`gpt-6.2-sol @ xhigh` всегда) | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85` (`1.00x`) |
+| **Treatment (`submux v0.7.2` Balanced · Top-4)** | **`34/36 (94.4%)`** | **`1854.9s` (`-18.1%` / `1.22x`)** | **`49.6s` (`-8.1%`)** | **`82,776` (`-29.2%`)** | **`2,174.33` (`-8.3%`)** |
 
-> Быстрее в **11 из 12 задач** без падения точности. Полный отчёт, исходные JSON-логи и запуск одной командой (`node benchmarks/run-same-family.mjs`): [benchmarks/README.md](benchmarks/README.md).
+> Нулевая деградация точности в каждом прогоне, быстрее в **25/36 пар** (`p = 0.029`), меньше выходных токенов в **34/36 пар** (`p < 1e-6`). Полный отчёт и запуск одной командой (`node benchmarks/run-same-family.mjs --runs 3`): [benchmarks/README.md](benchmarks/README.md).
 
 ---
 

@@ -1,51 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 568" width="960" height="568" role="img" aria-label="submux v0.7.1 same-family benchmark comparison: 11/12 equal pass rate, -25.4% wall time, -38.3% output tokens, -25.1% same-family cost">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 568" width="960" height="568" role="img" aria-label="submux v0.7.2 3x replicated same-family benchmark (36 paired tasks, 72 live Codex runs): 34/36 equal pass rate, -18.1% wall time (p = 0.029), -29.2% output tokens, -8.3% same-family cost">
   <rect width="960" height="568" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
 
   <!-- Header -->
-  <text x="30" y="34" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="17.5" font-weight="750" fill="#e6edf3">submux Same-Family Benchmark (N = 12, Interleaved Codex A/B)</text>
-  <text x="30" y="55" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="11.5" fill="#9da7b3">Independent mini-ledger fixture · 24 live Codex CLI runs · empiricalCalibration = off · lower bars are better</text>
+  <text x="30" y="34" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="17" font-weight="750" fill="#e6edf3">submux Same-Family Benchmark (3× Replicates · N = 36 Paired)</text>
+  <text x="30" y="55" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="11.2" fill="#9da7b3">Independent mini-ledger fixture · 72 live Codex CLI runs · interleaved A/B · empirical = off · lower bars are better</text>
 
   <!-- Legend -->
   <g transform="translate(658, 22)">
     <rect x="0" y="2" width="11" height="11" rx="3" fill="#484f58"/>
     <text x="16" y="11.5" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="11" fill="#9da7b3">Pinned gpt-6.2-sol @ xhigh</text>
     <rect x="0" y="21" width="11" height="11" rx="3" fill="#e28465"/>
-    <text x="16" y="30.5" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="11" font-weight="650" fill="#e6edf3">submux v0.7.1 Balanced (Top-4)</text>
+    <text x="16" y="30.5" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="11" font-weight="650" fill="#e6edf3">submux v0.7.2 Balanced (Top-4)</text>
   </g>
 
   <!-- Top 4 KPI Cards -->
   
   <g transform="translate(30, 78)">
     <rect width="216" height="82" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="0.05em" fill="#8b949e">PASS RATE</text>
-    <rect x="134.2" y="9" width="69.80000000000001" height="17" rx="8.5" fill="#21262d"/>
-    <text x="169.1" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#c9d1d9">GUARDRAIL</text>
-    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="23" font-weight="750" fill="#e6edf3">11/12 = 11/12</text>
-    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#9da7b3">91.7% parity · 0 regression</text>
+    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="9.5" font-weight="650" letter-spacing="0.04em" fill="#8b949e">PASS RATE</text>
+    <rect x="142" y="9" width="64" height="17" rx="8.5" fill="#21262d"/>
+    <text x="174" y="20.8" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="8.6" font-weight="700" fill="#c9d1d9">GUARDRAIL</text>
+    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="22.5" font-weight="750" fill="#e6edf3">34/36 = 34/36</text>
+    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#9da7b3">94.4% parity · 0.0pp delta</text>
   </g>
   <g transform="translate(258, 78)">
     <rect width="216" height="82" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="0.05em" fill="#8b949e">WALL TIME</text>
-    <rect x="115.6" y="9" width="88.4" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-    <text x="159.8" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#3fb950">11/12 FASTER</text>
-    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="23" font-weight="750" fill="#e28465">-25.4%</text>
-    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#9da7b3">550.2s → 410.4s (1.34× faster)</text>
+    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="9.5" font-weight="650" letter-spacing="0.04em" fill="#8b949e">WALL TIME</text>
+    <rect x="97" y="9" width="109" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+    <text x="151.5" y="20.8" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="8.6" font-weight="700" fill="#3fb950">25/36 · p = 0.029</text>
+    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="22.5" font-weight="750" fill="#e28465">-18.1%</text>
+    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#9da7b3">2265.7s → 1854.9s (1.22×)</text>
   </g>
   <g transform="translate(486, 78)">
     <rect width="216" height="82" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="0.05em" fill="#8b949e">OUTPUT TOKENS</text>
-    <rect x="152.8" y="9" width="51.2" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-    <text x="178.4" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#3fb950">LEANER</text>
-    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="23" font-weight="750" fill="#e28465">-38.3%</text>
-    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#9da7b3">40.1k → 24.7k tokens</text>
+    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="9.5" font-weight="650" letter-spacing="0.04em" fill="#8b949e">OUTPUT TOKENS</text>
+    <rect x="130" y="9" width="76" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+    <text x="168" y="20.8" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="8.6" font-weight="700" fill="#3fb950">34/36 LOWER</text>
+    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="22.5" font-weight="750" fill="#e28465">-29.2%</text>
+    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#9da7b3">117.0k → 82.8k tok</text>
   </g>
   <g transform="translate(714, 78)">
     <rect width="216" height="82" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="0.05em" fill="#8b949e">SAME-FAMILY COST</text>
-    <rect x="140.4" y="9" width="63.6" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-    <text x="172.2" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#3fb950">SAME CLI</text>
-    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="23" font-weight="750" fill="#e28465">-25.1%</text>
-    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#9da7b3">848.9 → 635.8 norm. units</text>
+    <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="9.5" font-weight="650" letter-spacing="0.04em" fill="#8b949e">NORM. COST</text>
+    <rect x="153" y="9" width="53" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+    <text x="179.5" y="20.8" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="8.6" font-weight="700" fill="#3fb950">3× RUNS</text>
+    <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="22.5" font-weight="750" fill="#e28465">-8.3%</text>
+    <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#9da7b3">2372 → 2174 norm. u</text>
   </g>
 
   <!-- Left Panel: Aggregate Comparison -->
@@ -55,91 +55,93 @@
     <line x1="18" y1="36" x2="398" y2="36" stroke="#21262d" stroke-width="1"/>
     
     <g transform="translate(18, 54)">
-      <text x="0" y="11" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Total Wall Time</text>
-      <rect x="334" y="-1" width="46" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-      <text x="357" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-25.4%</text>
+      <text x="0" y="11" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Total Wall Time (36 pairs)</text>
+      <rect x="330" y="-1" width="50" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+      <text x="355" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-18.1%</text>
 
       <!-- Control bar (100% reference) -->
-      <rect x="0" y="19" width="248" height="10" rx="4" fill="#484f58"/>
-      <text x="256" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#8b949e">550.2s (base)</text>
+      <rect x="0" y="19" width="236" height="10" rx="4" fill="#484f58"/>
+      <text x="244" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#8b949e">2265.7s (base)</text>
 
       <!-- Treatment bar (exact ratio to scale) -->
-      <rect x="0" y="33" width="248" height="10" rx="4" fill="#21262d" opacity="0.45"/>
-      <rect x="0" y="33" width="185" height="10" rx="4" fill="#e28465"/>
-      <text x="256" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#e28465">410.4s</text>
+      <rect x="0" y="33" width="236" height="10" rx="4" fill="#21262d" opacity="0.45"/>
+      <rect x="0" y="33" width="193" height="10" rx="4" fill="#e28465"/>
+      <text x="244" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#e28465">1854.9s</text>
     </g>
     <g transform="translate(18, 110)">
       <text x="0" y="11" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Median Task Time</text>
-      <rect x="334" y="-1" width="46" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-      <text x="357" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-27.7%</text>
+      <rect x="330" y="-1" width="50" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+      <text x="355" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-8.1%</text>
 
       <!-- Control bar (100% reference) -->
-      <rect x="0" y="19" width="248" height="10" rx="4" fill="#484f58"/>
-      <text x="256" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#8b949e">46.2s (base)</text>
+      <rect x="0" y="19" width="236" height="10" rx="4" fill="#484f58"/>
+      <text x="244" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#8b949e">54.0s (base)</text>
 
       <!-- Treatment bar (exact ratio to scale) -->
-      <rect x="0" y="33" width="248" height="10" rx="4" fill="#21262d" opacity="0.45"/>
-      <rect x="0" y="33" width="179" height="10" rx="4" fill="#e28465"/>
-      <text x="256" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#e28465">33.4s</text>
+      <rect x="0" y="33" width="236" height="10" rx="4" fill="#21262d" opacity="0.45"/>
+      <rect x="0" y="33" width="217" height="10" rx="4" fill="#e28465"/>
+      <text x="244" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#e28465">49.6s</text>
     </g>
     <g transform="translate(18, 166)">
       <text x="0" y="11" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Total Input Tokens</text>
-      <rect x="334" y="-1" width="46" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-      <text x="357" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-32.4%</text>
+      <rect x="330" y="-1" width="50" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+      <text x="355" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-6.2%</text>
 
       <!-- Control bar (100% reference) -->
-      <rect x="0" y="19" width="248" height="10" rx="4" fill="#484f58"/>
-      <text x="256" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#8b949e">2.76M (base)</text>
+      <rect x="0" y="19" width="236" height="10" rx="4" fill="#484f58"/>
+      <text x="244" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#8b949e">7.28M (base)</text>
 
       <!-- Treatment bar (exact ratio to scale) -->
-      <rect x="0" y="33" width="248" height="10" rx="4" fill="#21262d" opacity="0.45"/>
-      <rect x="0" y="33" width="168" height="10" rx="4" fill="#e28465"/>
-      <text x="256" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#e28465">1.86M</text>
+      <rect x="0" y="33" width="236" height="10" rx="4" fill="#21262d" opacity="0.45"/>
+      <rect x="0" y="33" width="221" height="10" rx="4" fill="#e28465"/>
+      <text x="244" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#e28465">6.83M</text>
     </g>
     <g transform="translate(18, 222)">
       <text x="0" y="11" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Total Output Tokens</text>
-      <rect x="334" y="-1" width="46" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-      <text x="357" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-38.3%</text>
+      <rect x="330" y="-1" width="50" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+      <text x="355" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-29.2%</text>
 
       <!-- Control bar (100% reference) -->
-      <rect x="0" y="19" width="248" height="10" rx="4" fill="#484f58"/>
-      <text x="256" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#8b949e">40.1k (base)</text>
+      <rect x="0" y="19" width="236" height="10" rx="4" fill="#484f58"/>
+      <text x="244" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#8b949e">117.0k (base)</text>
 
       <!-- Treatment bar (exact ratio to scale) -->
-      <rect x="0" y="33" width="248" height="10" rx="4" fill="#21262d" opacity="0.45"/>
-      <rect x="0" y="33" width="153" height="10" rx="4" fill="#e28465"/>
-      <text x="256" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#e28465">24.7k</text>
+      <rect x="0" y="33" width="236" height="10" rx="4" fill="#21262d" opacity="0.45"/>
+      <rect x="0" y="33" width="167" height="10" rx="4" fill="#e28465"/>
+      <text x="244" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#e28465">82.8k</text>
     </g>
     <g transform="translate(18, 278)">
-      <text x="0" y="11" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Normalized Cost</text>
-      <rect x="334" y="-1" width="46" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
-      <text x="357" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-25.1%</text>
+      <text x="0" y="11" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Same-Family Norm. Cost</text>
+      <rect x="330" y="-1" width="50" height="17" rx="8.5" fill="rgba(63, 185, 80, 0.16)"/>
+      <text x="355" y="10.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#3fb950">-8.3%</text>
 
       <!-- Control bar (100% reference) -->
-      <rect x="0" y="19" width="248" height="10" rx="4" fill="#484f58"/>
-      <text x="256" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" fill="#8b949e">849 u (base)</text>
+      <rect x="0" y="19" width="236" height="10" rx="4" fill="#484f58"/>
+      <text x="244" y="27.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#8b949e">2372 u (base)</text>
 
       <!-- Treatment bar (exact ratio to scale) -->
-      <rect x="0" y="33" width="248" height="10" rx="4" fill="#21262d" opacity="0.45"/>
-      <rect x="0" y="33" width="186" height="10" rx="4" fill="#e28465"/>
-      <text x="256" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#e28465">636 u</text>
+      <rect x="0" y="33" width="236" height="10" rx="4" fill="#21262d" opacity="0.45"/>
+      <rect x="0" y="33" width="216" height="10" rx="4" fill="#e28465"/>
+      <text x="244" y="41.5" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#e28465">2174 u</text>
     </g>
   </g>
 
-  <!-- Right Panel: Per-Task Wall-Clock Breakdown -->
+  <!-- Right Panel: Per-Task Mean Wall-Clock Breakdown -->
   <g transform="translate(460, 174)">
     <rect width="470" height="344" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-    <text x="16" y="26" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#e6edf3">Per-Task Wall Time (11/12 Faster · Routed Effort Shown)</text>
+    <text x="16" y="26" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#e6edf3">Per-Task 3-Run Mean Wall Time (10/12 Faster · Routed Effort)</text>
     <line x1="16" y1="36" x2="454" y2="36" stroke="#21262d" stroke-width="1"/>
     
       <line x1="102" y1="42" x2="102" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray=""/>
       <text x="102" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">0s</text>
-      <line x1="185" y1="42" x2="185" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray="2,3"/>
-      <text x="185" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">30s</text>
-      <line x1="267" y1="42" x2="267" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray="2,3"/>
-      <text x="267" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">60s</text>
-      <line x1="350" y1="42" x2="350" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray="2,3"/>
-      <text x="350" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">90s</text>
+      <line x1="163" y1="42" x2="163" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray="2,3"/>
+      <text x="163" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">35s</text>
+      <line x1="223" y1="42" x2="223" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray="2,3"/>
+      <text x="223" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">70s</text>
+      <line x1="284" y1="42" x2="284" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray="2,3"/>
+      <text x="284" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">105s</text>
+      <line x1="344" y1="42" x2="344" y2="322" stroke="#30363d" stroke-width="1" stroke-dasharray="2,3"/>
+      <text x="344" y="334" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">140s</text>
     
     <g transform="translate(0, 47.0)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">R1</text>
@@ -147,13 +149,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">low</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="63" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="55" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="47" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="55" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">17s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/23s (-26%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">32s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/32s (0%)</text>
     </g>
     <g transform="translate(0, 69.8)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">R2</text>
@@ -161,27 +163,27 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">low</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="70" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="60" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="48" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="72" height="5.5" rx="2.5" fill="#d29922"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">17s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/26s (-32%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#d29922" font-weight="650">42s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/35s (+20%)</text>
     </g>
     <g transform="translate(0, 92.6)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">R3</text>
       <rect x="44" y="0" width="44" height="14" rx="4" fill="#21262d" stroke="#30363d" stroke-width="0.8"/>
-      <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">low</text>
+      <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">med</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="77" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="62" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="56" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="58" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">20s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/28s (-28%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">33s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/36s (-6%)</text>
     </g>
     <g transform="translate(0, 115.4)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">C1</text>
@@ -189,13 +191,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">med</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="149" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="101" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="96" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="98" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">35s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/54s (-36%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">57s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/58s (-3%)</text>
     </g>
     <g transform="translate(0, 138.2)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">C2</text>
@@ -203,13 +205,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">med</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="129" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="135" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="83" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="89" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">30s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/47s (-35%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">51s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/78s (-34%)</text>
     </g>
     <g transform="translate(0, 161.0)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">C3</text>
@@ -217,13 +219,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">high</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="121" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="80" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="95" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="83" height="5.5" rx="2.5" fill="#d29922"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">34s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/44s (-22%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#d29922" font-weight="650">48s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/47s (+3%)</text>
     </g>
     <g transform="translate(0, 183.8)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">T1</text>
@@ -231,13 +233,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">med</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="150" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="112" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="176" height="5.5" rx="2.5" fill="#d29922"/>
+      <rect x="102" y="8" width="89" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#d29922" font-weight="650">64s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/55s (+17%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">51s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/65s (-21%)</text>
     </g>
     <g transform="translate(0, 206.6)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">T2</text>
@@ -245,13 +247,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">xhigh</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="238" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="231" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="163" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="138" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">59s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/86s (-31%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">80s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/134s (-40%)</text>
     </g>
     <g transform="translate(0, 229.4)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">T3</text>
@@ -259,13 +261,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">high</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="141" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="129" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="99" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="124" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">36s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/51s (-30%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">72s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/75s (-4%)</text>
     </g>
     <g transform="translate(0, 252.2)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">A1</text>
@@ -273,13 +275,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">xhigh</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="129" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="120" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="93" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="82" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">34s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/47s (-28%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">48s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/70s (-32%)</text>
     </g>
     <g transform="translate(0, 275.0)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">A2</text>
@@ -287,13 +289,13 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">xhigh</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="122" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="99" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="84" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="92" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">30s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/44s (-31%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">53s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/57s (-7%)</text>
     </g>
     <g transform="translate(0, 297.8)">
       <text x="16" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">A3</text>
@@ -301,17 +303,17 @@
       <text x="66" y="10.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.2" fill="#c9d1d9">xhigh</text>
 
       <!-- Control bar -->
-      <rect x="102" y="1" width="126" height="5.5" rx="2.5" fill="#484f58"/>
+      <rect x="102" y="1" width="121" height="5.5" rx="2.5" fill="#484f58"/>
       <!-- Treatment bar -->
-      <rect x="102" y="8" width="91" height="5.5" rx="2.5" fill="#e28465"/>
+      <rect x="102" y="8" width="90" height="5.5" rx="2.5" fill="#e28465"/>
 
       <!-- Exact numbers on right -->
-      <text x="360" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#3fb950" font-weight="650">33s</text>
-      <text x="383" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">/46s (-27%)</text>
+      <text x="352" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.8" fill="#3fb950" font-weight="650">52s</text>
+      <text x="374" y="11" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.3" fill="#8b949e">/70s (-26%)</text>
     </g>
   </g>
 
   <!-- Footer -->
-  <text x="30" y="546" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#8b949e">Reproduce: node benchmarks/run-same-family.mjs · Raw: benchmarks/results/same-family-v0.7.1.json</text>
-  <text x="930" y="546" text-anchor="end" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10" fill="#8b949e">R Research · C Coding · T Testing · A Audit</text>
+  <text x="30" y="546" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">Repro: node benchmarks/run-same-family.mjs --runs 3 · benchmarks/results/same-family-v0.7.2.json</text>
+  <text x="930" y="546" text-anchor="end" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="9.5" fill="#8b949e">R Research · C Coding · T Testing · A Audit</text>
 </svg>

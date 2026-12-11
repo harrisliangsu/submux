@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/logo.svg" width="96" alt="submux">
+  <img src="plugins/shared/assets/logo.svg" width="96" alt="submux">
 </p>
 
 <h1 align="center">submux</h1>
@@ -61,24 +61,24 @@ npx -y submux doctor && npx -y submux ui
 
 전체 호스트 및 일반 stdio MCP 클라이언트 연동 가이드는 [docs/host-setup.md](docs/host-setup.md)(영문)를 참고하세요.
 
-### 재현 가능한 동종 모델 벤치마크 (`N = 12`, Codex 교차 A/B)
+### 재현 가능한 동종 모델 벤치마크 (`3×` 반복 · `N = 36` 페어 / `72`회 Codex 실측)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 동종 모델 12과제 벤치마크: 통과율 11/12 동일, 총 시간 -25.4%, 출력 토큰 -38.3%, 비용 -25.1%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 반복 동종 모델 벤치마크(36페어/72실행): 통과율 34/36 동일, 총 시간 -18.1%(p=0.029), 출력 토큰 -29.2%, 비용 -8.3%" />
   </picture>
 </p>
 
-독립 오픈소스 픽스처 `benchmarks/fixtures/mini-ledger`의 12개 자동 채점 과제(탐색 3·구현 3·동시성 버그 수정 3·보안 감사 3)를 **동일한 Codex CLI 및 동종 모델군**에서 교차 실행한 결과:
+독립 오픈소스 픽스처 `benchmarks/fixtures/mini-ledger`의 12개 자동 채점 과제를 **동일한 Codex CLI 및 동종 모델군**에서 **3회 독립 교차 반복(`36` 페어 / `72`회 실행)**한 결과:
 
 | 구성 | 통과율 | 총 소요 시간 | 중앙값 시간 | 출력 토큰 | 동종 정규화 비용 |
 |---|---:|---:|---:|---:|---:|
-| Control (`gpt-6.2-sol @ xhigh` 고정) | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87` (`1.00x`) |
-| **Treatment (`submux v0.7.1` Balanced · Top-4)** | **`11/12 (91.7%)`** | **`410.4s` (`-25.4%` / `1.34x`)** | **`33.4s` (`-27.7%`)** | **`24,721` (`-38.3%`)** | **`635.75` (`-25.1%`)** |
+| Control (`gpt-6.2-sol @ xhigh` 고정) | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85` (`1.00x`) |
+| **Treatment (`submux v0.7.2` Balanced · Top-4)** | **`34/36 (94.4%)`** | **`1854.9s` (`-18.1%` / `1.22x`)** | **`49.6s` (`-8.1%`)** | **`82,776` (`-29.2%`)** | **`2,174.33` (`-8.3%`)** |
 
-> 품질 저하 없이 **12개 중 11개 과제에서 더 빠르게 완료**. 전체 원본 로그 및 원커맨드 재현(`node benchmarks/run-same-family.mjs`): [benchmarks/README.md](benchmarks/README.md).
+> 3회 반복 모두 정확히 동일한 통과율 유지, **25/36 페어 고속화**(`p = 0.029`), **34/36 페어 출력 토큰 절감**(`p < 1e-6`). 전체 로그 및 원커맨드 재현(`node benchmarks/run-same-family.mjs --runs 3`): [benchmarks/README.md](benchmarks/README.md).
 
 ---
 

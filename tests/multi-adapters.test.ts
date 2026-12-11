@@ -487,4 +487,47 @@ describe("Multi-Agent Capability Normalization & AutoRouter", () => {
       })
     ).rejects.toThrow(/pi auth login.*grok login/);
   });
+
+  it("excludes expired/invalid Pi OAuth providers without --no-refresh while keeping valid ones ready", async () => {
+    const dir = makeTempDir("submux-pi-expired-");
+    const fakePi = makeFakeCliScript(
+      dir,
+      "fake-pi-mixed",
+      `
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("1.9.0"); process.exit(0); }
+if (args[0] === "--list-models") {
+  console.log("provider model context max-out thinking images");
+  console.log("kimi-coding k3.1-pro 256K 32K yes yes");
+  console.log("openai-codex gpt-6.2-sol 272K 128K yes yes");
+  process.exit(0);
+}
+if (args[0] === "auth" && args[1] === "check") {
+  const providerIdx = args.indexOf("--provider");
+  const provider = providerIdx >= 0 ? args[providerIdx + 1] : "";
+  const noRefresh = args.includes("--no-refresh");
+  if (provider === "kimi-coding") {
+    if (noRefresh) {
+      console.log(JSON.stringify({ status: "ready", provider }));
+      process.exit(0);
+    }
+    console.log(JSON.stringify({ status: "invalid", provider, reason: "invalid_state" }));
+    process.exit(2);
+  }
+  console.log(JSON.stringify({ status: "ready", provider }));
+  process.exit(0);
+}
+`
+    );
+
+    const probe = await new PiCliAdapter({
+      binaryPath: fakePi,
+      enableLoginShellFallback: false
+    }).probe({ force: true });
+
+    expect(probe.available).toBe(true);
+    expect(probe.status).toBe("ready");
+    expect(probe.configuredProviders).toEqual(["openai-codex"]);
+    expect(probe.models.map((m) => m.slug)).toEqual(["openai-codex/gpt-6.2-sol"]);
+  });
 });

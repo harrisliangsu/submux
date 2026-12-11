@@ -14,7 +14,7 @@ npm run check:docs     # Verify version parity, 6-language README links, changel
 npm pack --dry-run     # Verify published tarball contents
 ```
 
-Never bypass hooks or checks (`--no-verify`). After verified changes, rebuild `dist/` + `dist/ui/app.html`, run the full verification suite, refresh locally linked host plugins (`node dist/cli/index.js init --target antigravity --local`) when relevant, and keep all four version stamps aligned (`package.json`, `plugin/plugin.json`, `src/shared/schema.ts`, `ui/src/transport/mcp-app.ts`).
+Never bypass hooks or checks (`--no-verify`). After verified changes, rebuild `dist/` + `dist/ui/app.html`, run the full verification suite, refresh locally linked host plugins (`node dist/cli/index.js init --target antigravity --local`) when relevant, and keep all version stamps aligned (`package.json`, `plugins/*/plugin.json` / `kimi.plugin.json`, `src/shared/schema.ts`, `ui/src/transport/mcp-app.ts`).
 
 ---
 
@@ -35,7 +35,7 @@ Never bypass hooks or checks (`--no-verify`). After verified changes, rebuild `d
 ### Official MCP App & Dual-Mode UI (`src/mcp/server.ts`, `ui/`)
 9. **Strict SEP-1865 MCP App compliance**: Serve `ui://submux/app.html` (`text/html;profile=mcp-app`) as a single self-contained HTML bundle compatible with `default-src 'none'` CSP. Keep all `app_*` mutation/detail tools in `visibility: ["app"]` (hidden from LLMs). Compact MCP snapshot payloads below 512 KiB while preserving valid `DaemonSnapshot` shape and all active runs.
 
-### Host Integration (`src/cli/init.ts`)
+### Host Integration (`src/hosts/`, `plugins/`)
 10. **Idempotent, non-destructive `init`**: Merging into Antigravity/`agy`, Codex, Kimi Code, Grok Build, or OpenCode config must never overwrite unrelated user MCP entries or settings.
 
 ---

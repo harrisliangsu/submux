@@ -1,10 +1,14 @@
-# Reproducible Same-Family Benchmark (`N = 12`)
+# Reproducible Same-Family & Multi-CLI Benchmarks
 
-This directory contains an independent, open-source, deterministically graded benchmark comparing:
+This directory contains an independent, open-source, deterministically graded benchmark suite comparing:
 - **Control (`always-xhigh`)**: Direct `Codex CLI` pinned to flagship `gpt-6.2-sol @ xhigh` across all 12 tasks.
-- **Treatment (`submux-smart`)**: `submux v0.7.1` Smart Routing (`strategy: "balanced"`, `hostRole: "sub-full"`, Codex Top-4 + Pareto pool, `enableEmpiricalCalibration: false`) choosing model and reasoning effort automatically from the **exact same Codex CLI & OpenAI Codex model family**.
+- **Treatment (`submux-smart`)**: `submux v0.7.2` Smart Routing (`strategy: "balanced"`, `hostRole: "sub-full"`, Top-4 per provider + Pareto effort pruning, `enableEmpiricalCalibration: false`) choosing model and reasoning effort automatically from the **exact same Codex CLI & OpenAI Codex model family**.
+- **Multi-CLI Mixed Pool (`run-multi-cli.mjs`)**: Enables all ready Phase 1 Agent CLIs (`agy`, `codex`, `kimi`, `opencode`, `pi`, `qoder`) under Smart Routing against the exact same 12 tasks and graders.
 
-Raw per-task JSON results: [results/same-family-v0.7.1.json](results/same-family-v0.7.1.json).
+Raw per-task & per-replicate JSON artifacts:
+- `3×` Same-Family Replicated (`36` paired tasks / `72` live Codex runs): [results/same-family-v0.7.2.json](results/same-family-v0.7.2.json)
+- `N = 12` Multi-CLI Mixed Pool (`qoder` / `codex` / `agy`): [results/multi-cli-v0.7.2.json](results/multi-cli-v0.7.2.json)
+- Historical `v0.7.1` single-run baseline: [results/same-family-v0.7.1.json](results/same-family-v0.7.1.json)
 
 ---
 
@@ -16,81 +20,112 @@ Raw per-task JSON results: [results/same-family-v0.7.1.json](results/same-family
    - `C1–C3` (*Medium*, `workspace-write`): Single-flight cache loader, duration parser/formatter, RFC-4180 CSV exporter with formula sanitization (graded by hidden unit assertions).
    - `T1–T3` (*Medium–High*, `workspace-exec`): Timezone/leap-year billing fix, async mutex lease-timeout race fix, deterministic tied-timestamp cursor pagination fix (graded by hidden fail-to-pass & concurrency stress tests).
    - `A1–A3` (*High–Extreme*, `read-only`): Strict read-only cryptographic, TOCTOU/atomicity, and path-traversal/symlink security audits (graded by deterministic defect recall checks).
-3. **Interleaved Execution Order**: Odd tasks run `Control → Treatment`; even tasks run `Treatment → Control` to neutralize upstream queue/time-of-day drift.
-4. **Zero Prior Local Telemetry Bias**: `enableEmpiricalCalibration` is turned **off** (`false`), and both arms use identical `CodexCliAdapter` invocation, timeouts, sandboxes, and JSONL token accounting.
+3. **Double-Interleaved Replicate Order**: Execution order alternates `Control → Treatment` and `Treatment → Control` across **both** tasks and replicates (`(taskIdx + runIdx) % 2 === 0`) to neutralize upstream queue, rate-limit, and prompt-cache drift.
+4. **Zero Prior Local Telemetry Bias**: `enableEmpiricalCalibration` is turned **off** (`false`), and both arms use identical `CodexCliAdapter` invocation, `240s` timeouts, sandboxes, and JSONL token accounting.
 5. **Transparent Same-Family Cost Formula**: Because both arms run within the same OpenAI Codex model family, we report exact raw input/cached/output token counts plus normalized same-family token cost units:
    $$\text{costU} = \frac{\text{uncached\_input} \times 1.0 + \text{cached\_input} \times 0.1 + \text{output} \times 8.0}{1000}$$
 
 ---
 
-## Latest Results (`v0.7.1`, `codex-cli 0.177.0`, 2026-12-11)
+## Latest `3×` Replicated Same-Family Results (`v0.7.2`, `codex-cli 0.177.1`, 2026-12-11)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="../docs/images/benchmark-light.svg" />
-    <img src="../docs/images/benchmark-light.svg" width="840" alt="submux v0.7.1 same-family N=12 benchmark: equal 11/12 pass rate, -25.4% wall time, -38.3% output tokens, -25.1% same-family cost" />
+    <img src="../docs/images/benchmark-light.svg" width="840" alt="submux v0.7.2 3x replicated same-family benchmark (N=36 paired, 72 live runs): equal 34/36 pass rate, -18.1% wall time (p=0.029), -29.2% output tokens, -8.3% normalized cost" />
   </picture>
 </p>
 
-*(Chart generated programmatically and strictly to scale from [`results/same-family-v0.7.1.json`](results/same-family-v0.7.1.json) via [`scripts/generate-benchmark-svg.mjs`](../scripts/generate-benchmark-svg.mjs).)*
+*(Charts generated programmatically and strictly to scale from [`results/same-family-v0.7.2.json`](results/same-family-v0.7.2.json) via [`scripts/generate-benchmark-svg.mjs`](../scripts/generate-benchmark-svg.mjs).)*
 
-### Overall Summary
+### Overall Summary (`3×` Replicates · `36` Paired Tasks / `72` Live Codex Runs)
 
-| Metric | Control (`gpt-6.2-sol @ xhigh` pinned) | Treatment (`submux v0.7.1` Smart Balanced) | Delta |
-|---|---:|---:|---:|
-| **Pass Rate (Quality Guardrail)** | `11/12 (91.7%)` | `11/12 (91.7%)` | `0.0%` *(no regression)* |
-| **Total Wall-Clock Time** | `550.2s` | **`410.4s`** | **`-25.4%` (`1.34x` faster)** |
-| **Median Task Time** | `46.2s` | **`33.4s`** | **`-27.7%`** *(faster on 11/12 tasks)* |
-| **Total Input Tokens** | `2,758,961` *(89.8% cached)* | **`1,863,689`** *(85.0% cached)* | **`-32.4%`** |
-| **Total Output Tokens** | `40,095` | **`24,721`** | **`-38.3%`** |
-| **Same-Family Normalized Cost** | `848.87` | **`635.75`** | **`-25.1%`** |
+| Metric | Control (`gpt-6.2-sol @ xhigh` pinned) | Treatment (`submux v0.7.2` Smart Balanced) | Delta & Significance |
+|---|---:|---:|---|
+| **Pass Rate (Quality Guardrail)** | `34/36 (94.4%)` | **`34/36 (94.4%)`** | **`0.0pp`** *(exact tie in all 3 replicates)* |
+| **Total Wall-Clock Time** | `2,265.7s` *(755.2 ± 204.6s/run)* | **`1,854.9s`** *(618.3 ± 149.3s/run)* | **`-18.1%` (`1.22×` faster)** · `25/36` faster (**$p = 0.029$**) |
+| **Median Task Time** | `54.0s` | **`49.6s`** | **`-8.1%`** *(faster in 3/3 replicates)* |
+| **Total Input Tokens** | `7,284,526` *(89.2% cached)* | **`6,830,801`** *(86.5% cached)* | **`-6.2%`** |
+| **Total Output Tokens** | `116,992` | **`82,776`** | **`-29.2%`** · `34/36` lower (**$p < 10^{-6}$**) |
+| **Same-Family Normalized Cost** | `2,371.85 u` | **`2,174.33 u`** | **`-8.3%`** *(incl. 1 Control timeout billed `0 u`; `-13.5%` on 35 non-timeout pairs)* |
+| **Timeouts (`> 240s`)** | `1/36` (`R2 T2`) | **`0/36`** | Zero timeouts on Treatment |
 
-### Per-Task Breakdown
+### Per-Replicate Consistency
 
-| Task | Category | Control (`gpt-6.2-sol @ xhigh`) | Treatment (`submux` Balanced) | Control Time / Cost | Treatment Time / Cost |
+| Replicate | Control Pass / Wall / Out / Cost | Treatment Pass / Wall / Out / Cost | Wall Delta | Median Delta | Output Delta | Cost Delta |
+|---|---|---|---:|---:|---:|---:|
+| **Run 1** | `11/12` · `527.7s` · `39,953` · `763.87` | `11/12` · `465.9s` · `27,577` · `687.24` | **`-11.7%`** | **`-18.7%`** | **`-31.0%`** | **`-10.0%`** |
+| **Run 2** | `11/12`\* · `924.3s` · `35,234` · `734.64` | `11/12` · `624.8s` · `28,303` · `755.28` | **`-32.4%`** | **`-12.0%`** | **`-19.7%`** | `+2.8%`\* |
+| **Run 3** | `12/12` · `813.6s` · `41,805` · `873.34` | `12/12` · `764.2s` · `26,896` · `731.81` | **`-6.1%`** | **`-10.8%`** | **`-35.7%`** | **`-16.2%`** |
+
+*\*Honest note on Run 2: Control hit a `265.8s` timeout on `T2` and emitted `0` usage tokens (`costU = 0`), artificially depressing Control's Run 2 cost denominator by ~120 units while Treatment completed `T2` cleanly (`4/4 PASS`). Across the 35 completed non-timeout pairs, Treatment reduced normalized cost by `-13.5%`.*
+
+### Per-Task 3-Run Mean Breakdown (`N = 3` per task)
+
+| Task | Category | Control (`gpt-6.2-sol @ xhigh`) | Treatment (`submux v0.7.2` Balanced) | Control Mean ± SD / Cost | Treatment Mean ± SD / Cost |
 |---|---|---|---|---:|---:|
-| `R1` | Research (`low`) | `PASS (6/6)` | `gpt-6.1-sol @ low` · `PASS (6/6)` | `22.9s` / `25.87` | `17.0s` / `34.89` |
-| `R2` | Research (`low`) | `PASS (6/6)` | `gpt-6.1-sol @ low` · `PASS (6/6)` | `25.6s` / `14.35` | `17.3s` / `24.82` |
-| `R3` | Research (`low`) | `PASS (6/6)` | `gpt-6.1-sol @ low` · `PASS (6/6)` | `27.9s` / `33.77` | `20.2s` / `24.86` |
-| `C1` | Coding (`medium`) | `PASS (5/5)` | `gpt-6.1-sol @ medium` · `PASS (5/5)` | `54.0s` / `73.03` | `34.7s` / `56.66` |
-| `C2` | Coding (`medium`) | `PASS (7/7)` | `gpt-6.1-sol @ medium` · `PASS (7/7)` | `46.7s` / `69.22` | `30.3s` / `48.33` |
-| `C3` | Coding (`medium`) | `PASS (5/5)` | `gpt-6.1-sol @ high` · `PASS (5/5)` | `43.9s` / `57.68` | `34.5s` / `55.71` |
-| `T1` | Testing (`medium`) | `PASS (8/8)` | `gpt-6.1-terra @ medium` · `PASS (8/8)` | `54.6s` / `81.85` | `63.8s` / `68.30` |
-| `T2` | Testing (`high`) | `PASS (4/4)` | `gpt-6.2-sol @ xhigh` · `PASS (4/4)` | `86.5s` / `156.30` | `59.3s` / `109.35` |
-| `T3` | Testing (`high`) | `PASS (4/4)` | `gpt-6.1-sol @ high` · `PASS (4/4)` | `51.2s` / `109.39` | `35.9s` / `79.20` |
-| `A1` | Audit (`high`) | `PASS (3/3)` | `gpt-6.2-astra @ xhigh` · `PASS (3/3)` | `46.8s` / `81.84` | `33.7s` / `53.02` |
-| `A2` | Audit (`extreme`) | `FAIL (0/2)`* | `gpt-6.2-astra @ xhigh` · `FAIL (0/2)`* | `44.4s` / `55.81` | `30.5s` / `37.00` |
-| `A3` | Audit (`extreme`) | `PASS (2/2)` | `gpt-6.2-astra @ xhigh` · `PASS (2/2)` | `45.7s` / `89.76` | `33.2s` / `43.61` |
+| `R1` | Research (`low`) | `3/3` | `gpt-6.2-sol @ low` · `3/3` | `31.7 ± 14.0s` / `17.34` | `31.6 ± 22.7s` / `30.74` |
+| `R2` | Research (`low`) | `3/3` | `gpt-6.2-sol @ low` · `3/3` | `34.8 ± 14.2s` / `25.63` | `41.6 ± 34.1s` / `30.10` |
+| `R3` | Research (`low`) | `3/3` | `gpt-6.2-sol @ medium` · `3/3` | `35.6 ± 20.9s` / `22.36` | `33.4 ± 19.6s` / `32.01` |
+| `C1` | Coding (`medium`) | `3/3` | `gpt-6.2-sol @ medium` · `3/3` | `58.4 ± 14.4s` / `67.35` | `56.7 ± 30.8s` / `62.67` |
+| `C2` | Coding (`medium`) | `3/3` | `gpt-6.2-sol @ medium` · `3/3` | `77.9 ± 35.6s` / `89.29` | `51.4 ± 12.9s` / `70.79` |
+| `C3` | Coding (`medium`) | `3/3` | `gpt-6.2-sol @ high` · `3/3` | `46.5 ± 4.3s` / `53.22` | `48.1 ± 5.5s` / `54.07` |
+| `T1` | Testing (`medium`) | `3/3` | `gpt-6.2-sol @ medium` · `3/3` | `64.9 ± 7.9s` / `95.84` | `51.3 ± 8.5s` / `71.08` |
+| `T2` | Testing (`high`) | `2/3` | `gpt-6.2-sol @ xhigh` · `3/3` | `133.7 ± 115.1s` / `79.59` | `80.1 ± 12.8s` / `123.29` |
+| `T3` | Testing (`high`) | `3/3` | `gpt-6.2-sol @ high` · `3/3` | `74.8 ± 17.0s` / `110.01` | `71.6 ± 9.8s` / `107.39` |
+| `A1` | Audit (`high`) | `3/3` | `gpt-6.2-astra @ xhigh` · `3/3` | `69.6 ± 18.3s` / `90.37` | `47.5 ± 8.5s` / `53.00` |
+| `A2` | Audit (`extreme`) | `2/3` | `gpt-6.2-astra @ xhigh` · `1/3` | `57.1 ± 34.0s` / `54.81` | `53.0 ± 16.7s` / `36.62` |
+| `A3` | Audit (`extreme`) | `3/3` | `gpt-6.2-astra @ xhigh` · `3/3` | `70.0 ± 23.5s` / `84.81` | `51.9 ± 22.0s` / `53.01` |
 
-*\*Honest note on `A2`: Both Control and Treatment failed the strict English-only regex identically (`11/12` vs `11/12`). Post-hoc inspection confirmed the model actually found both planted defects (`TOCTOU` + partial debit on `notifyCredit` throw) in Chinese due to local Codex language instructions. We intentionally kept the `v0.7.1` table unedited (zero retroactive goalpost moving) while updating `run-same-family.mjs` to request English output and auto-select the top probed Codex model for future runs by external users.*
+> **Honest Cache-Fragmentation Observation**: On tiny 1-turn lookups (`R1–R3`), `gpt-6.2-sol @ low` cut output tokens by `-39%`, yet Control's continuous `xhigh` execution enjoyed `97%+` server-side prompt cache warmth (`costU ~ 22`) while switching effort tiers lowered initial cache hits to `~73%` (`costU ~ 31`). On multi-step coding, testing, and security audits (`C1`, `C2`, `T1`, `A1–A3`), `-35%` to `-55%` output-token savings dominated and produced large net speed and cost wins.
 
-### Router Optimization Impact (`v0.7.0` → `v0.7.1`, Same 12 Tasks & Graders)
+---
 
-Running this benchmark on `v0.7.0` exposed two real math bugs in `routing-score.ts`: unanchored single-effort cost extrapolation (`gpt-6.1-sol @ xhigh` estimating higher than `max`) and an overly high `balanced.capabilityFloors.extreme = 90` that disqualified flagship `gpt-6.2-* @ xhigh` in favor of older-gen `gpt-6.1-sol @ max` (which burned `8,820` output tokens on `A2`). Fixing both in `v0.7.1` improved the Treatment arm across every efficiency metric with zero quality regression:
+## Router Calibration Impact (`v0.7.1` Pre-Fix `3×` → `v0.7.2` Post-Fix `3×`)
 
-| Treatment Arm Metric | `v0.7.0` (Before) | `v0.7.1` (After) | Change |
-|---|---:|---:|---:|
-| Pass Rate (Guardrail) | `11/12 (91.7%)` | `11/12 (91.7%)` | `0.0%` |
-| Total Wall-Clock Time | `636.3s` | **`410.4s`** | **`-35.5%`** |
-| Median Task Time | `38.0s` | **`33.4s`** | **`-12.1%`** |
-| Total Output Tokens | `28,156` | **`24,721`** | **`-12.2%`** |
-| Normalized Cost Units | `699.73` | **`635.75`** | **`-9.1%`** |
-| `A2` Extreme Audit (`max` → `xhigh`) | `51.0s` / `8,820` out / `126.37` costU | **`30.5s` / `1,963` out / `37.00` costU** | **`-40.2%` time / `-70.7%` cost** |
+Running our initial `3×` replicate suite uncovered an extrapolation inflation bug in `src/shared/routing-score.ts`: models with only a single `max` benchmark (`gpt-6.1-sol`, `gpt-6.1-terra`) had unmeasured `low`/`medium` efforts extrapolated with `+4` research and `7×` cost drops, beating directly measured current-gen `gpt-6.2-sol` and causing slow `T1` runs (`81s`), cache drops (`83.5%`), and two `240s` older-model hangs. Calibrating `EFFORT_CURVE_DELTAS` / multipliers to empirical multi-effort curves and adding pessimism for distant unmeasured extrapolations produced immediate Before → After gains across the exact same `3×` 36-pair benchmark:
+
+| `3×` Replicated Metric (`N = 36` pairs) | Pre-Fix (`v0.7.1` curve) | Post-Fix (`v0.7.2` calibrated) | Improvement |
+|---|---:|---:|---|
+| **Treatment Pass Rate** | `33/36 (91.7%)` (`-8.3pp` vs Ctrl) | **`34/36 (94.4%)`** (`0.0pp` vs Ctrl) | **+2.7pp (restored parity)** |
+| **Treatment Timeouts (`> 240s`)** | `2/36` | **`0/36`** | Eliminated older-gen hangs |
+| **Total Wall Time vs Control** | `+13.2%` (`0.88×`) | **`-18.1%` (`1.22×`, $p = 0.029$)** | **-31.3pp swing** |
+| **Prompt Cache Hit Rate** | `83.5%` | **`86.5%`** | **+3.0pp** |
+| **`T1` Mean Wall Time (`testing/medium`)** | `81.0 ± 16.6s` (`gpt-6.1-terra`) | **`51.3 ± 8.5s`** (`gpt-6.2-sol @ med`) | **`-36.7%` faster** |
+
+---
+
+## Multi-CLI Mixed Pool Live Verification (`v0.7.2`, `N = 12`)
+
+With all **6 authenticated Phase 1 CLIs** (`agy`, `codex`, `kimi`, `opencode`, `pi`, `qoder`) enabled simultaneously under Smart Routing (`balanced`, Top-4 + Pareto, `empiricalCalibration = false`) — raw artifact: [results/multi-cli-v0.7.2.json](results/multi-cli-v0.7.2.json):
+
+| Routed Backend / Model | Tasks Assigned | Pass Rate | Wall-Clock Range | Notes |
+|---|---|---:|---:|---|
+| `qoder` / `DeepSeek-Flash` (`low`/`med`) | `R1`, `R2`, `R3` *(read-only)* | **`3/3 (100%)`** | `18.4s–24.1s` | Fast read-only lookups (`327–685` out tok) |
+| `codex` / `gpt-6.2-sol` (`med`/`high`/`xhigh`) | `C1–C3`, `T1`, `T2` | **`5/5 (100%)`** | `43.9s–83.5s` | Routine coding + concurrency mutex fix |
+| `agy` / `claude-sonnet-5-5` (`high`) | `T3` *(workspace-exec)* | **`1/1 (100%)`** | `65.9s` | Deterministic tied-timestamp pagination fix |
+| `agy` / `gemini-4-neon` (`xhigh`) | `A1`, `A2`, `A3` *(read-only)* | `2/3 (66.7%)` | `209.4s–240.0s` | `A1` & `A2` passed; `A3` hit `240s` benchmark cap |
+| **Total Multi-CLI Mixed Pool** | **12 tasks across 3 CLIs** | **`11/12 (91.7%)`** | **Median `53.3s`** | Strictly respected `read-only` permission bounds; zero auth errors after `pi` OAuth probe fix |
 
 ---
 
 ## Reproduce on Your Machine
 
-Requires Node.js 22+, `npm run build`, and an authenticated `codex` CLI:
+Requires Node.js 22+, `npm run build`, and an authenticated `codex` CLI (or any ready Phase 1 CLIs for the mixed pool):
 
 ```bash
-# 1. Instant 0ms dry-run: inspect routing decisions & confirm hidden graders fail on unedited fixture
+# 1. Instant dry-run: inspect routing decisions & confirm hidden graders fail on unedited fixture
 node benchmarks/run-same-family.mjs --dry-run
+node benchmarks/run-multi-cli.mjs --dry-run
 
-# 2. Run the full 12-task interleaved A/B benchmark (24 Codex executions)
+# 2. Run a single 12-task interleaved A/B pass (24 Codex executions) or 3x replicates (72 executions)
 node benchmarks/run-same-family.mjs --out benchmarks/results/my-run.json
+node benchmarks/run-same-family.mjs --runs 3 --out benchmarks/results/my-3x-run.json
 
-# 3. Optional: run a subset of tasks or test another tier (economy / fast / quality / flagship)
-node benchmarks/run-same-family.mjs --tasks R1,C1,T2,A1 --strategy economy
+# 3. Run the 12-task Multi-CLI Mixed Pool benchmark across all ready local CLIs
+node benchmarks/run-multi-cli.mjs --out benchmarks/results/my-multi-cli.json
+
+# 4. Regenerate Light & Dark SVG charts from any JSON result
+node scripts/generate-benchmark-svg.mjs benchmarks/results/my-3x-run.json
 ```

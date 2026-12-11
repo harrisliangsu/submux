@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="plugin/assets/logo.svg" width="96" alt="submux">
+  <img src="plugins/shared/assets/logo.svg" width="96" alt="submux">
 </p>
 
 <h1 align="center">submux</h1>
@@ -63,24 +63,24 @@ In **Antigravity** (IDE & `agy` CLI), open **Submux** directly from the left sid
 
 Full multi-host setup (including generic stdio MCP clients): [docs/host-setup.md](docs/host-setup.md).
 
-### Reproducible Same-Family Benchmark (`N = 12`, Interleaved Codex A/B)
+### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.1 same-family N=12 benchmark: equal 11/12 pass rate, -25.4% wall time, -38.3% output tokens, -25.1% same-family cost" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x replicated same-family benchmark (N=36 paired, 72 live runs): equal 34/36 pass rate, -18.1% wall time (p=0.029), -29.2% output tokens, -8.3% normalized cost" />
   </picture>
 </p>
 
-Independent fixture (`benchmarks/fixtures/mini-ledger`), 12 deterministically graded tasks (3 lookups, 3 coding implementations, 3 fail-to-pass concurrency/boundary bugfixes, 3 read-only security audits), alternating Control/Treatment execution order on the **same Codex CLI & OpenAI Codex model family** with zero prior local telemetry bias:
+Independent fixture (`benchmarks/fixtures/mini-ledger`), 12 deterministically graded tasks run across **3 independent interleaved replicates (`36` paired tasks / `72` live Codex executions)** alternating Control/Treatment order across both tasks and replicates on the **same Codex CLI & OpenAI Codex model family** with zero prior local telemetry bias:
 
-| Configuration | Pass Rate | Total Wall Time | Median Task Time | Output Tokens | Same-Family Norm. Cost |
+| Configuration | Pass Rate (Guardrail) | Total Wall Time | Median Task Time | Output Tokens | Same-Family Norm. Cost |
 |---|---:|---:|---:|---:|---:|
-| Control (`gpt-6.2-sol @ xhigh` pinned) | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87` (`1.00x`) |
-| **Treatment (`submux v0.7.1` Balanced · Top-4)** | **`11/12 (91.7%)`** | **`410.4s` (`-25.4%` / `1.34x`)** | **`33.4s` (`-27.7%`)** | **`24,721` (`-38.3%`)** | **`635.75` (`-25.1%`)** |
+| Control (`gpt-6.2-sol @ xhigh` pinned) | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85` (`1.00x`) |
+| **Treatment (`submux v0.7.2` Balanced · Top-4)** | **`34/36 (94.4%)`** | **`1854.9s` (`-18.1%` / `1.22x`)** | **`49.6s` (`-8.1%`)** | **`82,776` (`-29.2%`)** | **`2,174.33` (`-8.3%`)** |
 
-> **Honest note**: Faster on **11 of 12 tasks** with zero quality regression; savings come from stopping `xhigh` overthinking on lookups and routine coding while preserving `xhigh` on hard concurrency/security tasks. Full per-task logs, grader code, and 1-command reproduction (`node benchmarks/run-same-family.mjs`): [benchmarks/README.md](benchmarks/README.md).
+> **Statistical rigor & honest note**: Zero pass-rate regression in every single replicate (`11/12=11/12`, `11/12=11/12`, `12/12=12/12`), faster on **25/36 pairs** (two-sided sign test $p = 0.029$), lower output tokens on **34/36 pairs** ($p < 10^{-6}$), and `0/36` timeouts on Treatment vs `1/36` on Control. Full per-replicate stats, multi-CLI mixed-pool live results, and 1-command reproduction (`node benchmarks/run-same-family.mjs --runs 3`): [benchmarks/README.md](benchmarks/README.md).
 
 ---
 

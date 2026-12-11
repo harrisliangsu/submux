@@ -24,8 +24,24 @@
 | `kimi` | **Kimi Code CLI** | `kimi` / `SUBMUX_KIMI_PATH` | `workspace-write`, `workspace-exec`, `full-access` *(no `read-only`)* | `kimi provider list --json` returns configured providers & models | `kimi login` |
 | `grok` | **Grok Build** | `grok` / `SUBMUX_GROK_PATH` | `read-only`, `workspace-write`, `workspace-exec`, `full-access` | `grok models` authentication check (detects `You are not authenticated.`), `~/.grok/auth.json`, or `XAI_API_KEY` / `GROK_API_KEY` | `grok login` |
 | `opencode` | **OpenCode** | `opencode` / `SUBMUX_OPENCODE_PATH` | `workspace-write`, `workspace-exec`, `full-access` *(no `read-only`)* | `opencode auth list`, env keys, or built-in `opencode/*-free` models (built-in free tier counts as `ready`) | `opencode auth login` |
-| `pi` | **Pi** | `pi` / `SUBMUX_PI_PATH` | `read-only`, `workspace-write`, `workspace-exec`, `full-access` | `pi --list-models` validated against `pi auth check`, `~/.pi/agent/auth.json`, and provider env vars | `pi auth login <provider>` |
+| `pi` | **Pi** | `pi` / `SUBMUX_PI_PATH` | `read-only`, `workspace-write`, `workspace-exec`, `full-access` | `pi --list-models` validated against live `pi auth check --json` (excludes expired/revoked OAuth grants automatically) | `pi auth login <provider>` |
 | `qoder` | **Qoder CLI** | `qoder` / `SUBMUX_QODER_PATH` | `read-only`, `workspace-write`, `workspace-exec`, `full-access` | `qoder --list-models` succeeds without auth errors | `qoder login` |
+
+---
+
+## Live Verification Matrix (`v0.7.2`)
+
+Every authenticated Phase 1 adapter was verified end-to-end against real installed CLIs for **Turn 1 execution**, **2-turn session `resume`** (exact secret-token recall via `backendThreadId`), and **mid-flight `cancel`** (`AbortController` termination + zero lingering child PIDs after `600ms`):
+
+| Backend ID | Turn 1 Run | 2-Turn Live `resume` | Mid-Flight `cancel` (0 Orphans) | Notes |
+|---|:-:|:-:|:-:|---|
+| `agy` | ✅ Verified | ✅ Verified | ✅ Verified (`~0.8s`) | Live-tested with `gemini-4-neon` |
+| `codex` | ✅ Verified | ✅ Verified | ✅ Verified (`~4.4s`) | Live-tested with `gpt-6.2-sol` + 72-run `3×` benchmark |
+| `kimi` | ✅ Verified | ✅ Verified | ✅ Verified (`~56ms`) | Live-tested with `DeepSeek/deepseek-flash` & `k3.1-pro` |
+| `opencode` | ✅ Verified | ✅ Verified | ✅ Verified (`~40ms`) | Live-tested with `opencode/deepseek-v4.1-flash-free` |
+| `pi` | ✅ Verified | ✅ Verified | ✅ Verified (`~12ms`) | Live-tested with `google-ai-ultra/gemini-3.5-flash-lite`; invalid OAuth excluded |
+| `qoder` | ✅ Verified | ✅ Verified | ✅ Verified (`~0.7s`) | Live-tested with `Qwen3.8-Flash` & `DeepSeek-Flash` |
+| `grok` | 🧪 CLI-flag & probe verified | 🧪 Flag-audited (`--resume`) | 🧪 Shared process-group cancel | Verified against `grok --help` & unauthenticated probe (`grok login`); awaiting signed-in xAI account for live E2E |
 
 ---
 
