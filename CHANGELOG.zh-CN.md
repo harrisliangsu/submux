@@ -4,6 +4,22 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.8.1
+
+- **计划同步事务性、批量取消顺序与步骤生命周期加固。** 修复 [`src/daemon/scheduler.ts`](src/daemon/scheduler.ts)、[`src/daemon/server.ts`](src/daemon/server.ts)、[`src/daemon/store.ts`](src/daemon/store.ts) 与 [`src/shared/schema.ts`](src/shared/schema.ts) 中的多项高并发边界竞态：
+  - 动态重规划（`skipStepIds`、`supersedeStepIds`、`updateSteps`、`appendSteps` 或重声明）触发批量取消时，先在同 Tick 同步摘除所有待取消 `queued` 任务（延迟 `pump()`），再并行终止 `running` 进程，彻底杜绝释放并发槽瞬间误启动待取消排队步骤。
+  - 在提交内联 `plan` / `planPatch` 前统一完成会话存在性、单请求唯一 `planId`、重复 `stepId` 校验、步骤数上限与已跳过/已替代/并发清理状态（`409`）预检，并将计划提交与新任务 `enqueue` 收敛到同一同步事件循环 Tick 内原子完成。
+  - 修复对历史失败尝试提交评价反馈时覆盖最新尝试 `latestRunId` 的问题、补齐先跑完任务后声明计划的终态回填、识别同波次步骤顺序及 `writePaths` 重声明变更、启动加载时重算 `completed + cancelled` 混合终态计划状态，并放宽持久化 Schema 的长路径（`>260` 字符）、纯空白文件名与 `>64` 步计划重载兼容上限。
+- **文件系统大小写/Unicode/悬空软链写锁等价判定与子目录 `writePaths` 基准对齐。** 加固 [`src/daemon/workspace-lock.ts`](src/daemon/workspace-lock.ts) 与 [`src/adapters/types.ts`](src/adapters/types.ts)：
+  - 新增基于目录 inode 探测的大小写不敏感卷识别（默认 macOS APFS 与 Windows）、macOS APFS Unicode NFC/NFD 等价归一化以及指向待创建文件的最多 16 跳符号链接追踪，防止通过大小写、重音编码或软链别名对同一物理文件并发取得两把写锁。
+  - 从仓库子目录启动任务时将写集契约头路径格式化为相对当前 `cwd` 的精确路径；区分步骤声明写集归一化标记（`writePathsNormalized`）与单次运行临时 `writePaths` 覆盖，确保子目录重试与重声明 `writePaths: []`（回退 `repo-exclusive` 整仓锁）行为始终一致。
+- **不可信 Git 配置隔离与写集哈希审计真实性加固。** 加固 [`src/daemon/write-set-ledger.ts`](src/daemon/write-set-ledger.ts) 与 [`src/daemon/repo-facts.ts`](src/daemon/repo-facts.ts)：
+  - 守护进程侧 `git status` / `git diff` 显式禁用 `core.fsmonitor`、外部 diff/textconv（`--no-ext-diff --no-textconv`）与子模块递归（`--ignore-submodules=all`），前置拦截包含 `[filter]` / `[include]` / `worktree` 的不可信本地 `.git/config`，并改用校验祖先链路的 `O_NOFOLLOW` 文件描述符读取（纳入八进制权限位 `fstat.mode & 0o777` + SHA-256）及规范化 `realWorkspaceKey`（兼容 macOS `/var` → `/private/var`）。
+  - 完整审计 `git mv` 重命名源路径与权限位变更；新增 `auditStatus: "verified" | "unverified"`，非 Git 目录或超限快照如实标记为「未覆盖」而非误报审计通过；修复 `collectRepoFacts` 在 `targetPaths: ["."]` 根目录及超长模块名下的统计过滤。
+- **`< 512 KiB` MCP 快照保底压缩与 `QueueView` 详情合并修复。** 升级 [`src/mcp/server.ts`](src/mcp/server.ts) 与 [`ui/src/views/QueueView.tsx`](ui/src/views/QueueView.tsx)：
+  - 步骤裁剪按 `running` > `queued`/`failed` > `planned` > 近期历史四级优先级保底，并新增紧凑队列运行态压缩层，确保 `420+` 并发活跃任务及第 `64` 步之后的活跃 `Host 直做` 步骤均完整保留且总载荷严格 `< 512 KiB`。
+  - 仅带 `planId` 未绑定步骤的任务在计划卡内独立展示于「未绑定步骤关联任务」泳道（支持随时检视与停止），解耦计划步骤面板与独立任务卡片的详情拉取，并防止快照裁剪字段覆盖 `app_get_run_detail` 返回的完整写集与候选评分。
+
 ## 0.8.0
 
 - **声明式滚动任务图与执行期动态重规划（`Plan → Wave → Step → Run Attempt`，严守 5 个 MCP 工具零额外往返）。** 在 [`src/shared/schema.ts`](src/shared/schema.ts)、[`src/daemon/store.ts`](src/daemon/store.ts) 与 [`src/daemon/scheduler.ts`](src/daemon/scheduler.ts) 中新增持久化任务计划模型：

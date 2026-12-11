@@ -1,3 +1,5 @@
+import path from "node:path";
+import { resolveRealPathFallback } from "../daemon/workspace-lock.js";
 import {
   SubmuxError,
   type BackendProbeResult,
@@ -34,15 +36,32 @@ export interface AdapterRunRequest {
 export function buildWriteSetScopedPrompt(
   prompt: string,
   writePaths: readonly string[] | undefined,
-  lockMode: LockIsolationMode | undefined
+  lockMode: LockIsolationMode | undefined,
+  pathContext?: { cwd: string; workspaceKey?: string }
 ): string {
   if (lockMode !== "shared-cooperative" || !writePaths || writePaths.length === 0) {
     return prompt;
   }
-  const allowedList = writePaths.map((p) => `- ${p}`).join("\n");
+  const realCwd = pathContext?.cwd ? resolveRealPathFallback(pathContext.cwd) : undefined;
+  const realWorkspaceKey = pathContext?.workspaceKey
+    ? resolveRealPathFallback(pathContext.workspaceKey)
+    : undefined;
+  const isSubdirCwd = Boolean(realCwd && realWorkspaceKey && realCwd !== realWorkspaceKey);
+
+  const allowedList = writePaths
+    .map((wp) => {
+      if (!isSubdirCwd || !realCwd || !realWorkspaceKey) {
+        return `- ${wp}`;
+      }
+      const absTarget = path.resolve(realWorkspaceKey, wp);
+      const relRaw = path.relative(realCwd, absTarget) || ".";
+      const relToCwd = process.platform === "win32" ? relRaw.replace(/\\/g, "/") : relRaw;
+      return relToCwd === wp ? `- ${wp}` : `- ${relToCwd} (repo-root path: ${wp})`;
+    })
+    .join("\n");
   return `[SUBMUX SHARED WORKTREE WRITE-SET BOUNDARY]
 You are running concurrently with sibling tasks in a shared repository checkout.
-1. Modify ONLY files within your declared writePaths:
+1. Modify ONLY files within your declared writePaths${isSubdirCwd ? " (relative to your current working directory)" : ""}:
 ${allowedList}
 2. You may read any file for context, but NEVER edit, format, or delete files outside your declared writePaths.
 3. Do NOT run repo-wide mutating commands (such as \`git checkout\`, \`git commit\`, \`npm install\`, or full-repo \`build\`/\`clean\`) that touch shared build outputs or \`.git/index.lock\`.
@@ -180,7 +199,8 @@ export class AdapterRegistry {
       const scopedPrompt = buildWriteSetScopedPrompt(
         ctx.prompt,
         ctx.writePaths,
-        ctx.lockMode
+        ctx.lockMode,
+        { cwd: ctx.cwd, workspaceKey: ctx.workspaceKey }
       );
 
       return adapter.run(

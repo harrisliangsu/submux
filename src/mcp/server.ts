@@ -131,6 +131,124 @@ function compactPlanForSnapshot(plan: PlanRecord): PlanRecord {
   };
 }
 
+function selectPriorityStepsForMinimal(steps: PlanRecord["steps"], limit = 64): PlanRecord["steps"] {
+  if (steps.length <= limit) return steps;
+  const pickedIndices = new Set<number>();
+  // Tier 1: Currently running steps (including active Host Direct steps past index 64!).
+  for (let i = 0; i < steps.length && pickedIndices.size < limit; i++) {
+    if (steps[i]!.status === "running") pickedIndices.add(i);
+  }
+  // Tier 2: Queued or failed steps needing immediate visibility.
+  for (let i = 0; i < steps.length && pickedIndices.size < limit; i++) {
+    const st = steps[i]!.status;
+    if (st === "queued" || st === "failed") pickedIndices.add(i);
+  }
+  // Tier 3: Upcoming planned steps.
+  for (let i = 0; i < steps.length && pickedIndices.size < limit; i++) {
+    if (steps[i]!.status === "planned") pickedIndices.add(i);
+  }
+  // Tier 4: Fill remaining budget with most recent completed/historical steps from the end.
+  for (let i = steps.length - 1; i >= 0 && pickedIndices.size < limit; i--) {
+    pickedIndices.add(i);
+  }
+  return Array.from(pickedIndices)
+    .sort((a, b) => a - b)
+    .map((idx) => steps[idx]!);
+}
+
+function stripPlanHeavyFieldsForMinimal(plan: PlanRecord): PlanRecord {
+  const selectedSteps = selectPriorityStepsForMinimal(plan.steps, 64);
+  return {
+    ...plan,
+    title: plan.title.length > 120 ? `${plan.title.slice(0, 117)}...` : plan.title,
+    rationale: plan.rationale.length > 120 ? `${plan.rationale.slice(0, 117)}...` : plan.rationale,
+    steps: selectedSteps.map((s) => {
+      const {
+        delegateReason: _dr,
+        changeNote: _cn,
+        outcomeSummary: _os,
+        ...restStep
+      } = s;
+      return {
+        ...restStep,
+        title: s.title.length > 80 ? `${s.title.slice(0, 77)}...` : s.title,
+        dependsOnSteps: s.dependsOnSteps.slice(0, 8),
+        targetPaths: [],
+        writePaths: s.writePaths
+          .slice(0, 3)
+          .map((p) => (p.length > 80 ? `...${p.slice(-77)}` : p)),
+        runIds: s.latestRunId ? [s.latestRunId] : s.runIds.slice(-1)
+      };
+    }),
+    revisions: plan.revisions.slice(-2).map((r) => ({
+      ...r,
+      summary: r.summary.length > 120 ? `${r.summary.slice(0, 117)}...` : r.summary,
+      addedStepIds: r.addedStepIds.slice(0, 8),
+      updatedStepIds: [],
+      skippedStepIds: r.skippedStepIds.slice(0, 8),
+      supersededStepIds: r.supersededStepIds.slice(0, 8),
+      cancelledRunIds: r.cancelledRunIds.slice(0, 8)
+    }))
+  };
+}
+
+function stripRunUltraMinimal(run: RunRecord): RunRecord {
+  const base = stripRunHeavyFieldsForSnapshot(run);
+  const { targetPaths: _tp, routingDecision, ...rest } = base;
+  return {
+    ...rest,
+    prompt: rest.prompt.length > 160 ? `${rest.prompt.slice(0, 160)}…` : rest.prompt,
+    ...(rest.writePaths
+      ? {
+          writePaths: rest.writePaths
+            .slice(0, 3)
+            .map((p) => (p.length > 80 ? `...${p.slice(-77)}` : p))
+        }
+      : {}),
+    ...(routingDecision
+      ? {
+          routingDecision: {
+            ...routingDecision,
+            reason: routingDecision.reason.slice(0, 160),
+            candidates: []
+          }
+        }
+      : {})
+  };
+}
+
+function stripRunQueueHeadroom(run: RunRecord): RunRecord {
+  const base = stripRunHeavyFieldsForSnapshot(run);
+  const {
+    targetPaths: _tp,
+    routingDecision: _rd,
+    errorMessage: _em,
+    timing: _tm,
+    activity: _ac,
+    usage: _us,
+    ...rest
+  } = base;
+  return {
+    ...rest,
+    prompt: rest.prompt.length > 72 ? `${rest.prompt.slice(0, 72)}…` : rest.prompt,
+    ...(rest.writePaths
+      ? {
+          writePaths: rest.writePaths
+            .slice(0, 1)
+            .map((p) => (p.length > 48 ? `...${p.slice(-45)}` : p))
+        }
+      : {}),
+    ...(rest.waitReason
+      ? {
+          waitReason: {
+            code: rest.waitReason.code,
+            blockerRunIds: rest.waitReason.blockerRunIds.slice(0, 2)
+          }
+        }
+      : {})
+  };
+}
+
 /**
  * Keeps DaemonSnapshot structurally valid and safely under the 512 KiB MCP App
  * ceiling even with hundreds of accumulated runs (Invariant 9). Full run text
@@ -242,22 +360,186 @@ export function compactSnapshotForMcp(
   }
 
   // Final guaranteed valid DaemonSnapshot skeleton (preserves config, concurrency & active plans).
-  const activePlansOnly = current.plans
+  const rawActivePlans = current.plans
     ? current.plans
         .filter((p) => p.status === "active" || p.horizon === "rolling")
         .slice(-16)
-        .map(compactPlanForSnapshot)
     : undefined;
+  const activePlansCompacted = rawActivePlans?.map(compactPlanForSnapshot);
   const minimal: DaemonSnapshot = {
     config: current.config,
     concurrency: current.concurrency,
     runs: activeRuns,
     sessions: [],
-    ...(activePlansOnly ? { plans: activePlansOnly } : {}),
+    ...(activePlansCompacted ? { plans: activePlansCompacted } : {}),
     ...(current.backends ? { backends: current.backends } : {}),
     ...(current.telemetry ? { telemetry: current.telemetry } : {})
   };
-  return minimal;
+  if (fits(minimal)) {
+    return minimal;
+  }
+
+  const strippedPlans = rawActivePlans?.map(stripPlanHeavyFieldsForMinimal) ?? [];
+  const slimActiveRuns = activeRuns
+    .slice()
+    .sort((a, b) => {
+      const rankA = a.status === "running" ? 0 : 1;
+      const rankB = b.status === "running" ? 0 : 1;
+      if (rankA !== rankB) return rankA - rankB;
+      return a.enqueuedAt.localeCompare(b.enqueuedAt);
+    })
+    .map(stripRunUltraMinimal);
+
+  const slimConcurrency: DaemonSnapshot["concurrency"] = {
+    ...current.concurrency,
+    activeLocks: current.concurrency.activeLocks.slice(0, 64).map((lock) => ({
+      ...lock,
+      ...(lock.writePaths
+        ? {
+            writePaths: lock.writePaths
+              .slice(0, 3)
+              .map((p) => (p.length > 80 ? `...${p.slice(-77)}` : p))
+          }
+        : {})
+    }))
+  };
+
+  let emergencyConfig = current.config;
+  const zeroRunProbe: DaemonSnapshot = {
+    config: emergencyConfig,
+    concurrency: slimConcurrency,
+    runs: [],
+    sessions: []
+  };
+  if (!fits(zeroRunProbe)) {
+    // Pathological config (>500 KiB of custom profiles/overrides): compact snapshot copy of config.
+    emergencyConfig = {
+      ...current.config,
+      concurrency: {
+        ...current.config.concurrency,
+        backendLimits: Object.fromEntries(
+          Object.entries(current.config.concurrency.backendLimits)
+            .slice(0, 16)
+            .map(([k, v]) => [k.slice(0, 40), v])
+        )
+      },
+      defaults: {
+        ...current.config.defaults,
+        backend: current.config.defaults.backend.slice(0, 40),
+        model: current.config.defaults.model.slice(0, 80),
+        reasoningEffort: current.config.defaults.reasoningEffort.slice(0, 32)
+      },
+      profiles: current.config.profiles.slice(0, 16).map((p) => ({
+        ...p,
+        id: p.id.slice(0, 48),
+        name: p.name.slice(0, 60),
+        whenToUse: p.whenToUse.slice(0, 120),
+        backend: p.backend.slice(0, 40),
+        model: p.model.slice(0, 80),
+        reasoningEffort: p.reasoningEffort.slice(0, 32)
+      })),
+      routing: {
+        ...current.config.routing,
+        modelOverrides: {}
+      }
+    };
+  }
+
+  const slimSkeleton: DaemonSnapshot = {
+    config: emergencyConfig,
+    concurrency: slimConcurrency,
+    runs: slimActiveRuns,
+    sessions: [],
+    ...(current.backends ? { backends: current.backends } : {}),
+    ...(current.telemetry ? { telemetry: current.telemetry } : {})
+  };
+
+  let baseForPlans: DaemonSnapshot;
+  if (fits(slimSkeleton)) {
+    baseForPlans = slimSkeleton;
+  } else {
+    const withoutExtras: DaemonSnapshot = {
+      config: emergencyConfig,
+      concurrency: slimConcurrency,
+      runs: slimActiveRuns,
+      sessions: []
+    };
+    if (fits(withoutExtras)) {
+      baseForPlans = withoutExtras;
+    } else {
+      const compactHeadroomRuns = slimActiveRuns.map(stripRunQueueHeadroom);
+      const compactAllActive: DaemonSnapshot = {
+        config: emergencyConfig,
+        concurrency: slimConcurrency,
+        runs: compactHeadroomRuns,
+        sessions: []
+      };
+      const planReserve =
+        strippedPlans.length > 0 ? Math.min(98_304, Math.floor(maxBytes / 4)) : 0;
+      const runTargetCeiling = Math.max(0, maxBytes - planReserve);
+
+      if (Buffer.byteLength(JSON.stringify(compactAllActive), "utf8") <= runTargetCeiling) {
+        baseForPlans = compactAllActive;
+      } else {
+        // Greedily pack as many compact active runs (running first, then FIFO queued) as fit within budget.
+        const emptyBase: DaemonSnapshot = {
+          config: emergencyConfig,
+          concurrency: slimConcurrency,
+          runs: [],
+          sessions: []
+        };
+        const packedActiveRuns: RunRecord[] = [];
+        let usedBytes = Buffer.byteLength(JSON.stringify(emptyBase), "utf8") + 8;
+        for (const r of compactHeadroomRuns) {
+          const rBytes = Buffer.byteLength(JSON.stringify(r), "utf8") + 2;
+          if (usedBytes + rBytes > runTargetCeiling) {
+            break;
+          }
+          packedActiveRuns.push(r);
+          usedBytes += rBytes;
+        }
+        baseForPlans = {
+          ...emptyBase,
+          runs: packedActiveRuns
+        };
+      }
+    }
+  }
+
+  if (strippedPlans.length > 0) {
+    const keptPlans: PlanRecord[] = [];
+    let usedPlanBytes = Buffer.byteLength(JSON.stringify(baseForPlans), "utf8") + 16;
+    // Pack newest active plans first within maxBytes budget.
+    for (let idx = strippedPlans.length - 1; idx >= 0; idx--) {
+      const candidatePlan = strippedPlans[idx]!;
+      const pBytes = Buffer.byteLength(JSON.stringify(candidatePlan), "utf8") + 2;
+      if (usedPlanBytes + pBytes > maxBytes) {
+        continue;
+      }
+      keptPlans.unshift(candidatePlan);
+      usedPlanBytes += pBytes;
+    }
+    if (keptPlans.length > 0) {
+      const withPlans: DaemonSnapshot = { ...baseForPlans, plans: keptPlans };
+      if (fits(withPlans)) {
+        baseForPlans = withPlans;
+      }
+    }
+  }
+
+  if (fits(baseForPlans)) {
+    return baseForPlans;
+  }
+
+  return {
+    config: emergencyConfig,
+    concurrency: {
+      ...slimConcurrency,
+      activeLocks: []
+    },
+    runs: [],
+    sessions: []
+  };
 }
 
 function formatSuccess(payload: Record<string, unknown>): CallToolResult {

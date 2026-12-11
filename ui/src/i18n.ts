@@ -195,6 +195,7 @@ export interface UiMessages {
     planObsoleteToggle: (count: number) => string;
     planCancelledObsoleteRuns: (count: number) => string;
     planAttemptLabel: (attempt: number) => string;
+    planUnassignedRunsHeading: (count: number) => string;
     batchCardTitle: (batchId: string, done: number, total: number) => string;
     scopeHeading: string;
     lockModeLabels: Record<LockIsolationMode, string>;
@@ -202,7 +203,9 @@ export interface UiMessages {
     writePathsLabel: string;
     targetPathsLabel: string;
     scopeAuditClean: (modifiedCount: number) => string;
+    scopeAuditUnverified: string;
     scopeAuditViolation: (paths: string) => string;
+    scopeAuditBadgeShort: string;
     scopeAuditConcurrentHint: string;
     repoFactsFilesLines: (files: number, lines: number) => string;
     repoFactsDiff: (source: string, ins: number, del: number, filtered: number) => string;
@@ -669,6 +672,7 @@ const ZH_CN: UiMessages = {
     planObsoleteToggle: (count) => `已跳过 / 已替代步骤 (${count})`,
     planCancelledObsoleteRuns: (count) => `已自动终止 ${count} 个过时在途任务`,
     planAttemptLabel: (attempt) => `第 ${attempt} 次`,
+    planUnassignedRunsHeading: (count) => `关联任务（未绑定步骤 · ${count}）`,
     batchCardTitle: (batchId, done, total) => `并行批次 · ${batchId}（${done}/${total} 完成）`,
     scopeHeading: "分工与隔离范围",
     lockModeLabels: {
@@ -688,7 +692,9 @@ const ZH_CN: UiMessages = {
     targetPathsLabel: "探查范围",
     scopeAuditClean: (modifiedCount) =>
       `✓ 写集审计通过（改动声明内 ${modifiedCount} 个文件，0 越界）`,
+    scopeAuditUnverified: "写集哈希审计未覆盖（非 Git 目录或快照超限）",
     scopeAuditViolation: (paths) => `⚠ 检测到声明写集外变更：${paths}`,
+    scopeAuditBadgeShort: "⚠ 越界",
     scopeAuditConcurrentHint: "同树并行窗口",
     repoFactsFilesLines: (files, lines) =>
       lines > 0 ? `${files} 文件 · ${lines} 行` : `${files} 文件`,
@@ -1342,6 +1348,7 @@ const EN: UiMessages = {
     planObsoleteToggle: (count) => `Skipped / Superseded Steps (${count})`,
     planCancelledObsoleteRuns: (count) => `Auto-cancelled ${count} obsolete active run(s)`,
     planAttemptLabel: (attempt) => `Attempt ${attempt}`,
+    planUnassignedRunsHeading: (count) => `Unassigned Plan Runs (${count})`,
     batchCardTitle: (batchId, done, total) => `Parallel Batch · ${batchId} (${done}/${total} done)`,
     scopeHeading: "Decomposition & Scope Isolation",
     lockModeLabels: {
@@ -1361,7 +1368,9 @@ const EN: UiMessages = {
     targetPathsLabel: "Target Paths",
     scopeAuditClean: (modifiedCount) =>
       `✓ Scope audit clean (${modifiedCount} declared file(s) modified, 0 out-of-scope)`,
+    scopeAuditUnverified: "Scope hash audit unverified (non-Git directory or snapshot cap reached)",
     scopeAuditViolation: (paths) => `⚠ Out-of-scope dirty paths detected: ${paths}`,
+    scopeAuditBadgeShort: "⚠ Out-of-scope",
     scopeAuditConcurrentHint: "Concurrent sibling window",
     repoFactsFilesLines: (files, lines) =>
       lines > 0 ? `${files} files · ${lines} lines` : `${files} files`,

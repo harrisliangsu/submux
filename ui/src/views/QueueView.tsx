@@ -268,16 +268,33 @@ export function QueueView({
     }
   };
 
-  const activeDetailRunId = selectedPlanStep?.runId ?? expandedRunId;
+  const selectedStepResolvedRunId = useMemo(() => {
+    if (!selectedPlanStep) return undefined;
+    if (selectedPlanStep.runId) return selectedPlanStep.runId;
+    const plan = (snapshot.plans ?? []).find((p) => p.planId === selectedPlanStep.planId);
+    const step = plan?.steps.find((s) => s.stepId === selectedPlanStep.stepId);
+    return step?.latestRunId;
+  }, [selectedPlanStep, snapshot.plans]);
 
   useEffect(() => {
-    if (!activeDetailRunId) return;
-    if (!runsById.has(activeDetailRunId)) return;
-    void loadDetail(activeDetailRunId);
+    if (!selectedStepResolvedRunId) return;
+    if (!runsById.has(selectedStepResolvedRunId)) return;
+    void loadDetail(selectedStepResolvedRunId);
   }, [
-    activeDetailRunId,
-    runsById.get(activeDetailRunId ?? "")?.eventCount,
-    runsById.get(activeDetailRunId ?? "")?.status
+    selectedStepResolvedRunId,
+    runsById.get(selectedStepResolvedRunId ?? "")?.eventCount,
+    runsById.get(selectedStepResolvedRunId ?? "")?.status
+  ]);
+
+  useEffect(() => {
+    if (!expandedRunId || expandedRunId === selectedStepResolvedRunId) return;
+    if (!runsById.has(expandedRunId)) return;
+    void loadDetail(expandedRunId);
+  }, [
+    expandedRunId,
+    selectedStepResolvedRunId,
+    runsById.get(expandedRunId ?? "")?.eventCount,
+    runsById.get(expandedRunId ?? "")?.status
   ]);
 
   // Build unified top-level display units (Plan cards, multi-run Batch cards, standalone Run cards)
@@ -807,30 +824,73 @@ export function QueueView({
           </div>
         )}
 
-        {audit && lockMode === "shared-cooperative" && (
-          <div
-            className="smx-muted"
-            style={{ color: audit.clean ? "var(--smx-success)" : "var(--smx-danger)" }}
-            data-scope-clean={String(audit.clean)}
-          >
-            {audit.clean
-              ? q.scopeAuditClean(audit.modifiedPaths.length)
-              : q.scopeAuditViolation(audit.unclaimedDirtyPaths.join(", "))}
-          </div>
-        )}
+        {audit && lockMode === "shared-cooperative" && (() => {
+          const hasViolation =
+            audit.unclaimedDirtyPaths.length > 0 ||
+            (audit.auditStatus === "verified" && !audit.clean);
+          const isUnverified = !hasViolation && audit.auditStatus !== "verified";
+          return (
+            <div
+              className="smx-muted"
+              style={{
+                color: hasViolation
+                  ? "var(--smx-danger)"
+                  : isUnverified
+                    ? undefined
+                    : "var(--smx-success)"
+              }}
+              data-scope-clean={
+                hasViolation ? "false" : isUnverified ? "unverified" : "true"
+              }
+            >
+              {hasViolation
+                ? q.scopeAuditViolation(audit.unclaimedDirtyPaths.join(", "))
+                : isUnverified
+                  ? q.scopeAuditUnverified
+                  : q.scopeAuditClean(audit.modifiedPaths.length)}
+            </div>
+          );
+        })()}
       </div>
     );
   };
 
   const renderRunExpandedBody = (run: RunRecord, step?: PlanStepRecord) => {
     const detail = detailsByRunId[run.runId];
-    const active = isActive(run.status);
-    const decision = run.routingDecision ?? detail?.run.routingDecision;
-    const timing = run.timing ?? detail?.run.timing;
-    const activity = run.activity ?? detail?.run.activity;
-    const usage = run.usage ?? detail?.run.usage;
-    const feedback = run.feedback ?? detail?.run.feedback;
-    const effectiveRun = detail?.run ? { ...detail.run, ...run } : run;
+    const detailRun = detail?.run;
+    const effectiveRun: RunRecord = detailRun
+      ? {
+          ...detailRun,
+          ...run,
+          prompt: detailRun.prompt.length >= run.prompt.length ? detailRun.prompt : run.prompt,
+          ...(detailRun.writePaths &&
+          (!run.writePaths ||
+            detailRun.writePaths.length > run.writePaths.length ||
+            detailRun.writePaths.join("\0").length >= run.writePaths.join("\0").length)
+            ? { writePaths: detailRun.writePaths }
+            : {}),
+          ...(detailRun.targetPaths &&
+          (!run.targetPaths ||
+            detailRun.targetPaths.length > run.targetPaths.length ||
+            detailRun.targetPaths.join("\0").length >= run.targetPaths.join("\0").length)
+            ? { targetPaths: detailRun.targetPaths }
+            : {}),
+          ...(detailRun.routingDecision &&
+          (!run.routingDecision ||
+            detailRun.routingDecision.candidates.length >=
+              run.routingDecision.candidates.length)
+            ? { routingDecision: detailRun.routingDecision }
+            : {}),
+          ...(detailRun.resultText !== undefined ? { resultText: detailRun.resultText } : {}),
+          ...(detailRun.diffSummary !== undefined ? { diffSummary: detailRun.diffSummary } : {})
+        }
+      : run;
+    const active = isActive(effectiveRun.status);
+    const decision = effectiveRun.routingDecision;
+    const timing = effectiveRun.timing;
+    const activity = effectiveRun.activity;
+    const usage = effectiveRun.usage;
+    const feedback = effectiveRun.feedback;
 
     return (
       <div className="smx-run-detail">
@@ -1108,7 +1168,16 @@ export function QueueView({
     );
   };
 
-  const renderPlanCard = (plan: PlanRecord) => {
+  const renderPlanCard = (plan: PlanRecord, linkedRuns: RunRecord[]) => {
+    const stepReferencedRunIds = new Set<string>();
+    for (const s of plan.steps) {
+      if (s.latestRunId) stepReferencedRunIds.add(s.latestRunId);
+      for (const rId of s.runIds) {
+        stepReferencedRunIds.add(rId);
+      }
+    }
+    const unassignedPlanRuns = linkedRuns.filter((r) => !stepReferencedRunIds.has(r.runId));
+
     const mainlineSteps = plan.steps.filter(
       (s) => s.status !== "skipped" && s.status !== "superseded"
     );
@@ -1256,21 +1325,29 @@ export function QueueView({
                 )}
                 {stepRun.lockMode === "shared-cooperative" &&
                   stepRun.writePaths &&
-                  stepRun.writePaths.length > 0 && (
-                    <span
-                      className={`smx-badge smx-mono${
-                        stepRun.scopeAudit && !stepRun.scopeAudit.clean
-                          ? " smx-badge-danger"
-                          : ""
-                      }`}
-                      style={{ padding: "1px 6px", fontSize: "10px" }}
-                    >
-                      {stepRun.scopeAudit && !stepRun.scopeAudit.clean
-                        ? "⚠ 越界"
-                        : basenamePath(stepRun.writePaths[0]!)}
-                      {stepRun.writePaths.length > 1 ? ` +${stepRun.writePaths.length - 1}` : ""}
-                    </span>
-                  )}
+                  stepRun.writePaths.length > 0 && (() => {
+                    const stepScopeViolated = Boolean(
+                      stepRun.scopeAudit &&
+                        (stepRun.scopeAudit.unclaimedDirtyPaths.length > 0 ||
+                          (stepRun.scopeAudit.auditStatus === "verified" &&
+                            !stepRun.scopeAudit.clean))
+                    );
+                    return (
+                      <span
+                        className={`smx-badge smx-mono${
+                          stepScopeViolated ? " smx-badge-danger" : ""
+                        }`}
+                        style={{ padding: "1px 6px", fontSize: "10px" }}
+                      >
+                        {stepScopeViolated
+                          ? q.scopeAuditBadgeShort
+                          : basenamePath(stepRun.writePaths[0]!)}
+                        {stepRun.writePaths.length > 1
+                          ? ` +${stepRun.writePaths.length - 1}`
+                          : ""}
+                      </span>
+                    );
+                  })()}
               </>
             ) : step.outcomeSummary ? (
               <span>{step.outcomeSummary}</span>
@@ -1398,6 +1475,15 @@ export function QueueView({
               </div>
             </div>
           </details>
+        )}
+
+        {unassignedPlanRuns.length > 0 && (
+          <div className="smx-batch-runs" data-section="unassigned-plan-runs">
+            <div className="smx-muted" style={{ fontSize: "11.5px", fontWeight: 600 }}>
+              {q.planUnassignedRunsHeading(unassignedPlanRuns.length)}
+            </div>
+            {unassignedPlanRuns.map((r) => renderStandaloneRunCard(r))}
+          </div>
         )}
 
         {activeSelectedStep && (
@@ -1588,7 +1674,7 @@ export function QueueView({
           <div className="smx-run-list">
             {visibleUnits.map((unit) => {
               if (unit.kind === "plan") {
-                return renderPlanCard(unit.plan);
+                return renderPlanCard(unit.plan, unit.runs);
               }
               if (unit.kind === "batch") {
                 const doneCount = unit.runs.filter((r) => !isActive(r.status)).length;
