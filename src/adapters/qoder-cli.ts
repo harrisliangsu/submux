@@ -518,6 +518,9 @@ export class QoderCliAdapter implements BackendAdapter {
       args.push("--permission-mode", "default", "--disallowed-tools", "Edit,Write,Bash");
     } else if (req.permission === "workspace-write") {
       args.push("--permission-mode", "accept_edits");
+      if (req.lockMode === "shared-cooperative" && req.writePaths && req.writePaths.length > 0) {
+        args.push("--disallowed-tools", "Bash");
+      }
     } else {
       args.push("--permission-mode", "bypass_permissions");
     }

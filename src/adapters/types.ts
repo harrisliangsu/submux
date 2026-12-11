@@ -1,10 +1,12 @@
 import {
   SubmuxError,
   type BackendProbeResult,
+  type LockIsolationMode,
   type PermissionLevel,
   type RunExecutor,
   type RunStreamEventType,
-  type RunUsage
+  type RunUsage,
+  type ScopeEnforcementLevel
 } from "../shared/types.js";
 
 export interface AdapterStreamEvent {
@@ -22,8 +24,31 @@ export interface AdapterRunRequest {
   model: string;
   reasoningEffort: string;
   permission: PermissionLevel;
+  writePaths?: string[];
+  lockMode?: LockIsolationMode;
+  scopeEnforcement?: ScopeEnforcementLevel;
   backendThreadId?: string;
   registerChildPid?: (pid: number) => void;
+}
+
+export function buildWriteSetScopedPrompt(
+  prompt: string,
+  writePaths: readonly string[] | undefined,
+  lockMode: LockIsolationMode | undefined
+): string {
+  if (lockMode !== "shared-cooperative" || !writePaths || writePaths.length === 0) {
+    return prompt;
+  }
+  const allowedList = writePaths.map((p) => `- ${p}`).join("\n");
+  return `[SUBMUX SHARED WORKTREE WRITE-SET BOUNDARY]
+You are running concurrently with sibling tasks in a shared repository checkout.
+1. Modify ONLY files within your declared writePaths:
+${allowedList}
+2. You may read any file for context, but NEVER edit, format, or delete files outside your declared writePaths.
+3. Do NOT run repo-wide mutating commands (such as \`git checkout\`, \`git commit\`, \`npm install\`, or full-repo \`build\`/\`clean\`) that touch shared build outputs or \`.git/index.lock\`.
+
+---
+${prompt}`;
 }
 
 export interface AdapterRunResult {
@@ -152,16 +177,25 @@ export class AdapterRegistry {
         );
       }
 
+      const scopedPrompt = buildWriteSetScopedPrompt(
+        ctx.prompt,
+        ctx.writePaths,
+        ctx.lockMode
+      );
+
       return adapter.run(
         {
           runId: ctx.runId,
           sessionId: ctx.sessionId,
           turnIndex: ctx.turnIndex,
-          prompt: ctx.prompt,
+          prompt: scopedPrompt,
           cwd: ctx.cwd,
           model: ctx.model,
           reasoningEffort: ctx.reasoningEffort,
           permission: ctx.permission,
+          ...(ctx.writePaths ? { writePaths: ctx.writePaths } : {}),
+          ...(ctx.lockMode ? { lockMode: ctx.lockMode } : {}),
+          ...(ctx.scopeEnforcement ? { scopeEnforcement: ctx.scopeEnforcement } : {}),
           ...(ctx.backendThreadId !== undefined
             ? { backendThreadId: ctx.backendThreadId }
             : {}),

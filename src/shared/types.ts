@@ -23,15 +23,31 @@ import {
   type FeedbackRatingSchema,
   type FeedbackTagSchema,
   type HostRoleSchema,
+  type LockIsolationModeSchema,
   type ModelCapabilityEntrySchema,
   type ModelCapabilityOverrideSchema,
   type ModelCapabilityScoresSchema,
   type ModelPerformanceStatsSchema,
   type PermissionLevelSchema,
   type PersistedStoreStateSchema,
+  type PlanArchetypeSchema,
+  type PlanDeclarationInputSchema,
+  type PlanHorizonSchema,
+  type PlanPatchInputSchema,
+  type PlanRecordSchema,
+  type PlanRevisionEntrySchema,
+  type PlanRevisionTriggerSchema,
+  type PlanStatusSchema,
+  type PlanStepExecutorSchema,
+  type PlanStepInputSchema,
+  type PlanStepRecordSchema,
+  type PlanStepStatusSchema,
+  type PlanStepUpdateInputSchema,
   type PreviewRoutingRequestSchema,
   type ProfileSchema,
   type ReplayRoutingRequestSchema,
+  type RepoFactDiffSourceSchema,
+  type RepoFactSummarySchema,
   type RoutingConfigSchema,
   type RoutingDecisionCandidateSchema,
   type RoutingDecisionSchema,
@@ -40,16 +56,20 @@ import {
   type RunActivitySummarySchema,
   type RunFeedbackSchema,
   type RunRecordSchema,
+  type RunScopeAuditSchema,
   type RunStatusSchema,
   type RunStreamEventSchema,
   type RunStreamEventTypeSchema,
   type RunTimingSchema,
   type RunUsageSchema,
+  type RunWaitReasonSchema,
+  type ScopeEnforcementLevelSchema,
   type SessionRecordSchema,
   type SubmitFeedbackRequestSchema,
   type SubmuxConfigSchema,
   type SubmuxErrorCodeSchema,
   type SyncBenchmarksRequestSchema,
+  type SyncPlanRequestSchema,
   type TaskComplexitySchema,
   type TaskScenarioSchema,
   type TelemetryRecordSchema,
@@ -58,6 +78,7 @@ import {
   type UiConfigSchema,
   type UiLocaleSchema,
   type UnmatchedPolicySchema,
+  type WaitReasonCodeSchema,
   type WaitRunsRequestSchema
 } from "./schema.js";
 
@@ -98,6 +119,27 @@ export type PreviewRoutingRequest = z.infer<typeof PreviewRoutingRequestSchema>;
 export type SubmuxConfig = z.infer<typeof SubmuxConfigSchema>;
 
 export type RunUsage = z.infer<typeof RunUsageSchema>;
+export type LockIsolationMode = z.infer<typeof LockIsolationModeSchema>;
+export type ScopeEnforcementLevel = z.infer<typeof ScopeEnforcementLevelSchema>;
+export type WaitReasonCode = z.infer<typeof WaitReasonCodeSchema>;
+export type RunWaitReason = z.infer<typeof RunWaitReasonSchema>;
+export type RunScopeAudit = z.infer<typeof RunScopeAuditSchema>;
+export type RepoFactDiffSource = z.infer<typeof RepoFactDiffSourceSchema>;
+export type RepoFactSummary = z.infer<typeof RepoFactSummarySchema>;
+export type PlanHorizon = z.infer<typeof PlanHorizonSchema>;
+export type PlanArchetype = z.infer<typeof PlanArchetypeSchema>;
+export type PlanStepExecutor = z.infer<typeof PlanStepExecutorSchema>;
+export type PlanStepStatus = z.infer<typeof PlanStepStatusSchema>;
+export type PlanStatus = z.infer<typeof PlanStatusSchema>;
+export type PlanRevisionTrigger = z.infer<typeof PlanRevisionTriggerSchema>;
+export type PlanRevisionEntry = z.infer<typeof PlanRevisionEntrySchema>;
+export type PlanStepRecord = z.infer<typeof PlanStepRecordSchema>;
+export type PlanRecord = z.infer<typeof PlanRecordSchema>;
+export type PlanStepInput = z.infer<typeof PlanStepInputSchema>;
+export type PlanDeclarationInput = z.infer<typeof PlanDeclarationInputSchema>;
+export type PlanStepUpdateInput = z.infer<typeof PlanStepUpdateInputSchema>;
+export type PlanPatchInput = z.infer<typeof PlanPatchInputSchema>;
+export type SyncPlanRequest = z.infer<typeof SyncPlanRequestSchema>;
 export type RoutingDecisionSource = z.infer<typeof RoutingDecisionSourceSchema>;
 export type TaskComplexity = z.infer<typeof TaskComplexitySchema>;
 export type RoutingDecisionCandidate = z.infer<typeof RoutingDecisionCandidateSchema>;
@@ -180,6 +222,9 @@ export interface RunExecutionContext {
   readonly model: string;
   readonly reasoningEffort: string;
   readonly permission: PermissionLevel;
+  readonly writePaths?: string[];
+  readonly lockMode?: LockIsolationMode;
+  readonly scopeEnforcement?: ScopeEnforcementLevel;
   readonly backendThreadId?: string;
   readonly profileId?: string;
   readonly signal: AbortSignal;
@@ -206,13 +251,16 @@ export interface SchedulerNotification {
     | "run_event"
     | "run_finished"
     | "run_feedback"
+    | "plan_updated"
     | "queue_updated"
     | "config_updated"
     | "telemetry_updated";
   timestamp: string;
   runId?: string;
   sessionId?: string;
+  planId?: string;
   run?: RunRecord;
+  plan?: PlanRecord;
   event?: RunStreamEvent;
 }
 
@@ -301,10 +349,16 @@ export interface DaemonSnapshot {
     queued: number;
     maxConcurrent: number;
     serializeSameWorkspaceWrites: boolean;
-    activeLocks: Array<{ runId: string; workspaceKey: string }>;
+    activeLocks: Array<{
+      runId: string;
+      workspaceKey: string;
+      lockMode?: LockIsolationMode;
+      writePaths?: string[];
+    }>;
   };
   runs: RunRecord[];
   sessions: SessionRecord[];
+  plans?: PlanRecord[];
   backends?: Record<string, BackendProbeResult>;
   telemetry?: TelemetrySummary;
   capabilities?: CapabilityCatalogSnapshot;

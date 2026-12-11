@@ -9,15 +9,21 @@ import type {
   DecisionProviderMode,
   FeedbackTag,
   HostRole,
+  LockIsolationMode,
   PermissionLevel,
+  PlanArchetype,
+  PlanRevisionTrigger,
+  PlanStepStatus,
   RoutingDecisionSource,
   RoutingMode,
   RunStatus,
+  ScopeEnforcementLevel,
   TaskComplexity,
   TaskScenario,
   TriggerMode,
   UiLocale,
-  UnmatchedPolicy
+  UnmatchedPolicy,
+  WaitReasonCode
 } from "../../src/shared/types.js";
 
 export type ResolvedLocale = "zh-CN" | "en";
@@ -100,7 +106,8 @@ export interface UiMessages {
       maxConcurrent: number,
       queued: number,
       serializeWrites: boolean,
-      activeLockCount: number
+      activeLockCount: number,
+      activePlanCount?: number
     ) => string;
     refresh: string;
     clearing: string;
@@ -174,6 +181,43 @@ export interface UiMessages {
       tags: FeedbackTag[];
     }>;
     feedbackTagLabels: Record<FeedbackTag, string>;
+    planArchetypeLabels: Record<PlanArchetype, string>;
+    planStepStatusLabels: Record<PlanStepStatus, string>;
+    planRevisionTriggers: Record<PlanRevisionTrigger, string>;
+    planProgressLabel: (completed: number, accepted: number, total: number) => string;
+    planWaveLabel: (wave: number, stage?: string) => string;
+    planRollingTail: (nextWave: number) => string;
+    planHostDirectBadge: string;
+    planSubmuxDelegatedBadge: string;
+    planDependsOn: (steps: string) => string;
+    planRevBadge: (rev: number, trigger: string) => string;
+    planRevSummaryToggle: (rev: number, trigger: string, summary: string) => string;
+    planObsoleteToggle: (count: number) => string;
+    planCancelledObsoleteRuns: (count: number) => string;
+    planAttemptLabel: (attempt: number) => string;
+    batchCardTitle: (batchId: string, done: number, total: number) => string;
+    scopeHeading: string;
+    lockModeLabels: Record<LockIsolationMode, string>;
+    enforcementLabels: Record<ScopeEnforcementLevel, string>;
+    writePathsLabel: string;
+    targetPathsLabel: string;
+    scopeAuditClean: (modifiedCount: number) => string;
+    scopeAuditViolation: (paths: string) => string;
+    scopeAuditConcurrentHint: string;
+    repoFactsFilesLines: (files: number, lines: number) => string;
+    repoFactsDiff: (source: string, ins: number, del: number, filtered: number) => string;
+    repoFactsSensitive: (pathStr: string) => string;
+    repoFactsCrossVendor: (from: string) => string;
+    repoFactsCompositeUnsplit: string;
+    waitHeading: string;
+    waitShortLabels: Record<WaitReasonCode, string>;
+    waitDetailText: (params: {
+      code: WaitReasonCode;
+      backendName?: string;
+      limit?: number;
+      conflictScope?: string;
+    }) => string;
+    waitBlockersLabel: string;
   };
   profiles: {
     dispatchTitle: string;
@@ -460,10 +504,10 @@ const ZH_CN: UiMessages = {
   queue: {
     summaryAriaLabel: "并发池概览",
     poolTitle: "并发池",
-    poolStats: (running, maxConcurrent, queued, serializeWrites, activeLockCount) =>
+    poolStats: (running, maxConcurrent, queued, serializeWrites, activeLockCount, activePlanCount) =>
       `运行中 ${running} / ${maxConcurrent} · 排队 ${queued} · ${
         serializeWrites ? `写锁 ${activeLockCount}` : "并行写"
-      }`,
+      }${activePlanCount && activePlanCount > 0 ? ` · 活跃计划 ${activePlanCount}` : ""}`,
     refresh: "刷新",
     clearing: "清理中...",
     clearFinished: (count) => `清空已完成 (${count})`,
@@ -583,7 +627,106 @@ const ZH_CN: UiMessages = {
       low_quality: "质量不够",
       overthinking: "过度思考",
       wrong_model: "选错模型"
-    }
+    },
+    planArchetypeLabels: {
+      direct: "直做",
+      fanout_readonly: "并行只读扇出",
+      scout_then_edit: "先探后改",
+      disjoint_writes: "互斥写集并行",
+      custom: "任务拆解"
+    },
+    planStepStatusLabels: {
+      planned: "待派发",
+      queued: "排队中",
+      running: "运行中",
+      completed: "已完成",
+      accepted: "已验收",
+      failed: "失败",
+      cancelled: "已取消",
+      skipped: "已跳过",
+      superseded: "已替代"
+    },
+    planRevisionTriggers: {
+      initial: "初始规划",
+      discovery: "探查增补",
+      user_steer: "用户纠偏",
+      review_fix: "审查整改",
+      scope_fallback: "范围降级",
+      status_sync: "状态同步"
+    },
+    planProgressLabel: (completed, accepted, total) =>
+      accepted > 0
+        ? `已完成 ${completed}/${total} · 已验收 ${accepted}`
+        : `已完成 ${completed}/${total}`,
+    planWaveLabel: (wave, stage) => (stage ? `波次 ${wave} · ${stage}` : `波次 ${wave}`),
+    planRollingTail: (nextWave) => `波次 ${nextWave} · 滚动规划中（待当前探查返回后动态续编）`,
+    planHostDirectBadge: "Host 直做",
+    planSubmuxDelegatedBadge: "Submux 委派",
+    planDependsOn: (steps) => `前置 ${steps}`,
+    planRevBadge: (rev, trigger) => `Rev ${rev} · ${trigger}`,
+    planRevSummaryToggle: (rev, trigger, summary) =>
+      `动态演进 · Rev ${rev}（${trigger}：${summary}）`,
+    planObsoleteToggle: (count) => `已跳过 / 已替代步骤 (${count})`,
+    planCancelledObsoleteRuns: (count) => `已自动终止 ${count} 个过时在途任务`,
+    planAttemptLabel: (attempt) => `第 ${attempt} 次`,
+    batchCardTitle: (batchId, done, total) => `并行批次 · ${batchId}（${done}/${total} 完成）`,
+    scopeHeading: "分工与隔离范围",
+    lockModeLabels: {
+      "read-only": "只读无锁",
+      "repo-exclusive": "整仓独占锁",
+      "shared-cooperative": "共享树写集锁",
+      "worktree-isolated": "独立 Worktree"
+    },
+    enforcementLabels: {
+      none: "只读沙箱",
+      "repo-exclusive": "整仓串行保护",
+      "os-worktree": "OS 目录级隔离",
+      "tool-restricted": "强制范围（禁 Shell）",
+      "cooperative-prompt": "协作范围 + 哈希审计"
+    },
+    writePathsLabel: "声明写集",
+    targetPathsLabel: "探查范围",
+    scopeAuditClean: (modifiedCount) =>
+      `✓ 写集审计通过（改动声明内 ${modifiedCount} 个文件，0 越界）`,
+    scopeAuditViolation: (paths) => `⚠ 检测到声明写集外变更：${paths}`,
+    scopeAuditConcurrentHint: "同树并行窗口",
+    repoFactsFilesLines: (files, lines) =>
+      lines > 0 ? `${files} 文件 · ${lines} 行` : `${files} 文件`,
+    repoFactsDiff: (source, ins, del, filtered) =>
+      `Diff(${source}) +${ins}/-${del}${filtered > 0 ? ` · 过滤噪音 ${filtered}` : ""}`,
+    repoFactsSensitive: (pathStr) => `高敏路径 ${pathStr}`,
+    repoFactsCrossVendor: (from) => `异构交叉审查 (≠ ${from})`,
+    repoFactsCompositeUnsplit: "多阶段复合单任务",
+    waitHeading: "排队阻塞归因",
+    waitShortLabels: {
+      paused: "全局已暂停",
+      session_fifo: "等会话前序轮次",
+      global_slot_full: "等全局并发槽",
+      backend_limit: "等后端并发限额",
+      write_lock_active: "等写锁释放",
+      write_lock_starvation_guard: "防饥饿排队"
+    },
+    waitDetailText: ({ code, backendName, limit, conflictScope }) => {
+      switch (code) {
+        case "write_lock_active":
+          return conflictScope
+            ? `正在等待冲突路径写锁释放（${conflictScope}）`
+            : "正在等待同工作区写锁释放";
+        case "write_lock_starvation_guard":
+          return conflictScope
+            ? `排在更早入队的冲突写任务之后，防止写饥饿（${conflictScope}）`
+            : "排在更早入队的同工作区写任务之后";
+        case "backend_limit":
+          return `${backendName ?? "目标后端"} 已达单后端并发上限（${limit ?? 1}/${limit ?? 1}）`;
+        case "global_slot_full":
+          return `全局并发池已满（${limit ?? 1}/${limit ?? 1}）`;
+        case "session_fifo":
+          return "同一会话内严格保序，等待上一轮任务完成";
+        case "paused":
+          return "全局调度开关处于暂停状态";
+      }
+    },
+    waitBlockersLabel: "阻塞占用者"
   },
   profiles: {
     dispatchTitle: "触发与协作",
@@ -1049,10 +1192,10 @@ const EN: UiMessages = {
   queue: {
     summaryAriaLabel: "Concurrency summary",
     poolTitle: "Concurrency Pool",
-    poolStats: (running, maxConcurrent, queued, serializeWrites, activeLockCount) =>
+    poolStats: (running, maxConcurrent, queued, serializeWrites, activeLockCount, activePlanCount) =>
       `Running ${running} / ${maxConcurrent} · Queued ${queued} · ${
         serializeWrites ? `Write Locks ${activeLockCount}` : "Parallel Writes"
-      }`,
+      }${activePlanCount && activePlanCount > 0 ? ` · Plans ${activePlanCount}` : ""}`,
     refresh: "Refresh",
     clearing: "Clearing...",
     clearFinished: (count) => `Clear Finished (${count})`,
@@ -1156,7 +1299,107 @@ const EN: UiMessages = {
       low_quality: "Low Quality",
       overthinking: "Overthinking",
       wrong_model: "Wrong Model"
-    }
+    },
+    planArchetypeLabels: {
+      direct: "Direct",
+      fanout_readonly: "Parallel Read-Only",
+      scout_then_edit: "Scout → Edit",
+      disjoint_writes: "Disjoint Writes",
+      custom: "Task Plan"
+    },
+    planStepStatusLabels: {
+      planned: "Planned",
+      queued: "Queued",
+      running: "Running",
+      completed: "Completed",
+      accepted: "Accepted",
+      failed: "Failed",
+      cancelled: "Cancelled",
+      skipped: "Skipped",
+      superseded: "Superseded"
+    },
+    planRevisionTriggers: {
+      initial: "Initial",
+      discovery: "Discovery",
+      user_steer: "User Steer",
+      review_fix: "Review Fix",
+      scope_fallback: "Scope Fallback",
+      status_sync: "Status Sync"
+    },
+    planProgressLabel: (completed, accepted, total) =>
+      accepted > 0
+        ? `${completed}/${total} done · ${accepted} accepted`
+        : `${completed}/${total} done`,
+    planWaveLabel: (wave, stage) => (stage ? `Wave ${wave} · ${stage}` : `Wave ${wave}`),
+    planRollingTail: (nextWave) =>
+      `Wave ${nextWave} · Rolling horizon (next wave planned after discovery)`,
+    planHostDirectBadge: "Host Direct",
+    planSubmuxDelegatedBadge: "Submux Worker",
+    planDependsOn: (steps) => `after ${steps}`,
+    planRevBadge: (rev, trigger) => `Rev ${rev} · ${trigger}`,
+    planRevSummaryToggle: (rev, trigger, summary) =>
+      `Plan Evolution · Rev ${rev} (${trigger}: ${summary})`,
+    planObsoleteToggle: (count) => `Skipped / Superseded Steps (${count})`,
+    planCancelledObsoleteRuns: (count) => `Auto-cancelled ${count} obsolete active run(s)`,
+    planAttemptLabel: (attempt) => `Attempt ${attempt}`,
+    batchCardTitle: (batchId, done, total) => `Parallel Batch · ${batchId} (${done}/${total} done)`,
+    scopeHeading: "Decomposition & Scope Isolation",
+    lockModeLabels: {
+      "read-only": "Read-Only (Lock-Free)",
+      "repo-exclusive": "Repo-Exclusive Lock",
+      "shared-cooperative": "Shared-Tree Write-Set Lock",
+      "worktree-isolated": "Isolated Git Worktree"
+    },
+    enforcementLabels: {
+      none: "Read-Only Sandbox",
+      "repo-exclusive": "Whole-Repo Serialized",
+      "os-worktree": "OS Filesystem Isolation",
+      "tool-restricted": "Enforced Scope (Shell Disabled)",
+      "cooperative-prompt": "Cooperative Scope + Hash Audit"
+    },
+    writePathsLabel: "Declared writePaths",
+    targetPathsLabel: "Target Paths",
+    scopeAuditClean: (modifiedCount) =>
+      `✓ Scope audit clean (${modifiedCount} declared file(s) modified, 0 out-of-scope)`,
+    scopeAuditViolation: (paths) => `⚠ Out-of-scope dirty paths detected: ${paths}`,
+    scopeAuditConcurrentHint: "Concurrent sibling window",
+    repoFactsFilesLines: (files, lines) =>
+      lines > 0 ? `${files} files · ${lines} lines` : `${files} files`,
+    repoFactsDiff: (source, ins, del, filtered) =>
+      `Diff(${source}) +${ins}/-${del}${filtered > 0 ? ` · ${filtered} noise filtered` : ""}`,
+    repoFactsSensitive: (pathStr) => `Sensitive: ${pathStr}`,
+    repoFactsCrossVendor: (from) => `Cross-vendor review (≠ ${from})`,
+    repoFactsCompositeUnsplit: "Multi-phase unsplit prompt",
+    waitHeading: "Queue Wait Attribution",
+    waitShortLabels: {
+      paused: "Paused",
+      session_fifo: "Session FIFO",
+      global_slot_full: "Global pool full",
+      backend_limit: "Backend limit",
+      write_lock_active: "Write lock active",
+      write_lock_starvation_guard: "Write FIFO guard"
+    },
+    waitDetailText: ({ code, backendName, limit, conflictScope }) => {
+      switch (code) {
+        case "write_lock_active":
+          return conflictScope
+            ? `Waiting for active write lock on '${conflictScope}' to release`
+            : "Waiting for active workspace write lock to release";
+        case "write_lock_starvation_guard":
+          return conflictScope
+            ? `Ordered behind an earlier queued write task on '${conflictScope}'`
+            : "Ordered behind an earlier queued workspace write task";
+        case "backend_limit":
+          return `${backendName ?? "Backend"} reached its concurrency limit (${limit ?? 1}/${limit ?? 1})`;
+        case "global_slot_full":
+          return `Global concurrency pool is full (${limit ?? 1}/${limit ?? 1})`;
+        case "session_fifo":
+          return "Waiting for earlier turn in the same session to finish";
+        case "paused":
+          return "Global scheduler is paused";
+      }
+    },
+    waitBlockersLabel: "Blocked by"
   },
   profiles: {
     dispatchTitle: "Trigger & Collaboration",

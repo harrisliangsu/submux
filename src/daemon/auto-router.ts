@@ -8,7 +8,12 @@ import {
   type TaskClassificationResult
 } from "./decision-engine.js";
 import { clampPermission, resolveRunPolicy, type ResolvedRunPolicy } from "./policy.js";
-import { buildSmartCandidatePool } from "../shared/candidate-pool.js";
+import { collectRepoFacts } from "./repo-facts.js";
+import {
+  buildSmartCandidatePool,
+  inferModelVendor,
+  type ModelVendorId
+} from "../shared/candidate-pool.js";
 import {
   buildEmpiricalIndex,
   getReasoningEffortRank,
@@ -22,14 +27,140 @@ import {
   type EnqueueRunRequest,
   type PermissionLevel,
   type PreviewRoutingRequest,
+  type RepoFactSummary,
   type RoutingDecision,
   type RoutingDecisionCandidate,
   type RoutingPreviewResult,
   type SubmuxConfig,
+  type TaskComplexity,
   type TaskScenario,
   type TelemetryRecord,
   type TelemetrySummary
 } from "../shared/types.js";
+
+export const CROSS_VENDOR_REVIEW_BONUS = 0.025;
+export const CROSS_VENDOR_MAX_SCORE_GAP = 0.04;
+
+const COMPLEXITY_ORDER: readonly TaskComplexity[] = ["low", "medium", "high", "extreme"];
+
+function resolveVendorHint(rawHint: string): { vendorId: ModelVendorId; normalizedHint: string } {
+  const lower = rawHint.trim().toLowerCase();
+  const directMap: Record<string, ModelVendorId> = {
+    openai: "openai",
+    codex: "openai",
+    "openai-codex": "openai",
+    anthropic: "anthropic",
+    claude: "anthropic",
+    google: "google",
+    gemini: "google",
+    xai: "xai",
+    grok: "xai",
+    moonshot: "moonshot",
+    kimi: "moonshot",
+    "kimi-code": "moonshot",
+    zhipu: "zhipu",
+    glm: "zhipu",
+    qwen: "qwen",
+    deepseek: "deepseek",
+    minimax: "minimax"
+  };
+  if (directMap[lower]) {
+    return { vendorId: directMap[lower]!, normalizedHint: lower };
+  }
+  return {
+    vendorId: inferModelVendor(rawHint).vendorId,
+    normalizedHint: lower
+  };
+}
+
+function isCandidateDifferentVendor(
+  candidateSlug: string,
+  candidateCapVendor: string | undefined,
+  preferDifferentVendorFrom: string
+): boolean {
+  const target = resolveVendorHint(preferDifferentVendorFrom);
+  const candMeta = inferModelVendor(candidateSlug);
+  const candVendorId =
+    candMeta.vendorId !== "other"
+      ? candMeta.vendorId
+      : candidateCapVendor
+        ? resolveVendorHint(candidateCapVendor).vendorId
+        : "other";
+
+  if (target.vendorId !== "other" && candVendorId !== "other") {
+    return candVendorId !== target.vendorId;
+  }
+  const candRaw = (candidateCapVendor ?? candMeta.canonicalSlug).trim().toLowerCase();
+  return Boolean(candRaw && target.normalizedHint && candRaw !== target.normalizedHint);
+}
+
+function calibrateComplexityWithRepoFacts(params: {
+  baseComplexity: TaskComplexity;
+  repoFacts: RepoFactSummary;
+  hasExplicitHostComplexity: boolean;
+}): { complexity: TaskComplexity; factSignals: string[] } {
+  const { baseComplexity, repoFacts, hasExplicitHostComplexity } = params;
+  const signals: string[] = [];
+  const diffTotalLines = repoFacts.diffInsertions + repoFacts.diffDeletions;
+
+  if (repoFacts.targetFileCount > 0 || repoFacts.targetLineCount > 0) {
+    signals.push(`repo:${repoFacts.targetFileCount}f/${repoFacts.targetLineCount}L`);
+  }
+  if (repoFacts.diffSource !== "none" && (repoFacts.diffFilesChanged > 0 || diffTotalLines > 0)) {
+    signals.push(
+      `diff:${repoFacts.diffSource}(+${repoFacts.diffInsertions}/-${repoFacts.diffDeletions})`
+    );
+  }
+  if (repoFacts.sensitivePaths.length > 0) {
+    signals.push(`sensitive:${repoFacts.sensitivePaths[0]}`);
+  }
+  if (repoFacts.compositeUnsplit) {
+    signals.push("composite_unsplit");
+  }
+
+  let floorIdx = 0; // low
+  if (
+    repoFacts.targetLineCount >= 3000 ||
+    diffTotalLines >= 1500 ||
+    (repoFacts.sensitivePaths.length >= 2 &&
+      (repoFacts.targetLineCount >= 1200 || diffTotalLines >= 600))
+  ) {
+    floorIdx = 3; // extreme
+  } else if (
+    repoFacts.targetLineCount >= 1200 ||
+    repoFacts.targetFileCount >= 6 ||
+    repoFacts.topLevelModules.length >= 3 ||
+    diffTotalLines >= 500 ||
+    (repoFacts.sensitivePaths.length > 0 &&
+      (repoFacts.targetLineCount >= 350 || diffTotalLines >= 120))
+  ) {
+    floorIdx = 2; // high
+  } else if (
+    repoFacts.targetLineCount >= 300 ||
+    repoFacts.targetFileCount >= 3 ||
+    diffTotalLines >= 100 ||
+    repoFacts.sensitivePaths.length > 0
+  ) {
+    floorIdx = 1; // medium
+  }
+
+  const baseIdx = COMPLEXITY_ORDER.indexOf(baseComplexity);
+  if (hasExplicitHostComplexity) {
+    // Respect explicit host complexity except guarding sensitive paths against trivial 'low' tier.
+    if (baseComplexity === "low" && repoFacts.sensitivePaths.length > 0 && floorIdx >= 1) {
+      signals.push("floor:low->medium(sensitive)");
+      return { complexity: "medium", factSignals: signals };
+    }
+    return { complexity: baseComplexity, factSignals: signals };
+  }
+
+  const calibratedIdx = Math.max(baseIdx, floorIdx);
+  const calibrated = COMPLEXITY_ORDER[calibratedIdx] ?? baseComplexity;
+  if (calibrated !== baseComplexity) {
+    signals.push(`floor:${baseComplexity}->${calibrated}`);
+  }
+  return { complexity: calibrated, factSignals: signals };
+}
 
 const PERMISSION_RANK: Record<PermissionLevel, number> = {
   "read-only": 0,
@@ -138,13 +269,19 @@ export interface RouteAutoTaskInput {
   fetchFn?: typeof fetch;
   /** Optional precomputed classification (used by deterministic tests or replay). */
   classificationOverride?: TaskClassificationResult;
+  /** Skip local filesystem/git repo-fact preflight (used when preview omits explicit cwd). */
+  skipRepoFacts?: boolean;
 }
 
 interface ScoredCandidate {
   backend: string;
   model: string;
   reasoningEffort: string;
+  rawScore: number;
   score: number;
+  meetsCapabilityFloor: boolean;
+  crossVendorBonus?: number;
+  capabilityVendor?: string;
   reason: string;
 }
 
@@ -185,7 +322,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
   const routingStartMs = Date.now();
   const routingCfg = config.routing;
 
-  const classification =
+  const rawClassification =
     input.classificationOverride ??
     (await resolveTaskClassification({
       config,
@@ -201,6 +338,32 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       env: input.env,
       fetchFn: input.fetchFn
     }));
+
+  const repoFacts = input.skipRepoFacts
+    ? undefined
+    : await collectRepoFacts({
+        cwd: request.cwd,
+        prompt: request.prompt,
+        scenario: rawClassification.scenario,
+        ...(request.targetPaths ? { targetPaths: request.targetPaths } : {}),
+        ...(request.writePaths ? { writePaths: request.writePaths } : {}),
+        ...(request.diffBase ? { diffBase: request.diffBase } : {}),
+        hasPlan: Boolean(request.plan || request.planId || request.planPatch)
+      });
+
+  const calibrated = repoFacts
+    ? calibrateComplexityWithRepoFacts({
+        baseComplexity: rawClassification.complexity,
+        repoFacts,
+        hasExplicitHostComplexity: request.taskComplexity !== undefined
+      })
+    : { complexity: rawClassification.complexity, factSignals: [] as string[] };
+
+  const classification: TaskClassificationResult = {
+    ...rawClassification,
+    complexity: calibrated.complexity,
+    signals: [...rawClassification.signals, ...calibrated.factSignals]
+  };
 
   // Smart routing is strictly decoupled from static routing rules: enforce least-privilege
   // scenario permissions clamped by request permission, global ceiling, and adapter capability.
@@ -383,9 +546,34 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
         backend: spec.backend,
         model: breakdown.model,
         reasoningEffort: breakdown.reasoningEffort,
+        rawScore: breakdown.score,
         score: breakdown.score,
+        meetsCapabilityFloor: breakdown.meetsCapabilityFloor,
+        ...(cap.vendor ? { capabilityVendor: cap.vendor } : {}),
         reason: breakdown.reason
       });
+    }
+  }
+
+  const preferDifferentVendorFrom = request.preferDifferentVendorFrom?.trim();
+  if (classification.scenario === "review" && preferDifferentVendorFrom && scored.length > 0) {
+    let topRawScore = -Infinity;
+    for (const cand of scored) {
+      if (cand.rawScore > topRawScore) {
+        topRawScore = cand.rawScore;
+      }
+    }
+    for (const cand of scored) {
+      const withinNarrowGap = topRawScore - cand.rawScore <= CROSS_VENDOR_MAX_SCORE_GAP + 1e-9;
+      if (
+        cand.meetsCapabilityFloor &&
+        withinNarrowGap &&
+        isCandidateDifferentVendor(cand.model, cand.capabilityVendor, preferDifferentVendorFrom)
+      ) {
+        cand.crossVendorBonus = CROSS_VENDOR_REVIEW_BONUS;
+        cand.score = Number((cand.rawScore + CROSS_VENDOR_REVIEW_BONUS).toFixed(4));
+        cand.reason = `${cand.reason} xvendor=+${CROSS_VENDOR_REVIEW_BONUS.toFixed(3)}`;
+      }
     }
   }
 
@@ -494,6 +682,8 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       model: cand.model,
       reasoningEffort: cand.reasoningEffort,
       score: cand.score,
+      meetsCapabilityFloor: cand.meetsCapabilityFloor,
+      ...(cand.crossVendorBonus !== undefined ? { crossVendorBonus: cand.crossVendorBonus } : {}),
       selected,
       reason: cand.reason
     });
@@ -528,11 +718,22 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
 
   const totalDecisionMs = Math.max(classification.decisionMs, Date.now() - routingStartMs);
   const isUnmatchedSmartFallback = config.routing.mode === "rules";
+  const crossVendorApplied =
+    classification.scenario === "review" && preferDifferentVendorFrom
+      ? Boolean(winner.crossVendorBonus && winner.crossVendorBonus > 0)
+      : undefined;
+
   const reasonParts = [
     `${isUnmatchedSmartFallback ? "Smart fallback" : "Smart"}(${routingCfg.strategy}): ${classification.scenario}/${classification.complexity}`,
     `selected ${backend}/${selectedModel} (${selectedEffort}, score=${winner.score.toFixed(2)})`,
     classification.reason
   ];
+  if (calibrated.factSignals.length > 0) {
+    reasonParts.push(`facts[${calibrated.factSignals.join(", ")}]`);
+  }
+  if (crossVendorApplied) {
+    reasonParts.push(`cross-vendor(!=${preferDifferentVendorFrom}, +${CROSS_VENDOR_REVIEW_BONUS})`);
+  }
   if (permissionClampedFrom) {
     reasonParts.push(`permission clamped ${permissionClampedFrom} -> ${permission}`);
   }
@@ -552,6 +753,9 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
     callerOverrodeEffort,
     ...(permissionClampedFrom ? { permissionClampedFrom } : {}),
     permissionClampedTo: permission,
+    ...(preferDifferentVendorFrom ? { preferDifferentVendorFrom } : {}),
+    ...(crossVendorApplied !== undefined ? { crossVendorApplied } : {}),
+    ...(repoFacts && repoFacts.status !== "unavailable" ? { repoFacts } : {}),
     ...(effectiveFallbackReason ? { fallbackReason: effectiveFallbackReason } : {}),
     reason: reasonParts.join(" · ").slice(0, 500),
     candidates: topCandidates
@@ -608,29 +812,47 @@ export async function previewAutoRoute(input: {
     fetchFn: input.fetchFn
   });
 
+  const explicitPreviewCwd = request.cwd?.trim();
   const resolved = await routeAutoTask({
     config: simConfig,
     request: {
       prompt: request.prompt,
-      cwd: process.cwd(),
+      cwd: explicitPreviewCwd || process.cwd(),
       profile: "auto",
-      ...(request.permission ? { permission: request.permission } : {})
+      ...(request.permission ? { permission: request.permission } : {}),
+      ...(request.taskComplexity ? { taskComplexity: request.taskComplexity } : {}),
+      ...(request.targetPaths ? { targetPaths: request.targetPaths } : {}),
+      ...(request.writePaths ? { writePaths: request.writePaths } : {}),
+      ...(request.diffBase ? { diffBase: request.diffBase } : {}),
+      ...(request.preferDifferentVendorFrom
+        ? { preferDifferentVendorFrom: request.preferDifferentVendorFrom }
+        : {})
     },
     catalog,
     ...(getBackendProbe ? { getBackendProbe } : {}),
     ...(getAllBackendProbes ? { getAllBackendProbes } : {}),
     ...(input.telemetrySummary ? { telemetrySummary: input.telemetrySummary } : {}),
     ...(input.telemetryRecords ? { telemetryRecords: input.telemetryRecords } : {}),
-    classificationOverride: classification
+    classificationOverride: classification,
+    skipRepoFacts: !explicitPreviewCwd
   });
+
+  const mergedSignals = resolved.decision.repoFacts
+    ? [
+        ...classification.signals,
+        ...(resolved.decision.complexity && resolved.decision.complexity !== classification.complexity
+          ? [`floor:${classification.complexity}->${resolved.decision.complexity}`]
+          : [])
+      ]
+    : classification.signals;
 
   return {
     classification: {
       scenario: classification.scenario,
-      complexity: classification.complexity,
+      complexity: (resolved.decision.complexity as TaskComplexity | undefined) ?? classification.complexity,
       confidence: classification.confidence,
       source: classification.source,
-      signals: classification.signals,
+      signals: mergedSignals,
       reason: classification.reason,
       decisionMs: classification.decisionMs,
       ...(classification.fallbackReason ? { fallbackReason: classification.fallbackReason } : {})

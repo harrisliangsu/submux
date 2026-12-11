@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   PersistedStoreStateSchema,
+  PlanRecordSchema,
   RunRecordSchema,
   RunStreamEventSchema,
   SubmuxConfigSchema,
@@ -10,8 +11,17 @@ import {
   migrateLegacySubmuxConfig
 } from "../shared/schema.js";
 import {
+  SubmuxError,
   isActiveRunStatus,
   type PersistedStoreState,
+  type PlanDeclarationInput,
+  type PlanPatchInput,
+  type PlanRecord,
+  type PlanRevisionEntry,
+  type PlanStatus,
+  type PlanStepInput,
+  type PlanStepRecord,
+  type PlanStepStatus,
   type RunRecord,
   type RunStreamEvent,
   type SessionRecord,
@@ -36,6 +46,7 @@ export interface GetEventsOptions {
 export interface ClearFinishedResult {
   removedRunIds: string[];
   removedSessionIds: string[];
+  removedPlanIds?: string[];
 }
 
 export type RunRecordUpdate = Partial<
@@ -68,6 +79,110 @@ function cloneRecord<T>(value: T): T {
   return structuredClone(value);
 }
 
+function summarizeRunOutcomeText(run: RunRecord): string | undefined {
+  if (run.status === "completed") {
+    const raw = run.resultText?.trim();
+    if (!raw) return undefined;
+    const firstMeaningful = raw
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.length > 0 && !line.startsWith("```"));
+    if (!firstMeaningful) return undefined;
+    return firstMeaningful.length > 240
+      ? `${firstMeaningful.slice(0, 237)}...`
+      : firstMeaningful;
+  }
+  if (run.errorMessage?.trim()) {
+    const msg = run.errorMessage.trim();
+    return msg.length > 240 ? `${msg.slice(0, 237)}...` : msg;
+  }
+  return undefined;
+}
+
+function computeAggregatePlanStatus(plan: PlanRecord): PlanStatus {
+  const effectiveSteps = plan.steps.filter(
+    (s) => s.status !== "skipped" && s.status !== "superseded"
+  );
+  if (effectiveSteps.length === 0) {
+    return plan.horizon === "rolling" ? "active" : "cancelled";
+  }
+
+  const hasInProgressOrPlanned = effectiveSteps.some(
+    (s) => s.status === "planned" || s.status === "queued" || s.status === "running"
+  );
+  if (hasInProgressOrPlanned || plan.horizon === "rolling") {
+    return "active";
+  }
+
+  if (effectiveSteps.some((s) => s.status === "failed")) {
+    return "failed";
+  }
+  if (effectiveSteps.every((s) => s.status === "completed" || s.status === "accepted")) {
+    return "completed";
+  }
+  if (effectiveSteps.every((s) => s.status === "cancelled")) {
+    return "cancelled";
+  }
+  return "active";
+}
+
+function toPlanStepRecord(
+  input: PlanStepInput,
+  revision: number,
+  nowIso: string,
+  existing?: PlanStepRecord
+): PlanStepRecord {
+  const step: PlanStepRecord = {
+    stepId: input.stepId.trim(),
+    title: input.title.trim(),
+    ...(input.stage !== undefined
+      ? { stage: input.stage.trim() }
+      : existing?.stage
+        ? { stage: existing.stage }
+        : {}),
+    wave: input.wave ?? existing?.wave ?? 1,
+    executor: input.executor ?? existing?.executor ?? "submux",
+    ...(input.delegateReason !== undefined
+      ? { delegateReason: input.delegateReason.trim() }
+      : existing?.delegateReason
+        ? { delegateReason: existing.delegateReason }
+        : {}),
+    dependsOnSteps: input.dependsOnSteps
+      ? [...new Set(input.dependsOnSteps)]
+      : existing?.dependsOnSteps ?? [],
+    ...(input.scenario !== undefined
+      ? { scenario: input.scenario }
+      : existing?.scenario
+        ? { scenario: existing.scenario }
+        : {}),
+    targetPaths: input.targetPaths
+      ? [...new Set(input.targetPaths)]
+      : existing?.targetPaths ?? [],
+    writePaths: input.writePaths
+      ? [...new Set(input.writePaths)]
+      : existing?.writePaths ?? [],
+    status: input.status ?? existing?.status ?? "planned",
+    addedInRevision: existing?.addedInRevision ?? revision,
+    ...(existing?.supersededInRevision !== undefined
+      ? { supersededInRevision: existing.supersededInRevision }
+      : {}),
+    ...(input.changeNote !== undefined
+      ? { changeNote: input.changeNote.trim() }
+      : existing?.changeNote
+        ? { changeNote: existing.changeNote }
+        : {}),
+    runIds: existing ? [...existing.runIds] : [],
+    ...(existing?.latestRunId ? { latestRunId: existing.latestRunId } : {}),
+    ...(input.outcomeSummary !== undefined
+      ? { outcomeSummary: input.outcomeSummary.trim() }
+      : existing?.outcomeSummary
+        ? { outcomeSummary: existing.outcomeSummary }
+        : {}),
+    updatedAt: nowIso
+  };
+  return step;
+}
+
 export class RunStore {
   public readonly dataDir: string;
   public readonly configPath: string;
@@ -76,6 +191,7 @@ export class RunStore {
 
   private readonly runs = new Map<string, RunRecord>();
   private readonly sessions = new Map<string, SessionRecord>();
+  private readonly plans = new Map<string, PlanRecord>();
   private readonly recoveredStaleRunIds: string[] = [];
   private freshConfigPendingSeed = false;
 
@@ -143,6 +259,7 @@ export class RunStore {
 
     this.runs.clear();
     this.sessions.clear();
+    this.plans.clear();
 
     for (const [runId, run] of Object.entries(parsed.runs)) {
       const eventsCount = this.countEventLinesOnDisk(runId);
@@ -154,13 +271,17 @@ export class RunStore {
     for (const [sessionId, session] of Object.entries(parsed.sessions)) {
       this.sessions.set(sessionId, session);
     }
+    for (const [planId, plan] of Object.entries(parsed.plans)) {
+      this.plans.set(planId, plan);
+    }
   }
 
   private persistStateToDisk(): void {
     const state: PersistedStoreState = {
       schemaVersion: 1,
       runs: Object.fromEntries(this.runs.entries()),
-      sessions: Object.fromEntries(this.sessions.entries())
+      sessions: Object.fromEntries(this.sessions.entries()),
+      plans: Object.fromEntries(this.plans.entries())
     };
     atomicWriteFileSync(this.statePath, `${JSON.stringify(state, null, 2)}\n`, 0o600);
   }
@@ -208,7 +329,9 @@ export class RunStore {
             "Daemon restarted before run completed; marked stale and not replayed."
         };
         delete updated.queuePosition;
+        delete updated.waitReason;
         this.runs.set(run.runId, updated);
+        this.syncPlanStepFromRunInMemory(updated, nowIso);
         this.appendEvent(run.runId, {
           type: "error",
           message: updated.errorMessage,
@@ -223,6 +346,482 @@ export class RunStore {
     }
 
     return marked;
+  }
+
+  private syncPlanStepFromRunInMemory(run: RunRecord, nowIso = new Date().toISOString()): void {
+    if (!run.planId || !run.stepId) return;
+    const plan = this.plans.get(run.planId);
+    if (!plan) return;
+
+    let stepIdx = plan.steps.findIndex((s) => s.stepId === run.stepId);
+    let step: PlanStepRecord;
+    const nextSteps = [...plan.steps];
+
+    if (stepIdx === -1) {
+      const maxWave = nextSteps.reduce((acc, s) => Math.max(acc, s.wave), 1);
+      step = {
+        stepId: run.stepId,
+        title: run.prompt.trim().slice(0, 120) || run.stepId,
+        wave: maxWave,
+        executor: "submux",
+        dependsOnSteps: [],
+        targetPaths: run.targetPaths ? [...run.targetPaths] : [],
+        writePaths: run.writePaths ? [...run.writePaths] : [],
+        status: "queued",
+        addedInRevision: plan.revision,
+        runIds: [run.runId],
+        latestRunId: run.runId,
+        updatedAt: nowIso
+      };
+      nextSteps.push(step);
+      stepIdx = nextSteps.length - 1;
+    } else {
+      const existing = nextSteps[stepIdx]!;
+      const runIds = existing.runIds.includes(run.runId)
+        ? existing.runIds
+        : [...existing.runIds, run.runId];
+      step = {
+        ...existing,
+        runIds,
+        latestRunId: run.runId,
+        ...(existing.writePaths.length === 0 && run.writePaths && run.writePaths.length > 0
+          ? { writePaths: [...run.writePaths] }
+          : {}),
+        ...(existing.targetPaths.length === 0 && run.targetPaths && run.targetPaths.length > 0
+          ? { targetPaths: [...run.targetPaths] }
+          : {}),
+        updatedAt: nowIso
+      };
+    }
+
+    // Do not overwrite terminal skipped/superseded steps cancelled during replanning,
+    // and never downgrade an already-accepted step back to completed.
+    if (step.status !== "skipped" && step.status !== "superseded") {
+      if (run.status === "queued") {
+        step.status = "queued";
+      } else if (run.status === "running") {
+        step.status = "running";
+      } else if (run.status === "completed") {
+        if (step.status !== "accepted") {
+          step.status = "completed";
+        }
+        const summary = summarizeRunOutcomeText(run);
+        if (summary) {
+          step.outcomeSummary = summary;
+        }
+      } else if (
+        run.status === "failed" ||
+        run.status === "timed_out" ||
+        run.status === "stale"
+      ) {
+        if (step.latestRunId === run.runId) {
+          step.status = "failed";
+          const summary = summarizeRunOutcomeText(run);
+          if (summary) {
+            step.outcomeSummary = summary;
+          }
+        }
+      } else if (run.status === "cancelled") {
+        if (step.latestRunId === run.runId) {
+          step.status = "cancelled";
+        }
+      }
+    }
+
+    nextSteps[stepIdx] = step;
+    const updatedPlan: PlanRecord = {
+      ...plan,
+      updatedAt: nowIso,
+      steps: nextSteps
+    };
+    updatedPlan.status = computeAggregatePlanStatus(updatedPlan);
+    this.plans.set(plan.planId, updatedPlan);
+  }
+
+  public upsertPlanDeclaration(
+    input: PlanDeclarationInput,
+    context: { cwd?: string; workspaceKey?: string; nowIso?: string } = {}
+  ): PlanRecord {
+    const nowIso = context.nowIso ?? new Date().toISOString();
+    const planId =
+      input.planId?.trim() || `plan_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const existing = this.plans.get(planId);
+
+    if (!existing) {
+      const steps = input.steps.map((s) => toPlanStepRecord(s, 1, nowIso));
+      const initialRev: PlanRevisionEntry = {
+        revision: 1,
+        timestamp: nowIso,
+        trigger: "initial",
+        summary: input.rationale?.trim() || input.title.trim(),
+        addedStepIds: steps.map((s) => s.stepId),
+        updatedStepIds: [],
+        skippedStepIds: [],
+        supersededStepIds: [],
+        cancelledRunIds: []
+      };
+      const created: PlanRecord = PlanRecordSchema.parse({
+        planId,
+        revision: 1,
+        horizon: input.horizon ?? "complete",
+        status: "active",
+        title: input.title.trim(),
+        source: input.source?.trim() || "host",
+        ...(input.externalRef ? { externalRef: input.externalRef.trim() } : {}),
+        archetype: input.archetype ?? "custom",
+        rationale: input.rationale?.trim() ?? "",
+        ...(context.cwd ? { cwd: context.cwd } : {}),
+        ...(context.workspaceKey ? { workspaceKey: context.workspaceKey } : {}),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        steps,
+        revisions: [initialRev]
+      });
+      created.status = computeAggregatePlanStatus(created);
+      this.plans.set(planId, created);
+      this.persistStateToDisk();
+      return cloneRecord(created);
+    }
+
+    // Idempotent re-declaration or full-state refresh: preserve existing step runIds/progress.
+    const existingByStepId = new Map(existing.steps.map((s) => [s.stepId, s]));
+    const addedStepIds: string[] = [];
+    const updatedStepIds: string[] = [];
+    const nextRevision = existing.revision + 1;
+
+    const mergedSteps: PlanStepRecord[] = [];
+    const seenIds = new Set<string>();
+    for (const stepInput of input.steps) {
+      const id = stepInput.stepId.trim();
+      seenIds.add(id);
+      const prev = existingByStepId.get(id);
+      if (!prev) {
+        addedStepIds.push(id);
+        mergedSteps.push(toPlanStepRecord(stepInput, nextRevision, nowIso));
+      } else {
+        const merged = toPlanStepRecord(stepInput, existing.revision, nowIso, prev);
+        if (
+          merged.title !== prev.title ||
+          merged.status !== prev.status ||
+          merged.wave !== prev.wave ||
+          merged.outcomeSummary !== prev.outcomeSummary
+        ) {
+          updatedStepIds.push(id);
+        }
+        mergedSteps.push(merged);
+      }
+    }
+    // Never silently erase prior steps omitted from a re-declaration; preserve them cleanly.
+    for (const prev of existing.steps) {
+      if (!seenIds.has(prev.stepId)) {
+        mergedSteps.push(prev);
+      }
+    }
+
+    const metaChanged =
+      input.title.trim() !== existing.title ||
+      (input.horizon !== undefined && input.horizon !== existing.horizon) ||
+      (input.rationale !== undefined && input.rationale.trim() !== existing.rationale);
+    const hasChanges = addedStepIds.length > 0 || updatedStepIds.length > 0 || metaChanged;
+
+    const effectiveRevision = hasChanges ? nextRevision : existing.revision;
+    const revisions = hasChanges
+      ? [
+          ...existing.revisions,
+          {
+            revision: effectiveRevision,
+            timestamp: nowIso,
+            trigger: "status_sync" as const,
+            summary: input.rationale?.trim() || input.title.trim(),
+            addedStepIds,
+            updatedStepIds,
+            skippedStepIds: [],
+            supersededStepIds: [],
+            cancelledRunIds: []
+          }
+        ].slice(-64)
+      : existing.revisions;
+
+    const nextPlan: PlanRecord = PlanRecordSchema.parse({
+      ...existing,
+      revision: effectiveRevision,
+      horizon: input.horizon ?? existing.horizon,
+      title: input.title.trim(),
+      source: input.source?.trim() || existing.source,
+      ...(input.externalRef !== undefined
+        ? { externalRef: input.externalRef.trim() }
+        : existing.externalRef
+          ? { externalRef: existing.externalRef }
+          : {}),
+      archetype: input.archetype ?? existing.archetype,
+      rationale: input.rationale !== undefined ? input.rationale.trim() : existing.rationale,
+      ...(context.cwd ? { cwd: context.cwd } : {}),
+      ...(context.workspaceKey ? { workspaceKey: context.workspaceKey } : {}),
+      updatedAt: hasChanges ? nowIso : existing.updatedAt,
+      steps: mergedSteps,
+      revisions
+    });
+    nextPlan.status = computeAggregatePlanStatus(nextPlan);
+    this.plans.set(planId, nextPlan);
+    if (hasChanges) {
+      this.persistStateToDisk();
+    }
+    return cloneRecord(nextPlan);
+  }
+
+  public applyPlanPatch(
+    planId: string,
+    patch: PlanPatchInput,
+    options: { nowIso?: string } = {}
+  ): { plan: PlanRecord; obsoleteRunIdsToCancel: string[] } {
+    const existing = this.plans.get(planId);
+    if (!existing) {
+      throw new SubmuxError("INVALID_REQUEST", `Plan '${planId}' does not exist.`, 404, {
+        planId
+      });
+    }
+
+    const nowIso = options.nowIso ?? new Date().toISOString();
+    const nextRevision = existing.revision + 1;
+    const stepsMap = new Map<string, PlanStepRecord>(
+      existing.steps.map((s) => [s.stepId, cloneRecord(s)])
+    );
+    const stepOrder = existing.steps.map((s) => s.stepId);
+
+    const addedStepIds: string[] = [];
+    const updatedStepIds: string[] = [];
+    const skippedStepIds: string[] = [];
+    const supersededStepIds: string[] = [];
+
+    if (patch.updateSteps) {
+      for (const upd of patch.updateSteps) {
+        const id = upd.stepId.trim();
+        const prev = stepsMap.get(id);
+        if (!prev) continue;
+        const nextStatus: PlanStepStatus = upd.status ?? prev.status;
+        const next: PlanStepRecord = {
+          ...prev,
+          ...(upd.title !== undefined ? { title: upd.title.trim() } : {}),
+          ...(upd.stage !== undefined ? { stage: upd.stage.trim() } : {}),
+          ...(upd.wave !== undefined ? { wave: upd.wave } : {}),
+          ...(upd.executor !== undefined ? { executor: upd.executor } : {}),
+          ...(upd.delegateReason !== undefined
+            ? { delegateReason: upd.delegateReason.trim() }
+            : {}),
+          ...(upd.dependsOnSteps !== undefined
+            ? { dependsOnSteps: [...new Set(upd.dependsOnSteps)] }
+            : {}),
+          ...(upd.scenario !== undefined ? { scenario: upd.scenario } : {}),
+          ...(upd.targetPaths !== undefined
+            ? { targetPaths: [...new Set(upd.targetPaths)] }
+            : {}),
+          ...(upd.writePaths !== undefined
+            ? { writePaths: [...new Set(upd.writePaths)] }
+            : {}),
+          status: nextStatus,
+          ...(upd.outcomeSummary !== undefined
+            ? { outcomeSummary: upd.outcomeSummary.trim() }
+            : {}),
+          ...(upd.changeNote !== undefined ? { changeNote: upd.changeNote.trim() } : {}),
+          ...(nextStatus === "skipped" || nextStatus === "superseded"
+            ? { supersededInRevision: nextRevision }
+            : {}),
+          updatedAt: nowIso
+        };
+        stepsMap.set(id, next);
+        if (nextStatus === "skipped" && prev.status !== "skipped") {
+          skippedStepIds.push(id);
+        } else if (nextStatus === "superseded" && prev.status !== "superseded") {
+          supersededStepIds.push(id);
+        } else {
+          updatedStepIds.push(id);
+        }
+      }
+    }
+
+    if (patch.appendSteps) {
+      for (const item of patch.appendSteps) {
+        const id = item.stepId.trim();
+        const prev = stepsMap.get(id);
+        if (prev) {
+          stepsMap.set(id, toPlanStepRecord(item, prev.addedInRevision, nowIso, prev));
+          updatedStepIds.push(id);
+        } else {
+          stepsMap.set(id, toPlanStepRecord(item, nextRevision, nowIso));
+          stepOrder.push(id);
+          addedStepIds.push(id);
+        }
+      }
+    }
+
+    if (patch.skipStepIds) {
+      for (const rawId of patch.skipStepIds) {
+        const id = rawId.trim();
+        const prev = stepsMap.get(id);
+        if (!prev || prev.status === "skipped") continue;
+        stepsMap.set(id, {
+          ...prev,
+          status: "skipped",
+          supersededInRevision: nextRevision,
+          ...(patch.summary ? { changeNote: patch.summary.trim() } : {}),
+          updatedAt: nowIso
+        });
+        if (!skippedStepIds.includes(id)) skippedStepIds.push(id);
+      }
+    }
+
+    if (patch.supersedeStepIds) {
+      for (const rawId of patch.supersedeStepIds) {
+        const id = rawId.trim();
+        const prev = stepsMap.get(id);
+        if (!prev || prev.status === "superseded") continue;
+        stepsMap.set(id, {
+          ...prev,
+          status: "superseded",
+          supersededInRevision: nextRevision,
+          ...(patch.summary ? { changeNote: patch.summary.trim() } : {}),
+          updatedAt: nowIso
+        });
+        if (!supersededStepIds.includes(id)) supersededStepIds.push(id);
+      }
+    }
+
+    const obsoleteStepSet = new Set<string>([...skippedStepIds, ...supersededStepIds]);
+    const obsoleteRunIdsToCancel: string[] = [];
+    if (patch.cancelObsoleteRuns !== false && obsoleteStepSet.size > 0) {
+      const seenRunIds = new Set<string>();
+      for (const stepId of obsoleteStepSet) {
+        const step = stepsMap.get(stepId);
+        if (step) {
+          for (const rId of step.runIds) {
+            const run = this.runs.get(rId);
+            if (run && isActiveRunStatus(run.status) && !seenRunIds.has(rId)) {
+              seenRunIds.add(rId);
+              obsoleteRunIdsToCancel.push(rId);
+            }
+          }
+        }
+      }
+      for (const run of this.runs.values()) {
+        if (
+          run.planId === planId &&
+          run.stepId &&
+          obsoleteStepSet.has(run.stepId) &&
+          isActiveRunStatus(run.status) &&
+          !seenRunIds.has(run.runId)
+        ) {
+          seenRunIds.add(run.runId);
+          obsoleteRunIdsToCancel.push(run.runId);
+        }
+      }
+    }
+
+    const nextSteps = stepOrder
+      .map((id) => stepsMap.get(id))
+      .filter((s): s is PlanStepRecord => s !== undefined);
+
+    const trigger =
+      patch.trigger ??
+      (supersededStepIds.length > 0 || skippedStepIds.length > 0
+        ? "user_steer"
+        : addedStepIds.length > 0
+          ? "discovery"
+          : "status_sync");
+
+    const defaultSummaryParts: string[] = [];
+    if (addedStepIds.length > 0) defaultSummaryParts.push(`+${addedStepIds.join(",")}`);
+    if (supersededStepIds.length > 0)
+      defaultSummaryParts.push(`superseded ${supersededStepIds.join(",")}`);
+    if (skippedStepIds.length > 0) defaultSummaryParts.push(`skipped ${skippedStepIds.join(",")}`);
+    if (updatedStepIds.length > 0) defaultSummaryParts.push(`updated ${updatedStepIds.join(",")}`);
+    if (patch.setHorizon) defaultSummaryParts.push(`horizon=${patch.setHorizon}`);
+
+    const revEntry: PlanRevisionEntry = {
+      revision: nextRevision,
+      timestamp: nowIso,
+      trigger,
+      summary:
+        patch.summary?.trim() || defaultSummaryParts.join(" · ") || `Revision ${nextRevision}`,
+      addedStepIds,
+      updatedStepIds,
+      skippedStepIds,
+      supersededStepIds,
+      cancelledRunIds: []
+    };
+
+    const nextPlan: PlanRecord = PlanRecordSchema.parse({
+      ...existing,
+      revision: nextRevision,
+      horizon: patch.setHorizon ?? existing.horizon,
+      title: patch.title !== undefined ? patch.title.trim() : existing.title,
+      rationale: patch.rationale !== undefined ? patch.rationale.trim() : existing.rationale,
+      updatedAt: nowIso,
+      steps: nextSteps,
+      revisions: [...existing.revisions, revEntry].slice(-64)
+    });
+    nextPlan.status = computeAggregatePlanStatus(nextPlan);
+
+    this.plans.set(planId, nextPlan);
+    this.persistStateToDisk();
+
+    return {
+      plan: cloneRecord(nextPlan),
+      obsoleteRunIdsToCancel
+    };
+  }
+
+  public recordPlanRevisionCancelledRuns(
+    planId: string,
+    revision: number,
+    cancelledRunIds: string[]
+  ): PlanRecord | undefined {
+    const plan = this.plans.get(planId);
+    if (!plan) return undefined;
+    if (cancelledRunIds.length === 0) return cloneRecord(plan);
+
+    const revisions = plan.revisions.map((entry) =>
+      entry.revision === revision
+        ? {
+            ...entry,
+            cancelledRunIds: [...new Set([...entry.cancelledRunIds, ...cancelledRunIds])]
+          }
+        : entry
+    );
+    const updated: PlanRecord = {
+      ...plan,
+      revisions
+    };
+    this.plans.set(planId, updated);
+    this.persistStateToDisk();
+    return cloneRecord(updated);
+  }
+
+  public getPlan(planId: string): PlanRecord | undefined {
+    const plan = this.plans.get(planId);
+    return plan ? cloneRecord(plan) : undefined;
+  }
+
+  public listPlans(): PlanRecord[] {
+    return Array.from(this.plans.values())
+      .map((p) => cloneRecord(p))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  public getRunsByPlan(planId: string): RunRecord[] {
+    const result: RunRecord[] = [];
+    for (const run of this.runs.values()) {
+      if (run.planId === planId) {
+        result.push(cloneRecord(run));
+      }
+    }
+    result.sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt));
+    return result;
+  }
+
+  public getNextStepAttempt(planId: string, stepId: string): number {
+    const plan = this.plans.get(planId);
+    const step = plan?.steps.find((s) => s.stepId === stepId);
+    return (step?.runIds.length ?? 0) + 1;
   }
 
   public createRun(record: RunRecord): { run: RunRecord; session: SessionRecord } {
@@ -262,6 +861,7 @@ export class RunStore {
     }
 
     this.sessions.set(session.sessionId, session);
+    this.syncPlanStepFromRunInMemory(validated, validated.enqueuedAt);
     this.persistStateToDisk();
 
     return {
@@ -290,14 +890,19 @@ export class RunStore {
     if (patch.queuePosition === undefined && "queuePosition" in patch) {
       delete next.queuePosition;
     }
+    if (patch.waitReason === undefined && "waitReason" in patch) {
+      delete next.waitReason;
+    }
 
     this.runs.set(runId, next);
+    const nowIso = new Date().toISOString();
+    this.syncPlanStepFromRunInMemory(next, nowIso);
 
     const session = this.sessions.get(existing.sessionId);
     if (session) {
       const updatedSession: SessionRecord = {
         ...session,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
         ...(next.backendThreadId ? { backendThreadId: next.backendThreadId } : {})
       };
       this.sessions.set(session.sessionId, updatedSession);
@@ -459,11 +1064,36 @@ export class RunStore {
       }
     }
 
-    if (removedRunIds.length > 0 || removedSessionIds.length > 0) {
+    // Preserve active or rolling plans (including their completed step summaries!) so UI
+    // progress never regresses when intermediate finished runs are cleared. Remove only
+    // completely closed plans that have zero active runs.
+    const activePlanIdsWithRuns = new Set<string>();
+    for (const run of this.runs.values()) {
+      if (run.planId && isActiveRunStatus(run.status)) {
+        activePlanIdsWithRuns.add(run.planId);
+      }
+    }
+    const removedPlanIds: string[] = [];
+    for (const [planId, plan] of this.plans.entries()) {
+      if (
+        plan.horizon === "complete" &&
+        plan.status !== "active" &&
+        !activePlanIdsWithRuns.has(planId)
+      ) {
+        this.plans.delete(planId);
+        removedPlanIds.push(planId);
+      }
+    }
+
+    if (
+      removedRunIds.length > 0 ||
+      removedSessionIds.length > 0 ||
+      removedPlanIds.length > 0
+    ) {
       this.persistStateToDisk();
     }
 
-    return { removedRunIds, removedSessionIds };
+    return { removedRunIds, removedSessionIds, removedPlanIds };
   }
 
   private removeEventFile(runId: string): void {

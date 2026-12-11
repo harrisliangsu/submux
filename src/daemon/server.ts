@@ -12,6 +12,7 @@ import {
   SubmitFeedbackRequestSchema,
   SubmuxConfigSchema,
   SyncBenchmarksRequestSchema,
+  SyncPlanRequestSchema,
   WaitRunsRequestSchema,
   migrateLegacySubmuxConfig
 } from "../shared/schema.js";
@@ -21,6 +22,7 @@ import {
   type BackendProbeResult,
   type CapabilityCatalogSnapshot,
   type DaemonLock,
+  type PlanRecord,
   type RunExecutor,
   type SchedulerNotification,
   type SubmuxConfig
@@ -593,14 +595,81 @@ export class DaemonServer {
       if (method === "GET" && pathname === "/api/runs") {
         sendJson(res, 200, {
           runs: this.scheduler.listRuns(),
-          sessions: this.store.listSessions()
+          sessions: this.store.listSessions(),
+          plans: this.scheduler.listPlans()
         });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/plans") {
+        sendJson(res, 200, {
+          plans: this.scheduler.listPlans()
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/plans/sync") {
+        const raw = await readJsonBody(req);
+        const parsed = SyncPlanRequestSchema.parse(raw);
+        const synced = await this.scheduler.syncPlan(parsed);
+        sendJson(res, 200, synced);
         return;
       }
 
       if (method === "POST" && pathname === "/api/runs") {
         const raw = await readJsonBody(req);
+        if (
+          raw &&
+          typeof raw === "object" &&
+          !Array.isArray(raw) &&
+          (raw as Record<string, unknown>).op === "sync_plan"
+        ) {
+          const parsedSync = SyncPlanRequestSchema.parse(raw);
+          const synced = await this.scheduler.syncPlan(parsedSync);
+          sendJson(res, 200, { synced: true, ...synced });
+          return;
+        }
         const parsed = EnqueueRunRequestSchema.parse(raw);
+
+        let syncedPlan: PlanRecord | undefined;
+        let syncedCancelledRunIds: string[] = [];
+        if (parsed.plan || parsed.planPatch) {
+          const synced = await this.scheduler.syncPlan({
+            cwd: parsed.cwd,
+            ...(parsed.planId ? { planId: parsed.planId } : {}),
+            ...(parsed.plan ? { plan: parsed.plan } : {}),
+            ...(parsed.planPatch ? { planPatch: parsed.planPatch } : {})
+          });
+          syncedPlan = synced.plan;
+          syncedCancelledRunIds = synced.cancelledRunIds;
+        }
+
+        const effectivePlanId = syncedPlan?.planId ?? parsed.planId;
+        const declaredStep =
+          effectivePlanId && parsed.stepId
+            ? this.scheduler
+                .getPlan(effectivePlanId)
+                ?.steps.find((s) => s.stepId === parsed.stepId)
+            : undefined;
+        const effectiveTargetPaths =
+          parsed.targetPaths ??
+          (declaredStep && declaredStep.targetPaths.length > 0
+            ? declaredStep.targetPaths
+            : undefined);
+        const effectiveWritePaths =
+          parsed.writePaths ??
+          (declaredStep && declaredStep.writePaths.length > 0
+            ? declaredStep.writePaths
+            : undefined);
+        const effectiveTaskScenario = parsed.taskScenario ?? declaredStep?.scenario;
+
+        const routingRequest = {
+          ...parsed,
+          ...(effectivePlanId ? { planId: effectivePlanId } : {}),
+          ...(effectiveTargetPaths ? { targetPaths: effectiveTargetPaths } : {}),
+          ...(effectiveWritePaths ? { writePaths: effectiveWritePaths } : {}),
+          ...(effectiveTaskScenario ? { taskScenario: effectiveTaskScenario } : {})
+        };
 
         let inheritedProfileId: string | undefined;
         if (parsed.sessionId) {
@@ -624,7 +693,7 @@ export class DaemonServer {
             allProbes = await this.ensureAllBackendsProbed();
             currentConfig = this.scheduler.getConfig();
           }
-          const isSmartRun = isSmartDispatchRequest(currentConfig, parsed, inheritedProfileId);
+          const isSmartRun = isSmartDispatchRequest(currentConfig, routingRequest, inheritedProfileId);
 
           if (isSmartRun) {
             allProbes = allProbes ?? (await this.ensureAllBackendsProbed());
@@ -659,7 +728,7 @@ export class DaemonServer {
 
         const resolvedPolicy = await routeAutoTask({
           config: currentConfig,
-          request: parsed,
+          request: routingRequest,
           catalog: this.capabilities,
           ...(probeLookup ? { getBackendProbe: probeLookup } : {}),
           ...(allProbes ? { getAllBackendProbes: () => allProbes! } : {}),
@@ -723,11 +792,17 @@ export class DaemonServer {
           routingDecision: resolvedPolicy.decision,
           ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
           ...(parsed.batchId !== undefined ? { batchId: parsed.batchId } : {}),
+          ...(effectivePlanId !== undefined ? { planId: effectivePlanId } : {}),
+          ...(parsed.stepId !== undefined ? { stepId: parsed.stepId } : {}),
+          ...(effectiveTargetPaths !== undefined ? { targetPaths: effectiveTargetPaths } : {}),
+          ...(effectiveWritePaths !== undefined ? { writePaths: effectiveWritePaths } : {}),
           ...(parsed.timeoutMs !== undefined ? { timeoutMs: parsed.timeoutMs } : {}),
           ...(parsed.idleTimeoutMs !== undefined
             ? { idleTimeoutMs: parsed.idleTimeoutMs }
             : {})
         });
+
+        const latestPlan = effectivePlanId ? this.scheduler.getPlan(effectivePlanId) : undefined;
 
         const shouldWait = !parsed.async && parsed.waitMs !== undefined && parsed.waitMs > 0;
         if (shouldWait) {
@@ -742,9 +817,16 @@ export class DaemonServer {
             waitMs: parsed.waitMs,
             signal: waitAbort.signal
           });
+          const postWaitPlan = effectivePlanId
+            ? this.scheduler.getPlan(effectivePlanId)
+            : undefined;
           sendJson(res, 201, {
             run: waited.runs[0] ?? enqueued.run,
             session: this.store.getSession(enqueued.session.sessionId) ?? enqueued.session,
+            ...(postWaitPlan ? { plan: postWaitPlan } : {}),
+            ...(syncedCancelledRunIds.length > 0
+              ? { cancelledRunIds: syncedCancelledRunIds }
+              : {}),
             waited: {
               done: waited.done,
               timedOut: waited.timedOut,
@@ -754,7 +836,13 @@ export class DaemonServer {
           return;
         }
 
-        sendJson(res, 201, enqueued);
+        sendJson(res, 201, {
+          ...enqueued,
+          ...(latestPlan ? { plan: latestPlan } : {}),
+          ...(syncedCancelledRunIds.length > 0
+            ? { cancelledRunIds: syncedCancelledRunIds }
+            : {})
+        });
         return;
       }
 
@@ -772,6 +860,7 @@ export class DaemonServer {
         const result = await this.scheduler.wait({
           ...(parsed.runIds ? { runIds: parsed.runIds } : {}),
           ...(parsed.batchId ? { batchId: parsed.batchId } : {}),
+          ...(parsed.planId ? { planId: parsed.planId } : {}),
           until: parsed.until,
           waitMs: parsed.waitMs,
           signal: waitAbort.signal

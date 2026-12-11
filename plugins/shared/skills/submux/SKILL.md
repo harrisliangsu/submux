@@ -27,29 +27,48 @@ Before calling `submux_run`, call `submux_status` (once per session or when unsu
 - **Optional Host-Agent Classifier Skill (`routing.preferredDecisionSkill`)**:
   - When Smart Routing is active (`routing.mode === "smart"` or `routing.unmatchedPolicy === "smart"`) and `routing.preferredDecisionSkill` is present (e.g. `{ name: "<skill>" }`), invoke that installed local skill following its own `SKILL.md` (preserving its own auth, endpoint, and flags) to classify `taskScenario` (`coding|review|research|testing`) and `taskComplexity` (`low|medium|high|extreme`), then pass `taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource: "skill:<name>"`, and `decisionReason` into `submux_run`.
 
-## 2. Dispatching & Waiting Cleanly
+## 2. Task Decomposition, Rolling-Wave Plans & Upper-Workflow Interop
 
-- **Pick the right Profile & least privilege**:
+`submuxd` never silently splits a prompt in the background; **you (the host Agent) or an active upper-layer workflow own task decomposition** and project it into `submux` for white-box visualization and fine-grained scheduling:
+
+- **Quantitative Direct-Work Threshold (Do NOT over-delegate)**:
+  - Touching **`<= 2` known files and `<= 200` lines** with clear requirements and no need for a cross-model second opinion? Execute directly in the host Agent to avoid CLI startup overhead (`3–8s`).
+- **When an Upper-Layer Workflow Is Active (e.g. a multi-stage spec/plan orchestrator or frozen `plan.md`)**:
+  - Do **not** re-split an already frozen task table. Pass its steps directly via `plan` (`source: "<workflow-name>"`) on the first `submux_run`.
+  - For parallel intra-repo coding tasks (`permission: "workspace-write"`), pass explicit disjoint `writePaths` (e.g. `writePaths: ["src/daemon/repo-facts.ts"]`) so `submuxd` runs non-overlapping waves concurrently instead of serializing the whole repo.
+  - For independent self-review stages, pass `preferDifferentVendorFrom: "<coding-model-or-vendor>"` so Smart Routing prefers a cross-vendor reviewer when capability is within a narrow `<= 0.04` score band.
+  - After verifying a completed step's diff/tests in the host Agent, mark it `"accepted"` via `submux_run({ op: "sync_plan", planId, planPatch: { updateSteps: [{ stepId, status: "accepted" }] } })`.
+- **Three Standard Host Decomposition Archetypes (Piggyback `plan` + `stepId` on Wave 1 — 0 extra MCP round-trips)**:
+  1. **`fanout_readonly`**: Broad codebase exploration or multi-angle review → dispatch `N` parallel `read-only` steps in Wave 1 (`async: true`), then wait via `submux_wait({ planId, waitMs: 60000 })`.
+  2. **`scout_then_edit` (Rolling-Wave Discovery)**: Root cause unknown → declare only the known Wave 1 scout steps first with `horizon: "rolling"` (never invent placeholder future steps). Once discovery finishes, piggyback `planPatch` (`trigger: "discovery"`, `appendSteps`, `setHorizon: "complete"`) onto the next `submux_run`.
+  3. **`disjoint_writes`**: Multi-module feature → Wave 1 `executor: "host"` freezes shared types/contracts → Wave 2 parallel `executor: "submux"` (`workspace-write`) steps with disjoint `writePaths` → Wave 3 verification/review.
+- **Mid-Flight User Steering & Replanning (`planPatch`)**:
+  - If the user changes scope or a finding invalidates queued/running steps, send `planPatch` with `skipStepIds` or `supersedeStepIds` (`trigger: "user_steer"` | `"review_fix"`). `submuxd` records a new revision and **atomically cancels obsolete in-flight runs** bound to those steps, freeing slots and write locks immediately.
+  - For minor follow-up refinements on the same step, reuse its `sessionId` + `stepId` on `submux_run` instead of superseding.
+
+## 3. Dispatching & Waiting Cleanly
+
+- **Pick the right Profile, Scope & Least Privilege**:
   - Use `review` or `research` (`read-only`) for code reviews, architecture checks, and codebase exploration—read-only runs bypass workspace write locks and run in parallel up to `maxConcurrent`.
-  - Use `coding` (`workspace-write`) or `testing` (`workspace-exec`) for implementation or test verification.
+  - Use `coding` (`workspace-write`, optionally with `writePaths` and `targetPaths`) or `testing` (`workspace-exec`, always acquires a whole-repo lock so builds/tests never collide).
   - Omit `permission` unless elevated execution is genuinely required (omitting `permission` defaults safely to `workspace-write`, clamped by `profile.permission` and `permissionCeiling`).
-- **Batch parallel tasks with `batchId`**:
-  - Launch independent read-only tasks with `async: true` and a shared `batchId`, then wait with `submux_wait(batchId, until: "any" | "all", waitMs: 30000)`.
+- **Wait by `planId`, `batchId`, or `runIds`**:
+  - Launch independent wave steps with `async: true`, then wait with `submux_wait({ planId, until: "all", waitMs: 60000 })` (or `batchId` for ad-hoc batches without a `plan`).
 - **Respect `waitMs` bounds & non-destructive timeouts**:
   - Pass `waitMs` as `0` (instant poll) or `50..150000` ms (strictly below 180s host MCP timeouts).
-  - If `submux_wait` returns `timedOut: true`, the background run is still progressing (`queued` or `running`)—wait again instead of launching duplicate write runs!
+  - If `submux_wait` returns `timedOut: true`, the background run is still progressing (`queued` or `running`)—inspect `waitReason` or wait again instead of launching duplicate write runs!
 - **Multi-turn continuity**:
   - Pass the previous `sessionId` into `submux_run` to continue an existing subagent conversation without losing context.
 - **Explicit cancellation**:
-  - Call `submux_cancel(runId)` only when a queued or running task should truly be stopped.
+  - Call `submux_cancel(runId)` only when a specific queued or running task should be stopped directly.
 
-## 3. Respect Explicit Errors (Zero Silent Fallback)
+## 4. Respect Explicit Errors (Zero Silent Fallback)
 
 Never work around or hide structured errors from `submux`:
 - `PROFILE_DISABLED` / `SUBMUX_DISABLED`: Inform the user that the profile or `submux` is disabled and suggest toggling it in `submux_open_ui({})`.
 - `BACKEND_UNAVAILABLE` / `INVALID_MODEL`: Report the exact error to the user; do not silently substitute a different model or fake a subagent result.
 
-## 4. Visual Console (Embedded MCP App & Universal Web UI)
+## 5. Visual Console (Embedded MCP App & Universal Web UI)
 
 - **MCP Apps GUI Hosts (Antigravity IDE, Codex Desktop App, OpenCode Desktop/Web, VS Code)**: Call `submux_open_ui({})` to open the embedded control plane directly inside the host UI via standard SEP-1865 MCP Apps (`ui://submux/app.html`).
 - **Terminal / CLI Hosts (`codex` CLI, `kimi` CLI, `grok` TUI, `opencode` TUI, `agy` CLI)**: Call `submux_open_ui({ openBrowser: true })` (or tell the user to run `npx submux ui`) to launch the full localhost Web Console in the system browser without exposing the daemon token to model context.
