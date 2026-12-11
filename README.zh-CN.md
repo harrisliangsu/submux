@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/submux"><img src="https://img.shields.io/npm/v/submux?color=CB3837&logo=npm&logoColor=white" alt="npm"></a>
   <a href="https://github.com/harrisliangsu/submux/releases/latest"><img src="https://img.shields.io/github/v/release/harrisliangsu/submux?color=black" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+">
   <a href="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/harrisliangsu/submux/ci.yml?label=%E6%9E%84%E5%BB%BA%E7%8A%B6%E6%80%81" alt="构建状态"></a>
@@ -44,20 +45,19 @@
 
 ---
 
-## 快速开始（零编译一步安装）
+## 快速开始（一行命令开箱即用）
 
-需要 **Node.js 22 或更高版本**，可直接从预构建的 GitHub Release 包一步安装：
+需要 **Node.js 22 或更高版本**。
 
 ```bash
-# 1. 从最新预构建 Release 全局安装（无需 git clone 和本地编译）
-npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
+# 1. 一键接入宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 预览）
+npx -y submux init --target all
 
-# 2. 一键接入宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 预览）
-submux init --target all --local
-
-# 3. 环境自检并打开本地 Web 控制台
-submux doctor && submux ui
+# 2. 环境自检并打开本地 Web 控制台
+npx -y submux doctor && npx -y submux ui
 ```
+
+也可全局安装：`npm i -g submux`，之后直接使用 `submux init --target all` 与 `submux ui`。
 
 在 **Antigravity** 中，可直接在左侧边栏（`Plugins → Submux`）或右侧辅助栏（`aux_pane`）原生打开控制台，也可随时点击右上角 **Web 版 ↗** 在独立浏览器窗口中查看。
 

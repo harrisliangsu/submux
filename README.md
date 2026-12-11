@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/submux"><img src="https://img.shields.io/npm/v/submux?color=CB3837&logo=npm&logoColor=white" alt="npm"></a>
   <a href="https://github.com/harrisliangsu/submux/releases/latest"><img src="https://img.shields.io/github/v/release/harrisliangsu/submux?color=black" alt="Latest Release"></a>
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+">
   <a href="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml"><img src="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml/badge.svg" alt="CI Build"></a>
@@ -44,20 +45,19 @@
 
 ---
 
-## Quick Start (Zero Build Step)
+## Quick Start (One Command)
 
-Requires **Node.js 22 or newer**. Works immediately from the prebuilt GitHub Release tarball:
+Requires **Node.js 22 or newer**.
 
 ```bash
-# 1. Install globally from the latest prebuilt release (no clone, no build)
-npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
+# 1. Connect your host agent (antigravity | codex | claude | cursor | all; add --dry-run to preview)
+npx -y submux init --target all
 
-# 2. Connect your host agent (antigravity | codex | claude | cursor | all; add --dry-run to preview)
-submux init --target all --local
-
-# 3. Verify environment and launch the Localhost Web Console
-submux doctor && submux ui
+# 2. Verify environment and launch the Localhost Web Console
+npx -y submux doctor && npx -y submux ui
 ```
+
+Prefer a global install? Run `npm i -g submux` and invoke `submux init --target all` / `submux ui` directly.
 
 In **Antigravity**, open **Submux** directly from the left sidebar (`Plugins → Submux`) or right auxiliary pane (`aux_pane`) without leaving your editor, or click **Web UI ↗** in the header to open the same console in a browser tab.
 

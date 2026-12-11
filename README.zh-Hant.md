@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/submux"><img src="https://img.shields.io/npm/v/submux?color=CB3837&logo=npm&logoColor=white" alt="npm"></a>
   <a href="https://github.com/harrisliangsu/submux/releases/latest"><img src="https://img.shields.io/github/v/release/harrisliangsu/submux?color=black" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+">
   <a href="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml"><img src="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml/badge.svg" alt="CI 建置狀態"></a>
@@ -44,20 +45,19 @@
 
 ---
 
-## 快速上手（免編譯一步安裝）
+## 快速上手（一行指令即可使用）
 
-需要 **Node.js 22 或更新版本**，可直接透過預建置 GitHub Release 套件一步安裝：
+需要 **Node.js 22 或更新版本**。
 
 ```bash
-# 1. 從最新預建置 Release 全域安裝（無需 git clone 與編譯）
-npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
+# 1. 連接宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 預覽）
+npx -y submux init --target all
 
-# 2. 連接宿主 Agent（antigravity | codex | claude | cursor | all；可加 --dry-run 預覽）
-submux init --target all --local
-
-# 3. 環境檢查並開啟本地 Web 控制台
-submux doctor && submux ui
+# 2. 環境檢查並開啟本地 Web 控制台
+npx -y submux doctor && npx -y submux ui
 ```
+
+亦可全域安裝：`npm i -g submux`，之後直接執行 `submux init --target all` 與 `submux ui`。
 
 完整多宿主設定指南請見 [docs/host-setup.md](docs/host-setup.md)（英文）。
 

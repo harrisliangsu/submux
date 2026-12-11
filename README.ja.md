@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/submux"><img src="https://img.shields.io/npm/v/submux?color=CB3837&logo=npm&logoColor=white" alt="npm"></a>
   <a href="https://github.com/harrisliangsu/submux/releases/latest"><img src="https://img.shields.io/github/v/release/harrisliangsu/submux?color=black" alt="最新リリース"></a>
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+">
   <a href="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml"><img src="https://github.com/harrisliangsu/submux/actions/workflows/ci.yml/badge.svg" alt="CI Build"></a>
@@ -44,20 +45,19 @@
 
 ---
 
-## クイックスタート（ビルド不要・ワンコマンド導入）
+## クイックスタート（ワンコマンド導入）
 
-**Node.js 22 以降**が必要です。ビルド済み GitHub Release パッケージからすぐ導入できます。
+**Node.js 22 以降**が必要です。
 
 ```bash
-# 1. 最新リリースをグローバルインストール（git clone・ビルド不要）
-npm i -g https://github.com/harrisliangsu/submux/releases/download/v0.6.0/submux-0.6.0.tgz
+# 1. ホスト Agent を接続（antigravity | codex | claude | cursor | all；--dry-run で事前確認可）
+npx -y submux init --target all
 
-# 2. ホスト Agent を接続（antigravity | codex | claude | cursor | all；--dry-run で事前確認可）
-submux init --target all --local
-
-# 3. 環境診断とローカル Web コンソール起動
-submux doctor && submux ui
+# 2. 環境診断とローカル Web コンソール起動
+npx -y submux doctor && npx -y submux ui
 ```
+
+グローバル導入する場合は `npm i -g submux` を実行してください。
 
 その他のホスト（OpenCode、Pi / OMP、Gemini / Qwen / Qoder / Kimi、汎用 MCP クライアント）の接続方法は [docs/host-setup.md](docs/host-setup.md)（英語）を参照してください。
 
