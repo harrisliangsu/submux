@@ -87,6 +87,21 @@ describe("SubmuxConfigSchema", () => {
     expect(historicalDecision.triggerMode).toBe("auto");
   });
 
+  it("strips legacy removed backend ids and deduplicates disabledBackends on parse", () => {
+    const cfg = createDefaultConfig();
+    cfg.routing.disabledBackends = [
+      "claude",
+      "kimi",
+      "OMP",
+      "gemini",
+      "qwen",
+      "KIMI",
+      "pi"
+    ];
+    const parsed = SubmuxConfigSchema.parse(cfg);
+    expect(parsed.routing.disabledBackends).toEqual(["kimi", "pi"]);
+  });
+
   it("rejects duplicate profile ids case-insensitively", () => {
     const cfg = createDefaultConfig();
     cfg.profiles.push({

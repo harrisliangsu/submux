@@ -63,6 +63,17 @@ In **Antigravity** (IDE & `agy` CLI), open **Submux** directly from the left sid
 
 Full multi-host setup (including generic stdio MCP clients): [docs/host-setup.md](docs/host-setup.md).
 
+### Reproducible Same-Family Benchmark (`N = 12`, Interleaved Codex A/B)
+
+Independent fixture (`benchmarks/fixtures/mini-ledger`), 12 deterministically graded tasks (3 lookups, 3 coding implementations, 3 fail-to-pass concurrency/boundary bugfixes, 3 read-only security audits), alternating Control/Treatment execution order on the **same Codex CLI & OpenAI Codex model family** with zero prior local telemetry bias:
+
+| Configuration | Pass Rate | Total Wall Time | Median Task Time | Output Tokens | Same-Family Norm. Cost |
+|---|---:|---:|---:|---:|---:|
+| Control (`gpt-6.2-sol @ xhigh` pinned) | `11/12 (91.7%)` | `550.2s` | `46.2s` | `40,095` | `848.87` (`1.00x`) |
+| **Treatment (`submux v0.7.1` Balanced · Top-4)** | **`11/12 (91.7%)`** | **`410.4s` (`-25.4%` / `1.34x`)** | **`33.4s` (`-27.7%`)** | **`24,721` (`-38.3%`)** | **`635.75` (`-25.1%`)** |
+
+> **Honest note**: Faster on **11 of 12 tasks** with zero quality regression; savings come from stopping `xhigh` overthinking on lookups and routine coding while preserving `xhigh` on hard concurrency/security tasks. Full per-task logs, grader code, and 1-command reproduction (`node benchmarks/run-same-family.mjs`): [benchmarks/README.md](benchmarks/README.md).
+
 ---
 
 ## Key Features

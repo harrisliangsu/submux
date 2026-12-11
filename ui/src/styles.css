@@ -689,6 +689,7 @@ body {
   gap: 7px;
   font-size: 11.5px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .smx-chat-step-row.is-thought {
@@ -905,6 +906,7 @@ body {
   cursor: pointer;
   width: 100%;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .smx-skill-item:last-child {
@@ -1193,6 +1195,7 @@ body {
   background: var(--smx-surface);
   border: 1px solid var(--smx-border-subtle);
   font-size: 11.5px;
+  flex-shrink: 0;
 }
 
 .smx-replay-case-title {
@@ -1435,6 +1438,7 @@ body {
   grid-template-columns: 32px 86px 1fr;
   gap: 8px;
   align-items: baseline;
+  flex-shrink: 0;
 }
 
 /* Grids */
@@ -1522,8 +1526,7 @@ body {
 }
 
 .smx-model-table {
-  display: flex;
-  flex-direction: column;
+  display: block;
   max-height: 360px;
   overflow-y: auto;
   border: 1px solid var(--smx-border-subtle);
@@ -1573,10 +1576,14 @@ body {
 .smx-model-table-head {
   font-weight: 600;
   color: var(--smx-text-muted);
-  background: var(--smx-surface-alt);
+  background:
+    linear-gradient(var(--smx-surface-alt), var(--smx-surface-alt)),
+    linear-gradient(var(--smx-surface), var(--smx-surface)),
+    var(--smx-bg);
   border-bottom: 1px solid var(--smx-border-subtle);
   position: sticky;
   top: 0;
+  z-index: 4;
 }
 
 .smx-model-table-row {

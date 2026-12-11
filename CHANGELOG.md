@@ -4,6 +4,13 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.7.1
+
+- **Fixed Agents model table header overlap & translucent scroll bleed.** Converted `.smx-model-table` from a shrinking flex column to block flow, added `z-index: 4` and opaque multi-layer surface fill to the sticky `.smx-model-table-head` (preventing disabled `opacity < 1` rows and translucent host theme variables from bleeding over column headers), and added `flex-shrink: 0` across all scrollable list rows.
+- **Router cost/time anchoring & capability floor calibration.** Anchored `estimateBenchmarkCostUsd()` and `estimateBenchmarkWallSec()` to the nearest measured `effortScores` entry so unmeasured effort costs scale strictly monotonically (fixing a bug where `xhigh` could estimate higher than a measured `max` effort); calibrated `targetEffortRankFor()` and tier `capabilityFloors` so `balanced` routes extreme reviews to flagship `xhigh` rather than chasing runaway `max` token burn on older generations, and expanded English single-file lookup signals in `classifyPromptByRules()`.
+- **Clean legacy config migration.** `RoutingConfigSchema` now strips removed pre-Phase-1 backend IDs (`claude`, `omp`, `gemini`, `qwen`) and deduplicates `disabledBackends` on parse so upgraded configs never show phantom custom counts.
+- **Open-source reproducible `N = 12` same-family benchmark suite.** Added [`benchmarks/run-same-family.mjs`](benchmarks/run-same-family.mjs), the independent `mini-ledger` fixture, and audited raw results (`benchmarks/results/same-family-v0.7.1.json`): interleaved 24-run Codex A/B comparison achieved identical `91.7% (11/12)` pass rate with `-25.4%` total wall time (`-27.7%` median, faster on 11/12 tasks), `-38.3%` output tokens, and `-25.1%` same-family token cost.
+
 ## 0.7.0
 
 - **Focused Phase 1 host & sub-agent matrix (100% live-verified).** Narrowed and hardened the official support scope to **5 Host Agents** (`Antigravity / agy CLI`, `Codex / Codex CLI`, `Kimi Code / Kimi Code CLI`, `Grok Build`, and `OpenCode`) with idempotent `submux init --target <host|all>` support, and **7 Sub-Agent CLIs** (`agy`, `codex`, `kimi`, `grok`, `opencode`, `pi`, and `qoder`). Removed unverified adapters (`claude`, `omp`, `gemini`, `qwen`) and hosts (`claude`, `cursor`).
