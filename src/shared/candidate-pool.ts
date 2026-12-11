@@ -594,19 +594,21 @@ export function buildSmartCandidatePool(params: {
     }
   }
 
-  // Check if at least one benchmark-verified (`synced` | `curated` | `override`) model is active.
+  // Check if at least one benchmark-verified (`synced` | `curated` | `override`) model is present
+  // across active, permission-eligible backends (invariant to manual per-model disable toggles).
   const hasVerifiedActiveModel = rawSlots.some(
     (s) =>
       s.backendEnabled &&
       s.permissionOk &&
-      s.override?.disabledForAuto !== true &&
       s.capability.source !== "inferred"
   );
 
-  // Compute max generation per vendor across active, non-disabled models.
+  // Compute max generation per vendor across active, permission-eligible models.
+  // Keep this invariant to manual disable toggles so disabling a latest-gen model never
+  // lowers maxGenByVendor or silently backfills older generations into Top-N.
   const maxGenByVendor = new Map<ModelVendorId, number>();
   for (const s of rawSlots) {
-    if (!s.backendEnabled || !s.permissionOk || s.override?.disabledForAuto === true) continue;
+    if (!s.backendEnabled || !s.permissionOk) continue;
     const prev = maxGenByVendor.get(s.vendor.vendorId) ?? 0;
     if (s.vendor.generation > prev) {
       maxGenByVendor.set(s.vendor.vendorId, s.vendor.generation);
@@ -614,6 +616,8 @@ export function buildSmartCandidatePool(params: {
   }
 
   // Rank unique canonical models within each vendor across active backends.
+  // Ranking intentionally includes manually disabled models so turning a Top-N model OFF
+  // strictly shrinks the active pool instead of promoting rank N+1 as a backfill.
   const canonicalByVendor = new Map<
     ModelVendorId,
     Map<
@@ -629,12 +633,10 @@ export function buildSmartCandidatePool(params: {
 
   for (const s of rawSlots) {
     if (!s.backendEnabled || !s.permissionOk) continue;
-    if (s.override?.disabledForAuto === true || s.capability.disabledForAuto) continue;
     const isUnverifiedOther =
       hasVerifiedActiveModel &&
       s.capability.source === "inferred" &&
-      s.vendor.vendorId === "other" &&
-      s.override?.enabledForAuto !== true;
+      s.vendor.vendorId === "other";
     if (isUnverifiedOther) continue;
 
     const maxGen = maxGenByVendor.get(s.vendor.vendorId) ?? s.vendor.generation;
@@ -725,9 +727,13 @@ export function buildSmartCandidatePool(params: {
     };
   });
 
-  // Safety net: if active backends exist with permission-eligible non-manually-disabled models
-  // yet 0 candidates passed automatic filters, enable the highest-scoring non-disabled candidate.
-  if (!candidates.some((c) => c.eligible)) {
+  // Safety net: if active backends exist with permission-eligible models yet 0 candidates
+  // passed automatic filters (e.g. only unverified models exist), enable the first one —
+  // unless the user manually disabled models (never backfill over explicit user toggles).
+  if (
+    !candidates.some((c) => c.eligible) &&
+    !candidates.some((c) => c.status === "excluded_manual_off")
+  ) {
     const fallback = candidates.find(
       (c) =>
         c.status !== "excluded_agent_off" &&

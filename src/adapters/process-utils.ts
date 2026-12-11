@@ -2,10 +2,37 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { BackendProbeResult } from "../shared/types.js";
 import type { AdapterStreamEvent } from "./types.js";
 
 const DEFAULT_MAX_PROBE_BYTES = 512 * 1024;
 const DEFAULT_MAX_STDERR_CHARS = 16_384;
+
+export const TRANSIENT_PROBE_ERROR_TTL_MS = 5_000;
+export const STALE_READY_FALLBACK_MAX_AGE_MS = 10 * 60_000;
+export const STALE_READY_RECHECK_TTL_MS = 15_000;
+
+export interface LastReadyProbeRecord {
+  result: BackendProbeResult;
+  capturedAt: number;
+}
+
+export function canReuseLastReadyProbe(
+  lastReady: LastReadyProbeRecord | undefined,
+  now: number,
+  force?: boolean,
+  maxAgeMs = STALE_READY_FALLBACK_MAX_AGE_MS
+): lastReady is LastReadyProbeRecord {
+  return !force && lastReady !== undefined && now - lastReady.capturedAt <= maxAgeMs;
+}
+
+export function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+}
 
 export interface ProbeCommandResult {
   code: number | null;
@@ -238,10 +265,11 @@ export async function resolveCliBinary(opts: ResolveBinaryOptions): Promise<stri
 export function formatProbeFailure(
   label: string,
   binaryPath: string,
-  run: ProbeCommandResult
+  run: ProbeCommandResult,
+  operation = "version check"
 ): string {
   if (run.timedOut) {
-    return `${label} at '${binaryPath}' timed out during version check.`;
+    return `${label} at '${binaryPath}' timed out during ${operation}.`;
   }
   if (run.signal) {
     return `${label} at '${binaryPath}' was terminated by signal ${run.signal}.`;

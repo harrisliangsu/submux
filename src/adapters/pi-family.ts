@@ -8,12 +8,16 @@ import {
   type RunUsage
 } from "../shared/types.js";
 import {
+  canReuseLastReadyProbe,
   extractTextFromContentBlocks,
   formatProbeFailure,
   resolveCliBinary,
   runProbeCommand,
   runStreamingCliProcess,
-  summarizeToolArgs
+  STALE_READY_RECHECK_TTL_MS,
+  summarizeToolArgs,
+  TRANSIENT_PROBE_ERROR_TTL_MS,
+  type LastReadyProbeRecord
 } from "./process-utils.js";
 import type {
   AdapterRunRequest,
@@ -23,7 +27,7 @@ import type {
 } from "./types.js";
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
-const DEFAULT_PROBE_TIMEOUT_MS = 8_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 
 const PI_ALL_THINKING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"];
 const PI_READ_ONLY_TOOLS = "read,grep,find,ls";
@@ -214,6 +218,7 @@ export class PiCliAdapter implements BackendAdapter {
   private readonly probeTimeoutMs: number;
   private readonly enableLoginShellFallback: boolean;
   private cachedProbe?: { result: BackendProbeResult; expiresAt: number };
+  private lastReadyProbe?: LastReadyProbeRecord;
 
   public constructor(options: PiFamilyAdapterOptions = {}) {
     if (options.binaryPath !== undefined) this.explicitBinaryPath = options.binaryPath;
@@ -279,20 +284,54 @@ export class PiCliAdapter implements BackendAdapter {
       timeoutMs: this.probeTimeoutMs,
       env: this.env
     });
-    const parsedRows = listRun.code === 0 ? parsePiListModelsOutput(listRun.stdout) : [];
+    if (listRun.timedOut || listRun.code !== 0) {
+      if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+        const preserved = structuredClone(this.lastReadyProbe.result);
+        this.cachedProbe = {
+          result: preserved,
+          expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+        };
+        return structuredClone(preserved);
+      }
+      const res: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "error",
+        configuredProviders: [],
+        authHint: "pi auth login <provider>",
+        binaryPath,
+        version,
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error: formatProbeFailure("Pi CLI", binaryPath, listRun, "model list check"),
+        probedAt
+      };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
+      return structuredClone(res);
+    }
+
+    const parsedRows = parsePiListModelsOutput(listRun.stdout);
     const candidateProviders = Array.from(new Set(parsedRows.map((r) => r.provider))).slice(0, 12);
 
     // Verify provider readiness via `pi auth check --provider <p> --json` (allow OAuth refresh
     // verification so expired/revoked OAuth grants report `status: "invalid"` instead of false `ready`).
     const readyProviders = new Set<string>();
+    let timedOutChecks = 0;
     if (candidateProviders.length > 0) {
       const checks = await Promise.all(
         candidateProviders.map(async (provider) => {
           const chk = await runProbeCommand(
             binaryPath,
             ["auth", "check", "--provider", provider, "--json"],
-            { timeoutMs: Math.min(6_000, this.probeTimeoutMs), env: this.env }
+            { timeoutMs: Math.min(12_000, this.probeTimeoutMs), env: this.env }
           );
+          if (chk.timedOut) {
+            timedOutChecks += 1;
+            return undefined;
+          }
           if (chk.code === 0 && chk.stdout.trim()) {
             try {
               const payload = JSON.parse(chk.stdout.trim()) as { status?: string };
@@ -318,6 +357,35 @@ export class PiCliAdapter implements BackendAdapter {
       }));
 
     if (readyModels.length === 0) {
+      if (candidateProviders.length > 0 && timedOutChecks === candidateProviders.length) {
+        if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+          const preserved = structuredClone(this.lastReadyProbe.result);
+          this.cachedProbe = {
+            result: preserved,
+            expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+          };
+          return structuredClone(preserved);
+        }
+        const res: BackendProbeResult = {
+          backend: this.id,
+          available: false,
+          status: "error",
+          configuredProviders: [],
+          authHint: "pi auth login <provider>",
+          binaryPath,
+          version,
+          supportedPermissions: [...this.supportedPermissions],
+          models: [],
+          error: `Pi CLI at '${binaryPath}' timed out during provider auth check.`,
+          probedAt
+        };
+        this.cachedProbe = {
+          result: res,
+          expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+        };
+        return structuredClone(res);
+      }
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -331,7 +399,10 @@ export class PiCliAdapter implements BackendAdapter {
         error: "Pi CLI has no authenticated model provider. Run 'pi auth login <provider>'.",
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+      };
       return structuredClone(res);
     }
 
@@ -347,6 +418,7 @@ export class PiCliAdapter implements BackendAdapter {
       models: readyModels,
       probedAt
     };
+    this.lastReadyProbe = { result: structuredClone(res), capturedAt: now };
     this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
     return structuredClone(res);
   }

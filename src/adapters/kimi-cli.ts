@@ -8,12 +8,16 @@ import {
   type RunUsage
 } from "../shared/types.js";
 import {
+  canReuseLastReadyProbe,
   extractTextFromContentBlocks,
   formatProbeFailure,
   resolveCliBinary,
   runProbeCommand,
   runStreamingCliProcess,
-  summarizeToolArgs
+  STALE_READY_RECHECK_TTL_MS,
+  summarizeToolArgs,
+  TRANSIENT_PROBE_ERROR_TTL_MS,
+  type LastReadyProbeRecord
 } from "./process-utils.js";
 import type {
   AdapterRunRequest,
@@ -23,7 +27,7 @@ import type {
 } from "./types.js";
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
-const DEFAULT_PROBE_TIMEOUT_MS = 8_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 12_000;
 
 export interface KimiAdapterOptions {
   binaryPath?: string;
@@ -174,6 +178,7 @@ export class KimiCliAdapter implements BackendAdapter {
   private readonly probeTimeoutMs: number;
   private readonly enableLoginShellFallback: boolean;
   private cachedProbe?: { result: BackendProbeResult; expiresAt: number };
+  private lastReadyProbe?: LastReadyProbeRecord;
 
   public constructor(options: KimiAdapterOptions = {}) {
     if (options.binaryPath !== undefined) this.explicitBinaryPath = options.binaryPath;
@@ -242,6 +247,42 @@ export class KimiCliAdapter implements BackendAdapter {
       env: this.env
     });
 
+    const provCombined = `${provRun.stdout}\n${provRun.stderr}`;
+    const provUnauth =
+      !provRun.timedOut &&
+      /(not\s+logged\s+in|please\s+login|unauthorized|authentication\s+required|kimi\s+login)/i.test(
+        provCombined
+      );
+
+    if (provRun.timedOut || (provRun.code !== 0 && !provUnauth)) {
+      if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
+        const preserved = structuredClone(this.lastReadyProbe.result);
+        this.cachedProbe = {
+          result: preserved,
+          expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+        };
+        return structuredClone(preserved);
+      }
+      const res: BackendProbeResult = {
+        backend: this.id,
+        available: false,
+        status: "error",
+        configuredProviders: [],
+        authHint: "kimi login",
+        binaryPath,
+        version,
+        supportedPermissions: [...this.supportedPermissions],
+        models: [],
+        error: formatProbeFailure("Kimi Code CLI", binaryPath, provRun, "provider list check"),
+        probedAt
+      };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, TRANSIENT_PROBE_ERROR_TTL_MS)
+      };
+      return structuredClone(res);
+    }
+
     let providers: string[] = [];
     let models: BackendModelInfo[] = [];
     if (provRun.code === 0 && provRun.stdout.trim()) {
@@ -255,6 +296,7 @@ export class KimiCliAdapter implements BackendAdapter {
     }
 
     if (providers.length === 0 || models.length === 0) {
+      this.lastReadyProbe = undefined;
       const res: BackendProbeResult = {
         backend: this.id,
         available: false,
@@ -268,7 +310,10 @@ export class KimiCliAdapter implements BackendAdapter {
         error: "Kimi Code CLI has no authenticated provider configured. Run 'kimi login'.",
         probedAt
       };
-      this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
+      this.cachedProbe = {
+        result: res,
+        expiresAt: now + Math.min(this.cacheTtlMs, STALE_READY_RECHECK_TTL_MS)
+      };
       return structuredClone(res);
     }
 
@@ -284,6 +329,7 @@ export class KimiCliAdapter implements BackendAdapter {
       models,
       probedAt
     };
+    this.lastReadyProbe = { result: structuredClone(res), capturedAt: now };
     this.cachedProbe = { result: res, expiresAt: now + this.cacheTtlMs };
     return structuredClone(res);
   }
