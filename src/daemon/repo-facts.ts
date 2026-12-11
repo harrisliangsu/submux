@@ -3,7 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type { RepoFactDiffSource, RepoFactSummary, TaskScenario } from "../shared/types.js";
-import { findNearestGitRoot, resolveWorkspaceKey } from "./workspace-lock.js";
+import {
+  findNearestGitRoot,
+  isSafeLocalGitRepoForDaemon,
+  resolveWorkspaceKey
+} from "./workspace-lock.js";
 
 export const DEFAULT_REPO_FACTS_BUDGET_MS = process.platform === "win32" ? 600 : 200;
 const MAX_INSPECTED_FILES = 32;
@@ -85,19 +89,22 @@ function isContainedWithin(rootDir: string, candidatePath: string): boolean {
 
 function toPosixRelative(rootDir: string, targetPath: string): string {
   const rel = path.relative(rootDir, targetPath);
-  return (rel || path.basename(targetPath)).replace(/\\/g, "/");
+  if (!rel) return ".";
+  return rel.replace(/\\/g, "/");
 }
 
 function inferTopLevelModule(relPosix: string): string {
-  const parts = relPosix.split("/").filter(Boolean);
+  const parts = relPosix.split("/").filter((p) => Boolean(p) && p !== ".");
   if (parts.length === 0) return ".";
+  let out: string;
   if ((parts[0] === "src" || parts[0] === "packages" || parts[0] === "apps") && parts.length >= 2) {
-    return `${parts[0]}/${parts[1]}`;
+    out = `${parts[0]}/${parts[1]}`;
+  } else if (parts[0] === "ui" && parts[1] === "src" && parts.length >= 3) {
+    out = `ui/src/${parts[2]}`;
+  } else {
+    out = parts[0]!;
   }
-  if (parts[0] === "ui" && parts[1] === "src" && parts.length >= 3) {
-    return `ui/src/${parts[2]}`;
-  }
-  return parts[0]!;
+  return out.length > 120 ? out.slice(0, 120) : out;
 }
 
 function extractPromptPathHints(prompt: string): string[] {
@@ -288,13 +295,43 @@ function runGitNumstat(
       resolve({ ok: false, timedOut: true, stdout: "" });
       return;
     }
+    if (!isSafeLocalGitRepoForDaemon(gitRoot)) {
+      resolve({ ok: false, timedOut: false, stdout: "" });
+      return;
+    }
     execFile(
       "git",
-      ["-C", gitRoot, "--no-optional-locks", "diff", "--numstat", ...args],
+      [
+        "--no-pager",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.longpaths=true",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "diff.external=",
+        "-c",
+        "protocol.allow=never",
+        "-C",
+        gitRoot,
+        "--no-optional-locks",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=all",
+        "--numstat",
+        ...args
+      ],
       {
         timeout: timeoutMs,
         maxBuffer: 512 * 1024,
-        windowsHide: true
+        windowsHide: true,
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: "0",
+          GIT_EXTERNAL_DIFF: ""
+        }
       },
       (err, stdout) => {
         if (err) {
@@ -374,6 +411,7 @@ export async function collectRepoFacts(
   const topLevelModulesSet = new Set<string>();
   const sensitiveSet = new Set<string>();
   const safeGitRelFilterPaths: string[] = [];
+  let targetsIncludeGitRoot = false;
   let targetLineCount = 0;
   let status: RepoFactSummary["status"] = "ok";
 
@@ -394,7 +432,7 @@ export async function collectRepoFacts(
     inspectedFiles.add(realFile);
     topLevelModulesSet.add(inferTopLevelModule(rel));
     if (isSensitiveRepoPath(rel) && sensitiveSet.size < 12) {
-      sensitiveSet.add(rel);
+      sensitiveSet.add(rel.slice(0, 4000));
     }
     if (performance.now() < deadline) {
       try {
@@ -418,7 +456,7 @@ export async function collectRepoFacts(
     // Record sensitive intent even for newly planned files that do not exist on disk yet.
     const cleanRelHint = trimmed.replace(/\\/g, "/").replace(/^\.\//, "");
     if (!cleanRelHint.startsWith("..") && isSensitiveRepoPath(cleanRelHint) && sensitiveSet.size < 12) {
-      sensitiveSet.add(cleanRelHint);
+      sensitiveSet.add(cleanRelHint.slice(0, 4000));
     }
 
     const absFromCwd = path.resolve(realCwd, trimmed);
@@ -438,9 +476,11 @@ export async function collectRepoFacts(
       continue;
     }
 
-    if (gitRoot && isContainedWithin(gitRoot, candidateAbs) && safeGitRelFilterPaths.length < 16) {
+    if (gitRoot && isContainedWithin(gitRoot, candidateAbs)) {
       const gitRel = toPosixRelative(gitRoot, candidateAbs);
-      if (gitRel && !gitRel.startsWith("-")) {
+      if (gitRel === ".") {
+        targetsIncludeGitRoot = true;
+      } else if (gitRel && !gitRel.startsWith("-") && safeGitRelFilterPaths.length < 16) {
         safeGitRelFilterPaths.push(gitRel);
       }
     }
@@ -514,7 +554,7 @@ export async function collectRepoFacts(
 
   if (shouldInspectGitDiff && gitRoot) {
     const pathArgs =
-      explicitInputs.length > 0 && safeGitRelFilterPaths.length > 0
+      explicitInputs.length > 0 && !targetsIncludeGitRoot && safeGitRelFilterPaths.length > 0
         ? ["--", ...safeGitRelFilterPaths]
         : ["--"];
 
