@@ -1,4 +1,58 @@
-# Reproducible Same-Family & Multi-CLI Benchmarks
+# Submux benchmarks
+
+## Antigravity with and without Codex
+
+[Paired measurements from December 12, 2026](results/isolated-2026-12-12.json) cover a development snapshot based on `0.8.1`. The implementation changed during integration. These numbers describe the experiment, not a released binary. Each side used the same Antigravity model, prompt and workspace contents. The treatment enabled only Codex, with balanced routing, four slots and empirical calibration off. Order alternated by pair.
+
+| SWE-bench Verified, 12 pairs | Antigravity | Antigravity + submux |
+|---|---:|---:|
+| Resolved by the official harness | 4 | 6 |
+| Resolved with no host timeout | 3 | 3 |
+| Nonempty patches | 5 | 9 |
+| Host timeouts at 540 s | 8 | 9 |
+| Sum of recorded generation times | 5,947.3 s | 6,171.9 s |
+
+The seeded sample contains four cases in each of three patch-size strata, drawn from a subset of Python repositories. It is too small to establish a general speed or quality improvement. The treatment won three pairs, lost one and tied eight. Both arms generated patches on the host using snapshots copied from Docker. Grading used the official `swebench==5.0.2` harness in Docker. Regrading the same 14 nonempty patches reproduced both reports exactly. Ten empty patches count as unresolved. Neither arm had a grader error. The harness reported ambiguous missing-module failures in one control and two treatment cases. A patch can pass after the host times out, so the second row counts passing patches only when the host also avoided timeout.
+
+Two treatment workers had no final token data. Across the other ten pairs, the fixed price model gives 9.21 vs 7.46 USD-equivalent (−18.9%). Giving both models equal weights gives **4,603.4 vs 4,933.1 units (+7.2%)**. One unit is 1,000 uncached input tokens, with cached input weighted at 0.1 and output at 6. Estimated rates per million uncached, cached and output tokens were (2, 0.2, 12) for the host and (1, 0.1, 5) for Codex. These are assumptions. The CLI can omit unfinished turns and earlier transport retries. No billing data was collected.
+
+### Composite workload
+
+The [fixture](fixtures/order-engine-builder.mjs) covers a five-file read, independent edits and a cross-module repair. All stages scored 31/31 checks on each side, including a timed-out intermediate run that left working files. The read-only checks use text matching. The implementation tasks inspect the workspace and run local checks. These are separate from SWE-bench.
+
+| Stage | Host time | With submux | Workers | Host timeouts with submux |
+|---|---:|---:|---:|---:|
+| Baseline | 460.6 s | 603.9 s | 4 | 0 |
+| Intermediate tuning | 456.2 s | 775.5 s | 5 | 1 |
+| Final experimental snapshot | 480.8 s | 664.6 s | 5 | 0 |
+
+In the last stage the estimated cost fell 24.9% against the paired control while elapsed time rose 38.2%. The two arms finished the five-file read in 131.0 s and 79.7 s. The two implementation tasks both took longer with delegation. The experiment changed multiple variables together. It cannot isolate the benefits of a particular routing weight, effort level or dispatch mechanism.
+
+### Run locally
+
+Use a disposable environment with Node 22+, Git and trusted CLI installations. Live runs execute model-generated code on the host, consume model quota and require signed-in `agy` and `codex` CLIs. A temporary HOME isolates settings and plugins. It does not isolate filesystem permissions. The treatment links the existing Codex login file and uses a separate config and data directory. The harness verifies the enabled plugin list before each run. The CLI must support the selected model. Use `--host-model` to override it.
+
+SWE-bench also needs Docker, sufficient space for the evaluation images and a Python environment with the official harness and dataset access. Set `SWEBENCH_PYTHON` to its interpreter or pass `--python`. The first command after the build selects cases without running agents.
+
+```sh
+npm ci
+npm run build
+node benchmarks/run-isolated-swebench.mjs --dry-run --seed 20261212 --count 12
+node benchmarks/run-isolated-swebench.mjs --out benchmarks/results/local/swebench.json
+node benchmarks/run-isolated-composite.mjs --out benchmarks/results/local/composite.json
+```
+
+The runner saves a checkpoint after each pair. Resume an interrupted generation with the same arguments and build. An unfinished pair may run again. Use a distinct output path for each new experiment. Preserve the result JSON and both adjacent JSONL prediction files together. They contain generated source and should remain private.
+
+To check saved pairs without running a model, use the following commands. The first validates local files only. The second starts Docker grading and writes a separate `.regrade.json`. If only a checkpoint exists, grading covers just the saved pairs. The public measurements intentionally exclude model patches and cannot be submitted for regrading.
+
+```sh
+node benchmarks/run-isolated-swebench.mjs --grade-only --dry-run --out benchmarks/results/local/swebench.json
+node benchmarks/run-isolated-swebench.mjs --grade-only --out benchmarks/results/local/swebench.json
+```
+
+## Earlier same-family and multi-CLI benchmarks
+
 
 This directory contains an independent, open-source, deterministically graded benchmark suite comparing:
 - **Control (`always-xhigh`)**: Direct `Codex CLI` pinned to flagship `gpt-6.2-sol @ xhigh` across all 12 tasks.
