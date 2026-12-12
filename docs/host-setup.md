@@ -25,7 +25,7 @@ Use `--target all` to connect Antigravity/agy, Codex, Kimi Code, Grok Build and 
 | npx | `--npx` or the default outside a global installation | `npx -y submux mcp`. No npm exec cache path is stored. |
 | Local build | `node dist/cli/index.js init --target codex --local` | `node` and this build's absolute CLI path followed by `mcp`. Rebuild and rerun this command to refresh a checkout. |
 
-`--global` requires the globally installed CLI. The mode flags are mutually exclusive. `--no-skill` leaves existing guidance alone, omits the Skill and Grok command, and keeps the manifest and icon needed by the Antigravity plugin. Rerun `init` without it to enable bundled guidance. The manual examples below use the portable npx binding.
+`--global` requires the globally installed CLI. The mode flags are mutually exclusive. `--no-skill` leaves existing guidance alone, omits the Skill and Grok command, and keeps the manifest and icon needed by the Antigravity plugin. Rerun `init` without it to enable bundled guidance. The bundled Skill points hosts to [live delegation advice](reference.md#delegation-retries-and-follow-ups). After a CLI upgrade, refresh managed copies with `submux update` and reload the host. The manual examples below use the portable npx binding.
 
 ## Check and refresh installations
 

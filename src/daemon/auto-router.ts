@@ -95,7 +95,7 @@ function isCandidateDifferentVendor(
   return Boolean(candRaw && target.normalizedHint && candRaw !== target.normalizedHint);
 }
 
-function calibrateComplexityWithRepoFacts(params: {
+export function calibrateComplexityWithRepoFacts(params: {
   baseComplexity: TaskComplexity;
   repoFacts: RepoFactSummary;
   hasExplicitHostComplexity: boolean;
@@ -530,7 +530,11 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
   }
 
   const empiricalIndex = routingCfg.enableEmpiricalCalibration
-    ? buildEmpiricalIndex(input.telemetrySummary, input.telemetryRecords)
+    ? buildEmpiricalIndex(input.telemetrySummary, input.telemetryRecords, {
+        scenario: classification.scenario,
+        complexity: classification.complexity,
+        minSamples: routingCfg.empiricalMinSamples
+      })
     : new Map<string, EmpiricalLookup>();
 
   const scored: ScoredCandidate[] = [];

@@ -10,7 +10,7 @@ Detailed reference for everything `submux` provides. For a high-level overview, 
 
 - **Trigger Mode (`triggerMode`)**
   - `explicit`: Host agents delegate only when the user explicitly requests an external subagent / `submux`.
-  - `auto`: Host agents may autonomously delegate well-scoped subtasks (parallel read-only audits, multi-file implementations, test verification). Trivial 1–2 known-file reads stay on the host agent.
+  - `auto`: Host agents may autonomously delegate well-scoped subtasks (parallel read-only audits, multi-file implementations, test verification). The live `delegationGuide` describes the direct-work threshold. See [task previews and plan checkpoints](reference.md#delegation-retries-and-follow-ups).
 - **Routing Mode (`routing.mode`)**
   - `smart` (**Smart Routing**): Dynamically classifies the task into a scenario (`coding | review | research | testing`) and complexity (`low | medium | high | extreme`), filters the 3-layer Candidate Pool, scores combinations quantitatively, and enforces least-privilege scenario permissions (`review`/`research` → `read-only`, `coding` → `workspace-write`, `testing` → `workspace-exec`).
   - `rules` (**Routing Table**): Matches enabled static rules (`coding`, `review`, `research`, `testing`, or custom user rules). When no rule matches, `routing.unmatchedPolicy` applies:
@@ -59,7 +59,7 @@ Additional quantitative terms:
 - **Complexity capability floor penalty**: Penalizes candidates below `Q_floor` and applies an extra penalty to lightweight model families on `high`/`extreme` tasks.
 - **Nearest-effort relative curve anchoring**: When a synced benchmark publishes only a subset of efforts (for example `xhigh` and `max`), unmeasured efforts are anchored to the nearest measured effort via relative deltas instead of double-counting boosts.
 - **First-party native CLI affinity**: Grants a small `+0.018` tie-break bonus when a model runs on its first-party CLI (`agy` for Google, `codex` for OpenAI, `kimi` for Moonshot, `grok` for xAI).
-- **Empirical calibration** applies timeout and cache adjustments from the first execution. Success rate and feedback tags (`too_slow`, `overthinking`, `low_quality`, `wrong_model`) affect scores once `empiricalMinSamples` is reached.
+- **Empirical calibration** requires `empiricalMinSamples` comparable starts before adjusting scores. It separates scenarios and difficulty so a slow audit does not penalize a quick lookup. Successful runs inform relative latency and token use. Tokens measure volume, not money.
 
 Telemetry counts every recorded run once in `totalRuns`, including cancellations, dispatch rejections and crashes while queued. The overall `successRate` is completed runs divided by that total. `unstartedRuns` counts runs that never entered `running`. Their records and feedback remain visible in recent history, but `byModelEffort`, routing calibration and historical feedback replay exclude them.
 
@@ -77,7 +77,21 @@ Executions that fail, time out or are cancelled after starting still count, even
   - Custom public JSON or CSV URL (SSRF-checked: blocks private/loopback redirects)
 - **Dual Leaderboard View**: Switch between **Installed** (with `Active Pool` vs `All Probed` filter chips and per-Agent filter) and **Full Board**, both paginated at 10 rows per page.
 - **Route Simulator**: Dry-run any prompt from the Console or `submux preview "<prompt>"` without executing a CLI or firing external hooks.
-- **Replay Eval**: Dry-runs 16 golden benchmark scenarios plus historical negative/positive feedback from `~/.submux/telemetry.ndjson`, reporting Before → After scenario match rate, overthinking waste, under-provisioning rate, relative latency, and relative cost multiplier.
+- **Replay Eval** compares the static default assignment with Smart Routing on [16 fixed prompts](../src/daemon/replay.ts). It uses the built-in rule classifier and supplied backend inventory. It skips repository inspection and external decision providers. No agent executes the tasks.
+
+### Read a routing replay
+
+| Metric | What it measures |
+|---|---|
+| Effort and permission fit (`effortPermissionMatchRate`) | Share of all 16 cases assigned an effort within the labeled range and the expected access (read-only for investigation and review, write-capable for edits and tests). The deprecated `scenarioMatchRate` remains an alias for this value. |
+| Scenario and complexity accuracy (`scenarioAccuracy`, `complexityAccuracy`) | Share of all 16 predictions that match each label exactly. `jointClassificationAccuracy` requires both labels on the same case. Only Smart Routing classifies prompts, so the static baseline omits these fields. |
+| Unroutable cases (`unroutableCases`) | Cases without a usable assignment, including unavailable backends and unsupported permissions. These retain their predictions and an `errorCode`, and count as misses for assignment fit. `invalidModelRate` specifically counts invalid model or effort selections over all 16 cases. |
+| Excess or insufficient effort | `overthinkingWasteRate` counts assignments of high effort or above among low-complexity prompts. `underProvisionRate` counts assignments below the minimum effort among high and extreme prompts. Both use the expected complexity and require complete assignments on both sides. |
+| Estimated latency and cost | Ratios to the static default, using model speed and effort for latency and benchmark or modeled cost for spending. Estimates require a positive baseline and complete assignments on both sides. Actual duration, charges and task acceptance are outside this dry run. |
+
+[Desktop replay](images/routing-replay.png) · [Narrow-screen replay](images/routing-replay-mobile.png)
+
+Expand a case to compare the expected labels with the classifier output and inspect each assignment separately. A wrong classification can still produce a suitable effort and permission. Historical replay uses up to 50 recent feedback records with execution evidence or legacy records of uncertain start status. It preserves the recorded permission ceiling and checks model and effort changes separately from the 16 fixed prompts. Unroutable feedback records count separately from rerouted or preserved assignments.
 
 ### Compare task outcomes offline
 

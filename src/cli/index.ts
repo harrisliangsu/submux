@@ -309,8 +309,7 @@ async function runPreviewCommand(args: string[]): Promise<void> {
     catalog,
     getBackendProbe: (id) => allProbes[id],
     getAllBackendProbes: () => allProbes,
-    telemetrySummary: telemetry.getSummary(),
-    telemetryRecords: telemetry.listRecent(200)
+    telemetryRecords: telemetry.listRecent(200, { executedOnly: true })
   });
   console.log(JSON.stringify(preview, null, 2));
 }
@@ -332,8 +331,7 @@ async function runReplayCommand(args: string[]): Promise<void> {
     config,
     catalog,
     ...(Object.keys(allProbes).length > 0 ? { allProbes } : {}),
-    telemetrySummary: telemetry.getSummary(),
-    telemetryRecords: telemetry.listRecent(200),
+    telemetryRecords: telemetry.listRecent(200, { executedOnly: true }),
     ...(strategy ? { strategy } : {}),
     ...(noEmpirical ? { useEmpiricalCalibration: false } : {})
   });
