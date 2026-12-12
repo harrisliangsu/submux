@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// Paired order-engine tasks. C1 is a read-only audit, C2 requests separate
+// Paired order-engine tasks. C1 is a read-only API inventory, C2 requests separate
 // implementation scopes and C3 requires cross-module diagnosis and a fix.
+import { observations, protocol, validateOptions, writeReport } from "./lib/protocol.mjs";
 import { SUBMUX_VERSION } from "../dist/shared/schema.js";
 import fs from "node:fs";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { COMPOSITE_TASKS, createCompositeWorkspace } from "./fixtures/order-engine-builder.mjs";
+import { COMPOSITE_TASKS, createCompositeWorkspace, workspaceChanged } from "./fixtures/order-engine-builder.mjs";
 import {
   buildDigest,
   createIsolatedSandbox,
@@ -27,11 +30,16 @@ function parseArgs(argv) {
     hostRole: "sub-full",
     maxConcurrent: 4,
     timeoutMs: 480_000,
-    out: path.join(__dirname, "results", "local", "composite.json")
+    out: path.resolve("benchmarks", "results", "local", "composite.json")
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--tasks" && argv[i + 1]) opts.tasks = argv[++i].split(",").map((s) => s.trim());
+    if (!["--dry-run", "--macos-keychain"].includes(a) && argv[i + 1]?.startsWith("--")) {
+      throw new Error("Expected a value for " + a);
+    }
+    if (a === "--macos-keychain") opts.macosKeychain = true;
+    else if (a === "--dry-run") opts.dryRun = true;
+    else if (a === "--tasks" && argv[i + 1]) opts.tasks = argv[++i].split(",").map((s) => s.trim());
     else if (a === "--host-model" && argv[i + 1]) opts.hostModel = argv[++i];
     else if (a === "--strategy" && argv[i + 1]) opts.strategy = argv[++i];
     else if (a === "--host-role" && argv[i + 1]) opts.hostRole = argv[++i];
@@ -45,13 +53,13 @@ function parseArgs(argv) {
 
 async function executeOneArm({ task, armMode, opts }) {
   const sandbox = createIsolatedSandbox({
-    mode: armMode,
+    mode: armMode, macosKeychain: opts.macosKeychain,
     label: `comp-${task.id}-${armMode}`,
     strategy: opts.strategy,
     hostRole: opts.hostRole,
     maxConcurrent: opts.maxConcurrent
   });
-  let cwd;
+  let cwd, cleaned = false;
   try {
     cwd = createCompositeWorkspace(`${task.id}-${armMode}`);
     verifySandboxPurity(sandbox);
@@ -64,17 +72,26 @@ async function executeOneArm({ task, armMode, opts }) {
       timeoutMs: opts.timeoutMs
     });
 
-    let grade;
+    // Stop background writers before grading the snapshot left by the host.
+    await sandbox.cleanup();
+    cleaned = true;
+    let grade, changed = null;
+    const gradeHome = fs.mkdtempSync(path.join(os.tmpdir(), "submux-grader-"));
     try {
-      grade = await task.grade({ cwd, responseText: run.responseText });
-    } catch (err) {
-      grade = {
-        passed: false,
-        passedCount: 0,
-        totalCount: 1,
-        score: "grade_error",
-        failedChecks: [err instanceof Error ? err.message : String(err)]
-      };
+      changed = workspaceChanged(cwd);
+      const script = path.join(__dirname, "lib", "grade-composite.mjs");
+      const env = { HOME: gradeHome, PATH: process.env.PATH, USERPROFILE: gradeHome,
+        ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}) };
+      const result = execFileSync(process.execPath, [script], {
+        cwd, env, shell: false, timeout: 60000, encoding: "utf8", stdio: "pipe",
+        input: JSON.stringify({ id: task.id, responseText: run.responseText })
+      });
+      grade = JSON.parse(result);
+    } catch {
+      grade = { passed: false, passedCount: 0, totalCount: { C1: 12, C2: 13, C3: 6 }[task.id],
+        score: "grade_error", failedChecks: ["Grader could not finish"] };
+    } finally {
+      fs.rmSync(gradeHome, { recursive: true, force: true });
     }
 
     console.log(
@@ -82,31 +99,15 @@ async function executeOneArm({ task, armMode, opts }) {
         ` | wall=${(run.wallMs / 1000).toFixed(1)}s` +
         ` | totalTok=${run.combinedUsage.totalTokens.toLocaleString()}` +
         ` (hostOut=${run.hostUsage.outputTokens}, subRuns=${run.delegatedRunCount}, subOut=${run.subagentUsage.outputTokens})` +
-        ` | est=$${run.combinedUsage.estimatedUsd.toFixed(4)} (${run.combinedUsage.equalRateUnits}u)`
+        ` | est=$${run.combinedUsage.estimatedUsd?.toFixed(4) ?? "n/a"} (${run.combinedUsage.equalRateUnits}u)`
     );
     if (!grade.passed && grade.failedChecks?.length) {
       console.log(`     Failed checks: ${grade.failedChecks.join("; ")}`);
     }
 
-    return {
-      arm: armMode,
-      grade,
-      wallMs: run.wallMs,
-      timedOut: run.timedOut,
-      resultStatus: run.resultStatus,
-      agentTurns: run.agentTurns,
-      hostToolCalls: run.hostToolCalls,
-      delegatedRunCount: run.delegatedRunCount,
-      usageIncomplete: run.usageIncomplete,
-      zeroTokenRetries: run.zeroTokenRetries,
-      hostUsage: run.hostUsage,
-      subagentUsage: run.subagentUsage,
-      combinedUsage: run.combinedUsage,
-      subagentRuns: run.subagentRuns,
-      plans: run.plans
-    };
+    return { arm: armMode, grade, workspaceChanged: changed, ...observations(run) };
   } finally {
-    await sandbox.cleanup();
+    if (!cleaned) await sandbox.cleanup();
     if (cwd) fs.rmSync(cwd, { recursive: true, force: true });
   }
 }
@@ -140,8 +141,8 @@ function summarizeCompositeArm(results) {
   };
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+export async function main(argv) {
+  const opts = parseArgs(argv);
   const tasks = opts.tasks
     ? COMPOSITE_TASKS.filter((t) => opts.tasks.includes(t.id))
     : COMPOSITE_TASKS;
@@ -153,15 +154,47 @@ async function main() {
     `Treatment: Antigravity CLI + submux v${SUBMUX_VERSION} (ONLY codex enabled, strategy=${opts.strategy}, hostRole=${opts.hostRole}, maxConcurrent=${opts.maxConcurrent})\n`
   );
 
-  const pairedRows = [];
-  for (let i = 0; i < tasks.length; i++) {
+  validateOptions(opts);
+  if (!tasks.length || (opts.tasks && opts.tasks.length !== tasks.length)) {
+    throw new Error("Expected unique task IDs from C1, C2, C3.");
+  }
+  const ids = tasks.map(t => t.id);
+  if (opts.dryRun) {
+    console.log("Preview only. No models or credentials used.");
+    for (const [i, t] of tasks.entries()) console.log(t.id, t.name, i % 2 ? "treatment first" : "control first");
+    return;
+  }
+  const buildSha256 = buildDigest();
+  const config = {
+    hostModel: opts.hostModel, subagentBackend: "codex-only", strategy: opts.strategy,
+    hostRole: opts.hostRole, maxConcurrent: opts.maxConcurrent, timeoutMs: opts.timeoutMs,
+    isolation: "temporary HOME and isolated plugin settings",
+    protocol: protocol("composite", opts, ids)
+  };
+  const settings = { submuxVersion: SUBMUX_VERSION, buildSha256, config };
+  const checkpoint = opts.out + ".partial.json";
+  if (fs.existsSync(opts.out)) throw new Error("Report exists. Use bench report or choose a new --out.");
+  const saved = fs.existsSync(checkpoint) ? JSON.parse(fs.readFileSync(checkpoint, "utf8")) : undefined;
+  if (saved && (JSON.stringify(saved.settings) !== JSON.stringify(settings) ||
+      !Array.isArray(saved.tasks) || (saved.first && (!saved.first.grade || saved.tasks.length >= ids.length ||
+        saved.first.arm !== (saved.tasks.length % 2 ? "treatment" : "control"))) || saved.tasks.some((row, i) => row.taskId !== ids[i] ||
+        row.executionOrder?.join() !== (i % 2 ? "treatment,control" : "control,treatment") ||
+        !row.control?.grade || !row.treatment?.grade))) {
+    throw new Error("Composite checkpoint differs from this run. Select a new --out.");
+  }
+  const pairedRows = saved?.tasks ?? [];
+  for (let i = pairedRows.length; i < tasks.length; i++) {
     const task = tasks[i];
     const order = i % 2 === 0 ? ["control", "treatment"] : ["treatment", "control"];
     console.log(`[Task ${i + 1}/${tasks.length}] ${task.id}: ${task.name} (order: ${order.join(" -> ")})`);
 
-    const byArm = {};
+    const first = i === saved?.tasks.length ? saved.first : null;
+    const byArm = first?.arm === order[0] && first.grade ? { [order[0]]: first } : {};
     for (const armMode of order) {
+      if (byArm[armMode]) continue;
+      if (buildDigest() !== buildSha256) throw new Error("Build changed during the run.");
       byArm[armMode] = await executeOneArm({ task, armMode, opts });
+      if (armMode === order[0]) writeReport(checkpoint, { settings, tasks: pairedRows, first: byArm[armMode] });
     }
 
     const ctrl = byArm.control;
@@ -176,8 +209,8 @@ async function main() {
       deltas: {
         wallMsDelta: treat.wallMs - ctrl.wallMs,
         wallPctChange: Number((((treat.wallMs - ctrl.wallMs) / Math.max(1, ctrl.wallMs)) * 100).toFixed(2)),
-        estimatedUsdDelta: Number((treat.combinedUsage.estimatedUsd - ctrl.combinedUsage.estimatedUsd).toFixed(6)),
-        estimatedUsdPctChange: Number(
+        estimatedUsdDelta: ctrl.combinedUsage.estimatedUsd == null || treat.combinedUsage.estimatedUsd == null ? null : Number((treat.combinedUsage.estimatedUsd - ctrl.combinedUsage.estimatedUsd).toFixed(6)),
+        estimatedUsdPctChange: !ctrl.combinedUsage.estimatedUsd || treat.combinedUsage.estimatedUsd == null ? null : Number(
           (
             ((treat.combinedUsage.estimatedUsd - ctrl.combinedUsage.estimatedUsd) /
               Math.max(0.000001, ctrl.combinedUsage.estimatedUsd)) *
@@ -194,6 +227,7 @@ async function main() {
         )
       }
     });
+    writeReport(checkpoint, { settings, tasks: pairedRows });
   }
 
   const controlSummary = summarizeCompositeArm(pairedRows.map((r) => r.control));
@@ -201,18 +235,8 @@ async function main() {
 
   const report = {
     suite: "isolated-multi-module-composite",
-    submuxVersion: SUBMUX_VERSION,
-    buildSha256: buildDigest(),
+    ...settings,
     generatedAt: new Date().toISOString(),
-    config: {
-      hostModel: opts.hostModel,
-      subagentBackend: "codex-only",
-      strategy: opts.strategy,
-      hostRole: opts.hostRole,
-      maxConcurrent: opts.maxConcurrent,
-      timeoutMs: opts.timeoutMs,
-      isolation: "temporary HOME and isolated plugin settings"
-    },
     summary: {
       control: controlSummary,
       treatment: treatmentSummary,
@@ -226,7 +250,7 @@ async function main() {
             100
           ).toFixed(2)
         ),
-        estimatedUsdPctChange: Number(
+        estimatedUsdPctChange: !controlSummary.combinedUsage.estimatedUsd || treatmentSummary.combinedUsage.estimatedUsd == null ? null : Number(
           (
             ((treatmentSummary.combinedUsage.estimatedUsd - controlSummary.combinedUsage.estimatedUsd) /
               Math.max(0.000001, controlSummary.combinedUsage.estimatedUsd)) *
@@ -245,12 +269,12 @@ async function main() {
     tasks: pairedRows
   };
 
-  fs.mkdirSync(path.dirname(opts.out), { recursive: true });
-  fs.writeFileSync(opts.out, JSON.stringify(report, null, 2), { mode: 0o600 });
+  writeReport(opts.out, report);
+  fs.rmSync(checkpoint, { force: true });
   console.log(`\nSaved composite benchmark report to: ${opts.out}`);
 }
 
-main().catch((err) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2)).catch((err) => {
   console.error(err);
   process.exit(1);
 });

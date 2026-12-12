@@ -28,7 +28,7 @@ Detailed reference for everything `submux` provides. For a high-level overview, 
 
 Implemented identically for both `submuxd` and the React Console in [src/shared/candidate-pool.ts](../src/shared/candidate-pool.ts):
 
-1. **Agent Layer (`routing.disabledBackends`)**: Toggle any ready Agent CLI on or off for Smart Routing directly in the **Agents** tab without affecting static routing rules.
+1. **Agent Layer (`routing.disabledBackends`)**: Toggle any ready Agent CLI on or off for Smart Routing directly in the **Agents** tab without affecting static routing rules. Configured startup, smart preview and dispatch skip disabled adapters. Full diagnostics, first-run discovery and the replay baseline retain the complete inventory.
 2. **Model Layer (Provider Top-N + Manual Pin/Exclude)**:
    - Probed models are grouped by vendor (`openai`, `anthropic`, `google`, `xai`, `moonshot`, `zhipu`, `qwen`, `deepseek`, `minimax`, `other`) with generation extraction.
    - Default `topModelsPerProvider = 4` (configurable `Top 1..6` or `All` in **Settings** and **Routing**, with 1-click **Reset to Defaults** across Settings, Routing, Agents, and individual customized models) keeps both current and previous-generation leaders (e.g. `gpt-6.2-*` and `gpt-6.1-*`) while automatically filtering older generations and unranked inferred models whenever benchmark-verified models exist.
@@ -122,6 +122,10 @@ Use one unique `taskId` per original task. Run the same task from the same start
 - Leave missing measurements or groups absent or `null`. Boolean counts show `yes`, `no` and `unknown`. Missing inputs or a zero denominator yield `null` for the affected metric. Unknown acceptance makes the group's acceptance rate and consumption per acceptance unknown.
 
 ---
+
+### Paired evaluations
+
+Run `submux bench` to audit bundled measurements offline. [Paired evaluations](../benchmarks/README.md) record what the host and its workers actually delivered. A passing patch can survive a host timeout. A successful host exit can leave a failing workspace. The report counts each case separately and shows paired usage coverage. `submux bench probes` measures cold dispatch with simulated adapters. The 16-case `submux replay` command above tests routing decisions without executing the tasks.
 
 ## 5. Concurrency Pool, Workspace Locks & Process Safety
 

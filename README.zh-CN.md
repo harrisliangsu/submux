@@ -65,6 +65,8 @@ submux ui
 
 更多多宿主与通用 stdio MCP 接入方式见 [docs/host-setup.md](docs/host-setup.md)。
 
+用 `submux bench` 离线核算[配对评测](benchmarks/README.md)，一起看按时交付、超时、实际委派和用量覆盖。用 `submux bench probes` 在本地模拟慢后端，测量派发开销。
+
 ### 可复现同族模型基准评测（`3×` 独立复测 · `N = 36` 配对 / `72` 次真机执行）
 
 <p align="center">

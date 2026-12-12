@@ -2,12 +2,13 @@
 // Paired SWE-bench Verified runs with isolated CLI settings and Docker scoring.
 // Generation runs on the host. See benchmarks/README.md for the trust boundary.
 import { loadPairs, patchDigest, writePredictions } from "./lib/saved-pairs.mjs";
+import { observations, protocol, validateOptions, writeReport } from "./lib/protocol.mjs";
 import { SUBMUX_VERSION } from "../dist/shared/schema.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   buildDigest,
@@ -19,7 +20,6 @@ import {
   verifySandboxPurity
 } from "./lib/isolated-sandbox.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PYTHON = process.env.SWEBENCH_PYTHON || "python3";
 
 function parseArgs(argv) {
@@ -36,11 +36,16 @@ function parseArgs(argv) {
     timeoutMs: 540_000,
     pythonBin: DEFAULT_PYTHON,
     workRoot: path.join(os.tmpdir(), "submux-swebench-runs"),
-    out: path.join(__dirname, "results", "local", "swebench.json")
+    out: path.resolve("benchmarks", "results", "local", "swebench.json")
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--dry-run") opts.dryRun = true;
+    if (!["--grade-only", "--dry-run", "--macos-keychain"].includes(a) && argv[i + 1]?.startsWith("--")) {
+      throw new Error("Expected a value for " + a);
+    }
+    if (a === "--macos-keychain") opts.macosKeychain = true;
+    else if (a === "--max-concurrent" && argv[i + 1]) opts.maxConcurrent = Number(argv[++i]);
+    else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--grade-only") opts.gradeOnly = true;
     else if (a === "--seed" && argv[i + 1]) opts.seed = Number(argv[++i]);
     else if (a === "--count" && argv[i + 1]) opts.count = Number(argv[++i]);
@@ -437,12 +442,22 @@ function summarizeSweArm(armRows, officialReport) {
   };
 }
 
+function harnessVersion(pythonBin) {
+  return execFileSync(pythonBin, ["-c", "from importlib.metadata import version; print(version('swebench'))"],
+    { encoding: "utf8", timeout: 15000 }).trim();
+}
+
 function gradeSaved(opts) {
   const source = fs.existsSync(opts.out) ? opts.out : opts.out + ".partial.json";
-  const { tasks, submuxVersion, settings, generatedAt } = loadPairs(source);
+  const { tasks, submuxVersion, settings, generatedAt, config, buildSha256 } = loadPairs(source);
   const instanceIds = tasks.map(t => t.instanceId);
   console.log(`Loaded ${tasks.length} saved pairs for grading only.`);
   if (opts.dryRun) return;
+  const original = config ?? settings;
+  const gradedConfig = { ...original, subagentBackend: original?.subagentBackend ?? "codex-only" };
+  if (original?.protocol) {
+    gradedConfig.protocol = { ...original.protocol, ids: instanceIds, harnessVersion: harnessVersion(opts.pythonBin) };
+  }
   const evalDir = fs.mkdtempSync(path.join(os.tmpdir(), "submux-regrade-"));
   const summary = {};
   for (const arm of ["control", "treatment"]) {
@@ -452,20 +467,27 @@ function gradeSaved(opts) {
       pythonBin: opts.pythonBin, predictionsPath, instanceIds, runId: "regrade_" + arm, evalDir
     });
     const resolved = new Set(report.resolved_ids);
-    summary[arm] = summarizeSweArm(tasks.map(t => ({
-      ...t[arm], resolved: resolved.has(t.instanceId)
-    })), report);
+    for (const row of tasks) row[arm].resolved = resolved.has(row.instanceId);
+    summary[arm] = summarizeSweArm(tasks.map(row => row[arm]), report);
   }
   const out = opts.out + ".regrade.json";
-  fs.writeFileSync(out, JSON.stringify({
+  writeReport(out, {
+    suite: "isolated-swebench-verified", config: gradedConfig, buildSha256: buildSha256 ?? settings?.buildSha256,
+    tasks: tasks.map(({ instanceId, executionOrder, control, treatment }) => ({
+      instanceId, executionOrder, control: { ...control, modelPatch: undefined, modelPatchPreview: undefined },
+      treatment: { ...treatment, modelPatch: undefined, modelPatchPreview: undefined }
+    })),
     submuxVersion: submuxVersion ?? settings?.submuxVersion, generatedAt, regradedAt: new Date().toISOString(), instanceIds, summary
-  }, null, 2), { mode: 0o600 });
+  });
   console.log(`Saved independent grade to ${out}`);
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+export async function main(argv) {
+  const opts = parseArgs(argv);
   if (opts.gradeOnly) return gradeSaved(opts);
+  validateOptions(opts);
+  if (!Number.isSafeInteger(opts.seed) || !Number.isSafeInteger(opts.count) || opts.count < 1 ||
+      (opts.instances && new Set(opts.instances).size !== opts.instances.length)) throw new Error("Invalid seed, count or duplicate IDs.");
   const instances = selectStratifiedInstances({
     pythonBin: opts.pythonBin,
     seed: opts.seed,
@@ -488,6 +510,7 @@ async function main() {
     return;
   }
 
+  if (fs.existsSync(opts.out)) throw new Error("Report exists. Use --grade-only or choose a new --out.");
   const resultsDir = path.dirname(opts.out);
   fs.mkdirSync(resultsDir, { recursive: true });
   fs.mkdirSync(opts.workRoot, { recursive: true });
@@ -498,7 +521,9 @@ async function main() {
   const checkpointPath = `${opts.out}.partial.json`;
 
   const buildSha256 = buildDigest();
-  const settings = { submuxVersion: SUBMUX_VERSION, buildSha256, seed: opts.seed,
+  const measurement = { ...protocol("swebench", opts, instances.map(i => i.instance_id)),
+    datasetSha256: patchDigest(JSON.stringify(instances)), harnessVersion: harnessVersion(opts.pythonBin) };
+  const settings = { protocol: measurement, submuxVersion: SUBMUX_VERSION, buildSha256, seed: opts.seed,
     ids: instances.map(i => i.instance_id), hostModel: opts.hostModel, strategy: opts.strategy,
     hostRole: opts.hostRole, maxConcurrent: opts.maxConcurrent, timeoutMs: opts.timeoutMs };
   // Keep completed pairs if the harness is interrupted before grading.
@@ -531,14 +556,15 @@ async function main() {
     const byArm = {};
 
     for (const armMode of order) {
+      if (buildDigest() !== buildSha256) throw new Error("Build changed during the run.");
       const sandbox = createIsolatedSandbox({
-        mode: armMode,
+        mode: armMode, macosKeychain: opts.macosKeychain,
         label: `sweb-${i}-${armMode}`,
         strategy: opts.strategy,
         hostRole: opts.hostRole,
         maxConcurrent: opts.maxConcurrent
       });
-      let workDir, baseSha;
+      let workDir, baseSha, cleaned = false;
       try {
         ({ workDir, baseSha } = materializeTestbed(image, `${i}-${armMode}`));
         verifySandboxPurity(sandbox);
@@ -550,6 +576,8 @@ async function main() {
           hostModel: opts.hostModel,
           timeoutMs: opts.timeoutMs
         });
+        await sandbox.cleanup();
+        cleaned = true;
         const patch = captureModelPatch(workDir, baseSha);
         const patchBytes = Buffer.byteLength(patch, "utf8");
 
@@ -559,29 +587,16 @@ async function main() {
             ` | patch=${patchBytes}B` +
             ` | subRuns=${run.delegatedRunCount}` +
             ` | tok=${run.combinedUsage.totalTokens.toLocaleString()}` +
-            ` | est=$${run.combinedUsage.estimatedUsd.toFixed(4)} (${run.combinedUsage.equalRateUnits}u)`
+            ` | est=$${run.combinedUsage.estimatedUsd?.toFixed(4) ?? "n/a"} (${run.combinedUsage.equalRateUnits}u)`
         );
 
         byArm[armMode] = {
           arm: armMode,
-          wallMs: run.wallMs,
-          timedOut: run.timedOut,
-          resultStatus: run.resultStatus,
-          agentTurns: run.agentTurns,
-          hostToolCalls: run.hostToolCalls,
-          delegatedRunCount: run.delegatedRunCount,
-          patchBytes,
-          modelPatch: patch,
-          usageIncomplete: run.usageIncomplete,
-          zeroTokenRetries: run.zeroTokenRetries,
-          hostUsage: run.hostUsage,
-          subagentUsage: run.subagentUsage,
-          combinedUsage: run.combinedUsage,
-          subagentRuns: run.subagentRuns,
-          plans: run.plans
+          patchBytes, modelPatch: patch, patchSha256: patchDigest(patch),
+          ...observations(run)
         };
       } finally {
-        await sandbox.cleanup();
+        if (!cleaned) await sandbox.cleanup();
         if (workDir) fs.rmSync(workDir, { recursive: true, force: true });
       }
     }
@@ -601,9 +616,7 @@ async function main() {
     });
 
     // Save incremental checkpoint after every paired instance
-    const temp = checkpointPath + "." + process.pid;
-    fs.writeFileSync(temp, JSON.stringify({ settings, tasks: pairedRows }), { mode: 0o600 });
-    fs.renameSync(temp, checkpointPath);
+    writeReport(checkpointPath, { settings, tasks: pairedRows });
   }
 
   // Write official SWE-bench predictions JSONL files
@@ -641,10 +654,10 @@ async function main() {
       wallPctChange: Number(
         (((row.treatment.wallMs - row.control.wallMs) / Math.max(1, row.control.wallMs)) * 100).toFixed(2)
       ),
-      estimatedUsdDelta: Number(
+      estimatedUsdDelta: row.control.combinedUsage.estimatedUsd == null || row.treatment.combinedUsage.estimatedUsd == null ? null : Number(
         (row.treatment.combinedUsage.estimatedUsd - row.control.combinedUsage.estimatedUsd).toFixed(6)
       ),
-      estimatedUsdPctChange: Number(
+      estimatedUsdPctChange: !row.control.combinedUsage.estimatedUsd || row.treatment.combinedUsage.estimatedUsd == null ? null : Number(
         (
           ((row.treatment.combinedUsage.estimatedUsd - row.control.combinedUsage.estimatedUsd) /
             Math.max(0.000001, row.control.combinedUsage.estimatedUsd)) *
@@ -680,6 +693,7 @@ async function main() {
     buildSha256,
     generatedAt: new Date().toISOString(),
     config: {
+      protocol: measurement,
       seed: opts.seed,
       sampleSize: pairedRows.length,
       hostModel: opts.hostModel,
@@ -715,7 +729,7 @@ async function main() {
             100
           ).toFixed(2)
         ),
-        estimatedUsdPctChange: Number(
+        estimatedUsdPctChange: !controlSummary.combinedUsage.estimatedUsd || treatmentSummary.combinedUsage.estimatedUsd == null ? null : Number(
           (
             ((treatmentSummary.combinedUsage.estimatedUsd - controlSummary.combinedUsage.estimatedUsd) /
               Math.max(0.000001, controlSummary.combinedUsage.estimatedUsd)) *
@@ -734,14 +748,14 @@ async function main() {
     tasks: slimTasks
   };
 
-  fs.writeFileSync(opts.out, JSON.stringify(finalReport, null, 2), { mode: 0o600 });
+  writeReport(opts.out, finalReport);
   if (fs.existsSync(checkpointPath)) {
     fs.rmSync(checkpointPath, { force: true });
   }
   console.log(`\nSaved official SWE-bench Verified report to: ${opts.out}`);
 }
 
-main().catch((err) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2)).catch((err) => {
   console.error(err);
   process.exit(1);
 });

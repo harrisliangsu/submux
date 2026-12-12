@@ -51,17 +51,8 @@ export const MODEL_PRICING_PER_1M_USD = {
 
 export function resolveModelPricing(modelSlug) {
   const lower = String(modelSlug ?? "").toLowerCase();
-  if (MODEL_PRICING_PER_1M_USD[lower]) {
-    return MODEL_PRICING_PER_1M_USD[lower];
-  }
   const stripped = lower.replace(/-(none|low|medium|high|xhigh|max|ultra)$/i, "");
-  if (MODEL_PRICING_PER_1M_USD[stripped]) {
-    return MODEL_PRICING_PER_1M_USD[stripped];
-  }
-  if (stripped.includes("astra") || stripped.includes("neon")) {
-    return { uncachedInput: 2.0, cachedInput: 0.2, output: 10.0 };
-  }
-  return { uncachedInput: 1.0, cachedInput: 0.1, output: 5.0 };
+  return Object.hasOwn(MODEL_PRICING_PER_1M_USD, stripped) ? MODEL_PRICING_PER_1M_USD[stripped] : null;
 }
 
 /**
@@ -84,7 +75,7 @@ export function computeCanonicalUsage({
   const thinking = Math.max(0, Math.round(thinkingTokens));
 
   const rates = resolveModelPricing(model);
-  const estimatedUsd = Number(
+  const estimatedUsd = !rates ? null : Number(
     (
       (uncached * rates.uncachedInput +
         cached * rates.cachedInput +
@@ -117,12 +108,12 @@ export function sumCanonicalUsages(items) {
   let usd = 0;
   let units = 0;
   for (const item of items) {
-    if (!item) continue;
+    if (!item) { usd = null; continue; }
     uncached += item.uncachedInputTokens ?? 0;
     cached += item.cachedInputTokens ?? 0;
     output += item.outputTokens ?? 0;
     thinking += item.thinkingTokens ?? 0;
-    usd += item.estimatedUsd ?? 0;
+    usd = usd === null || item.estimatedUsd == null ? null : usd + item.estimatedUsd;
     units += item.equalRateUnits ?? 0;
   }
   const totalInput = uncached + cached;
@@ -135,7 +126,7 @@ export function sumCanonicalUsages(items) {
     totalTokens: totalInput + output,
     cacheHitRatio: totalInput > 0 ? Number((cached / totalInput).toFixed(4)) : 0,
     equalRateUnits: Number(units.toFixed(3)),
-    estimatedUsd: Number(usd.toFixed(6))
+    estimatedUsd: usd === null ? null : Number(usd.toFixed(6))
   };
 }
 
@@ -148,6 +139,7 @@ export function createIsolatedSandbox({
   strategy = "balanced",
   hostRole = "sub-full",
   maxConcurrent = 4,
+  macosKeychain = false,
   realHome = os.homedir()
 }) {
   if (mode !== "control" && mode !== "treatment") {
@@ -156,6 +148,13 @@ export function createIsolatedSandbox({
 
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), `submux-iso-${label}-`));
   try {
+    if (macosKeychain) {
+      if (process.platform !== "darwin") throw new Error("--macos-keychain requires macOS");
+      const keychains = path.join(realHome, "Library", "Keychains");
+      if (!fs.statSync(keychains).isDirectory()) throw new Error("macOS Keychains unavailable");
+      fs.mkdirSync(path.join(homeDir, "Library"));
+      fs.symlinkSync(keychains, path.join(homeDir, "Library", "Keychains"), "dir");
+    }
     return configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome });
   } catch (error) {
     fs.rmSync(homeDir, { recursive: true, force: true });
@@ -198,12 +197,7 @@ function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realH
       fs.copyFileSync(realModelsCache, path.join(codexHome, "models_cache.json"));
     }
 
-    // Copy public Artificial Analysis leaderboard snapshot if available (zero empirical telemetry)
-    const realCapsPath = path.join(realHome, ".submux", "capabilities.json");
-    if (fs.existsSync(realCapsPath)) {
-      fs.copyFileSync(realCapsPath, path.join(submuxHome, "capabilities.json"));
-    }
-
+    // Never inherit a host's private ranking overrides or empirical telemetry.
     const cfg = createDefaultConfig();
     cfg.enabled = true;
     cfg.daemon.idleExitMs = 15_000;
@@ -362,7 +356,8 @@ export async function runIsolatedAgyTask({
       await sleepMs(backoffMs);
       continue;
     }
-    return { ...res, zeroTokenRetries, wallMs: Date.now() - started };
+    return { ...res, zeroTokenRetries, wallMs: Date.now() - started,
+      retryMs: Math.max(0, res.startedAtMs - started) };
   }
 }
 
@@ -463,6 +458,7 @@ async function runIsolatedAgyTaskOnce({
   const stepUsages = [];
   let agentTurns = 0;
   let hostToolCalls = 0;
+  const toolEvents = { status: 0, run: 0, wait: 0, cancel: 0, failed: 0, unnamed: 0 };
 
   for (const line of outcome.lines) {
     let evt;
@@ -476,8 +472,12 @@ async function runIsolatedAgyTaskOnce({
       if (su.state === "DONE" && su.step_type === "agent_response") {
         agentTurns++;
         if (su.usage) stepUsages.push(su.usage);
-      } else if (su.state === "DONE" && su.step_type === "tool") {
+      } else if (su.step_type === "tool" && ["DONE", "COMPLETED", "ERROR", "FAILED"].includes(su.state)) {
         hostToolCalls++;
+        if (["ERROR", "FAILED"].includes(su.state)) toolEvents.failed++;
+        if (!su.tool_name) toolEvents.unnamed++;
+        const name = String(su.tool_name).match(/(?:^|[_.:\/-])submux_(status|run|wait|cancel)$/)?.[1];
+        if (name) toolEvents[name]++;
       }
     } else if (evt.event === "result" && evt.result) {
       resultStatus = evt.result.status ?? null;
@@ -534,7 +534,7 @@ async function runIsolatedAgyTaskOnce({
             uncachedInputTokens: uncachedIn,
             cachedInputTokens: cachedIn,
             outputTokens: outTok,
-            model: r.model ?? "gpt-6.2-sol"
+            model: r.model ?? "unknown"
           });
           subagentRuns.push({
             runId: r.runId,
@@ -548,6 +548,9 @@ async function runIsolatedAgyTaskOnce({
             scenario: r.routingDecision?.scenario ?? null,
             complexity: r.routingDecision?.complexity ?? null,
             timing: r.timing ?? null,
+            enqueuedMs: relativeTime(r.enqueuedAt, startedAtMs),
+            startedMs: relativeTime(r.startedAt, startedAtMs),
+            finishedMs: relativeTime(r.finishedAt, startedAtMs),
             waitReason: r.waitReason ?? null,
             scopeAudit: r.scopeAudit ?? null,
             usage: r.usage && canonical.totalTokens > 0 ? canonical : null
@@ -584,12 +587,15 @@ async function runIsolatedAgyTaskOnce({
   const combinedUsage = sumCanonicalUsages([hostUsage, subagentUsage]);
 
   return {
+    startedAtMs,
     exitCode: outcome.code,
+    hostCompleted: outcome.code === 0 && resultStatus === "SUCCESS" && !outcome.timedOut,
     timedOut: outcome.timedOut,
     wallMs,
     resultStatus: outcome.timedOut ? "TIMED_OUT" : (resultStatus ?? (outcome.code === 0 ? "SUCCESS" : "ERROR")),
     agentTurns,
     hostToolCalls,
+    toolEvents,
     responseText,
     stderrSnippet: outcome.stderrText ? outcome.stderrText.slice(0, 800) : "",
     usageIncomplete: !resultUsageRaw || hostUsage.totalTokens === 0 ||
@@ -601,6 +607,11 @@ async function runIsolatedAgyTaskOnce({
     subagentRuns,
     plans
   };
+}
+
+function relativeTime(value, start) {
+  const t = Date.parse(value);
+  return Number.isFinite(t) ? t - start : null;
 }
 
 export function median(values) {

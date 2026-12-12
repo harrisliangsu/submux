@@ -301,7 +301,7 @@ async function runPreviewCommand(args: string[]): Promise<void> {
   const catalog = new CapabilityCatalog(dataDir);
   const telemetry = new TelemetryLedger(dataDir);
   const adapters = createDefaultAdapterRegistry();
-  const allProbes = await adapters.probeAll({ force: false });
+  const allProbes = await adapters.probeAll({ force: false, exclude: config.routing.disabledBackends });
 
   const preview = await previewAutoRoute({
     config,
@@ -374,6 +374,12 @@ async function main(): Promise<void> {
     case "preview":
       await runPreviewCommand(rest);
       return;
+    case "bench": {
+      const entry = new URL("../../benchmarks/cli.mjs", import.meta.url);
+      const { runBench } = await import(entry.href);
+      await runBench(rest);
+      return;
+    }
     case "replay":
       await runReplayCommand(rest);
       return;
@@ -392,6 +398,7 @@ async function main(): Promise<void> {
           "  submux doctor [--hosts-only] [--home <dir>] [--data-dir <dir>]",
           `  submux sync-benchmarks [--preset ${BENCHMARK_PRESETS.join("|")}] [--url <url>] [--file <path>] [--data-dir <dir>]`,
           "  submux preview \"<prompt>\" [--permission <level>] [--data-dir <dir>]",
+          "  submux bench [report|compare|export|probes|run|grade] [--help]",
           `  submux replay [--strategy ${AUTO_ROUTING_STRATEGIES.join("|")}] [--no-empirical] [--data-dir <dir>]`
         ].join("\n")
       );

@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.12.0
+
+- **Recompute results offline.** `submux bench` calculates passes, on-time delivery, time and usage coverage from bundled observations. In the new three-pair sample the host passed three tasks alone and one with the plugin enabled. No child runs were observed.
+- **Repeat and compare runs.** Use `bench run` for composite tasks and SWE-bench Verified, or `bench grade` to regrade saved patches. Export observations without generated code or free text. Compare matched runs with per-task results and control drift.
+- **Skip disabled agents during smart routing.** Configured daemons narrow startup discovery, previews and automatic dispatch. Manual rules and full diagnostics remain available. Run `submux bench probes` to measure dispatch with simulated slow adapters.
+
 ## 0.11.0
 
 - **Dispatch a wave in one call.** Submit independent assignments with `submux_run({ runs, requestId })`. Wait once, recover acknowledged runs after partial failure and reuse the same ordered request while records are retained.

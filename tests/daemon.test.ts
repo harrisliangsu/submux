@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { DaemonClient } from "../src/mcp/daemon-client.js";
 import { AdapterRegistry } from "../src/adapters/types.js";
 import {
   ensureDaemonRunning,
@@ -98,6 +99,84 @@ afterEach(async () => {
   while (tempDirs.length > 0) {
     fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
   }
+});
+
+describe("smart backend discovery", () => {
+  async function configured(beforeProbe?: (id: string) => Promise<void>) {
+    const dataDir = makeTempDir();
+    const config = createDefaultConfig();
+    config.enabled = true;
+    config.routing.disabledBackends = ["pi"];
+    config.profiles.find(p => p.id === "research")!.backend = "pi";
+    fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify(config));
+    const probes: string[] = [];
+    const adapters = new AdapterRegistry();
+    for (const id of ["codex", "pi"]) {
+      adapters.register({
+        id, supportedPermissions: ["read-only"],
+        async probe() {
+          probes.push(id);
+          await beforeProbe?.(id);
+          return {
+            backend: id, available: true, status: "ready", supportedPermissions: ["read-only"],
+            models: [{ slug: "gpt-6.2-sol", supportedReasoningEfforts: ["low", "medium", "high"] }],
+            probedAt: new Date().toISOString()
+          };
+        },
+        async run() { return { resultText: "ok" }; }
+      });
+    }
+    const daemon = createDaemonServer({ dataDir, adapters });
+    activeServers.push(daemon);
+    const lock = await daemon.start();
+    const client = new DaemonClient({ dataDir, lock });
+    return { client, probes, config, req: { cwd: dataDir, prompt: "Check this file", permission: "read-only" as const } };
+  }
+
+  it("skips disabled agents during warmup, preview and dispatch, preserves static profiles and inventory", async () => {
+    const { client, probes, config, req } = await configured();
+    try {
+      expect((await client.previewRouting(req)).preview.selected.backend).toBe("codex");
+      expect((await client.enqueueRun(req)).run.backend).toBe("codex");
+      expect(new Set(probes)).toEqual(new Set(["codex"]));
+      const manual = await client.enqueueRun({ ...req, profile: "research" });
+      expect(manual.run.backend).toBe("pi");
+      expect(probes).toContain("pi");
+      expect(Object.keys(await client.probeBackends()).sort()).toEqual(["codex", "pi"]);
+      config.routing.disabledBackends = ["pi", "codex"];
+      await client.saveConfig(config);
+      probes.length = 0;
+      await expect(client.enqueueRun(req)).rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
+      expect(probes).toHaveLength(0);
+      expect(Object.keys((await client.getSnapshot()).backends!).sort()).toEqual(["codex", "pi"]);
+    } finally { client.close(); }
+  });
+
+  it("discovers an agent enabled while a smart dispatch is waiting for another probe", async () => {
+    const entered = createDeferred<void>();
+    const release = createDeferred<void>();
+    let block = false;
+    const { client, config, probes, req } = await configured(async id => {
+      if (block && id === "codex") {
+        entered.resolve();
+        await release.promise;
+      }
+    });
+    try {
+      await client.previewRouting(req);
+      block = true;
+      const pending = client.enqueueRun(req);
+      await entered.promise;
+      config.routing.disabledBackends = ["codex"];
+      await client.saveConfig(config);
+      release.resolve();
+      expect((await pending).run.backend).toBe("pi");
+      expect(probes).toContain("pi");
+    } finally {
+      release.resolve();
+      client.close();
+    }
+  });
 });
 
 describe("DaemonServer security, API, SSE, and lifecycle", () => {

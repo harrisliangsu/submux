@@ -1,0 +1,338 @@
+{
+  "before": {
+    "version": "0.11.0",
+    "buildSha256": "4022bb4fe2a5b340717cc3c73c7906027994222b07d93c4fb41f94a8f16d7c15",
+    "simulatedAdapters": true,
+    "rounds": 10,
+    "delaysMs": {
+      "codex": 10,
+      "others": 120
+    },
+    "metrics": {
+      "oneEnabled": {
+        "calls": 70,
+        "medianReceiptMs": 126,
+        "valid": 10
+      },
+      "allEnabled": {
+        "calls": 70,
+        "medianReceiptMs": 126,
+        "valid": 10
+      }
+    },
+    "scenarios": {
+      "oneEnabled": [
+        {
+          "receiptMs": 138,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 124,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 125,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 127,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 125,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        }
+      ],
+      "allEnabled": [
+        {
+          "receiptMs": 128,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 123,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 127,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 126,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        }
+      ]
+    }
+  },
+  "after": {
+    "version": "0.12.0",
+    "buildSha256": "2b1397f16bcbc71ee083bdcebf504c099d80fc4ae98112de0d560154d675381a",
+    "simulatedAdapters": true,
+    "rounds": 10,
+    "delaysMs": {
+      "codex": 10,
+      "others": 120
+    },
+    "metrics": {
+      "oneEnabled": {
+        "calls": 10,
+        "medianReceiptMs": 19,
+        "valid": 10
+      },
+      "allEnabled": {
+        "calls": 70,
+        "medianReceiptMs": 131,
+        "valid": 10
+      }
+    },
+    "scenarios": {
+      "oneEnabled": [
+        {
+          "receiptMs": 28,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 19,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 19,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 21,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 24,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 18,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 20,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 19,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 19,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 17,
+          "calls": 1,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        }
+      ],
+      "allEnabled": [
+        {
+          "receiptMs": 131,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 133,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 128,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 132,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 133,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 132,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 131,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 129,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 128,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        },
+        {
+          "receiptMs": 129,
+          "calls": 7,
+          "starts": 1,
+          "inventory": 7,
+          "valid": true
+        }
+      ]
+    }
+  }
+}

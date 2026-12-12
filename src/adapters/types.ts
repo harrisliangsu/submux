@@ -175,10 +175,13 @@ export class AdapterRegistry {
 
   public async probeAll(opts?: {
     force?: boolean;
+    exclude?: readonly string[];
   }): Promise<Record<string, BackendProbeResult>> {
+    const excluded = new Set(opts?.exclude?.map(id => id.toLowerCase()));
+    const ids = this.listIds().filter(id => !excluded.has(id.toLowerCase()));
     const entries = await Promise.all(
-      Array.from(this.adapters.keys()).map(async (id) => {
-        const result = await this.probe(id, opts);
+      ids.map(async (id) => {
+        const result = await this.probe(id, { force: opts?.force });
         return [id, result] as const;
       })
     );
