@@ -1,0 +1,910 @@
+{
+  "snapshot": "Experimental changes on top of v0.8.1, before integration",
+  "date": "2026-12-12",
+  "host": "gemini-4-neon-high",
+  "backend": "codex",
+  "strategy": "balanced",
+  "empiricalCalibration": false,
+  "tokenOrder": [
+    "uncachedInput",
+    "cachedInput",
+    "output"
+  ],
+  "swebench": {
+    "dataset": "SWE-bench/SWE-bench_Verified (test split)",
+    "harness": "5.0.2",
+    "seed": 20261212,
+    "timeoutMs": 540000,
+    "pairs": [
+      {
+        "id": "django__django-13551",
+        "order": [
+          "control",
+          "treatment"
+        ],
+        "control": {
+          "wallMs": 354718,
+          "timedOut": false,
+          "delegatedRunCount": 0,
+          "patchBytes": 5135,
+          "resolved": true,
+          "hostTokens": [
+            125458,
+            1743201,
+            25530
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 531957,
+          "timedOut": false,
+          "delegatedRunCount": 2,
+          "patchBytes": 4783,
+          "resolved": true,
+          "hostTokens": [
+            82353,
+            1061602,
+            13888
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                50841,
+                1459456,
+                9391
+              ]
+            },
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                56002,
+                1868288,
+                10110
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "pytest-dev__pytest-5262",
+        "order": [
+          "treatment",
+          "control"
+        ],
+        "control": {
+          "wallMs": 355509,
+          "timedOut": false,
+          "delegatedRunCount": 0,
+          "patchBytes": 1653,
+          "resolved": true,
+          "hostTokens": [
+            112610,
+            1577000,
+            27153
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 277324,
+          "timedOut": false,
+          "delegatedRunCount": 0,
+          "patchBytes": 1580,
+          "resolved": true,
+          "hostTokens": [
+            100743,
+            1250930,
+            19478
+          ],
+          "childTokens": []
+        }
+      },
+      {
+        "id": "sphinx-doc__sphinx-8621",
+        "order": [
+          "control",
+          "treatment"
+        ],
+        "control": {
+          "wallMs": 540028,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            115589,
+            433456,
+            48702
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540047,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 3431,
+          "resolved": true,
+          "hostTokens": [
+            41271,
+            141737,
+            6150
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                59048,
+                1684864,
+                17129
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "sympy__sympy-13615",
+        "order": [
+          "treatment",
+          "control"
+        ],
+        "control": {
+          "wallMs": 540044,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            110022,
+            1078949,
+            24898
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540981,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 5360,
+          "resolved": true,
+          "hostTokens": [
+            80790,
+            762452,
+            12076
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                67415,
+                970880,
+                11517
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "django__django-16256",
+        "order": [
+          "control",
+          "treatment"
+        ],
+        "control": {
+          "wallMs": 412470,
+          "timedOut": false,
+          "delegatedRunCount": 0,
+          "patchBytes": 13591,
+          "resolved": false,
+          "hostTokens": [
+            160114,
+            3277637,
+            27685
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540035,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 16811,
+          "resolved": false,
+          "hostTokens": [
+            92345,
+            1033534,
+            8437
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                73768,
+                1393152,
+                12998
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "pylint-dev__pylint-4661",
+        "order": [
+          "treatment",
+          "control"
+        ],
+        "control": {
+          "wallMs": 540039,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            72487,
+            521148,
+            22332
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540040,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 7107,
+          "resolved": false,
+          "hostTokens": [
+            41053,
+            184669,
+            3628
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                65885,
+                1265664,
+                14159
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "pylint-dev__pylint-6528",
+        "order": [
+          "control",
+          "treatment"
+        ],
+        "control": {
+          "wallMs": 540045,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            142745,
+            1997520,
+            50237
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540045,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            30881,
+            88678,
+            2443
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": null
+            }
+          ]
+        }
+      },
+      {
+        "id": "sympy__sympy-17318",
+        "order": [
+          "treatment",
+          "control"
+        ],
+        "control": {
+          "wallMs": 540037,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            62133,
+            549229,
+            4114
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540034,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            102703,
+            1107643,
+            32135
+          ],
+          "childTokens": []
+        }
+      },
+      {
+        "id": "django__django-11532",
+        "order": [
+          "control",
+          "treatment"
+        ],
+        "control": {
+          "wallMs": 504342,
+          "timedOut": false,
+          "delegatedRunCount": 0,
+          "patchBytes": 4090,
+          "resolved": true,
+          "hostTokens": [
+            175146,
+            3211926,
+            39759
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 501300,
+          "timedOut": false,
+          "delegatedRunCount": 0,
+          "patchBytes": 3433,
+          "resolved": true,
+          "hostTokens": [
+            137489,
+            2217951,
+            34008
+          ],
+          "childTokens": []
+        }
+      },
+      {
+        "id": "pytest-dev__pytest-5787",
+        "order": [
+          "treatment",
+          "control"
+        ],
+        "control": {
+          "wallMs": 540038,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 16786,
+          "resolved": true,
+          "hostTokens": [
+            136264,
+            1866239,
+            46225
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540029,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            94445,
+            894680,
+            20568
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                65843,
+                471168,
+                7322
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "sphinx-doc__sphinx-10673",
+        "order": [
+          "control",
+          "treatment"
+        ],
+        "control": {
+          "wallMs": 540029,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            123072,
+            1858149,
+            12824
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540042,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 14945,
+          "resolved": true,
+          "hostTokens": [
+            27102,
+            51681,
+            3058
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": null
+            }
+          ]
+        }
+      },
+      {
+        "id": "sympy__sympy-16597",
+        "order": [
+          "treatment",
+          "control"
+        ],
+        "control": {
+          "wallMs": 540022,
+          "timedOut": true,
+          "delegatedRunCount": 0,
+          "patchBytes": 0,
+          "resolved": false,
+          "hostTokens": [
+            140840,
+            2325417,
+            22655
+          ],
+          "childTokens": []
+        },
+        "treatment": {
+          "wallMs": 540030,
+          "timedOut": true,
+          "delegatedRunCount": 1,
+          "patchBytes": 8494,
+          "resolved": false,
+          "hostTokens": [
+            44220,
+            196565,
+            3955
+          ],
+          "childTokens": [
+            {
+              "model": "gpt-6.2-sol",
+              "tokens": [
+                97422,
+                2695680,
+                15286
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "composite": {
+    "timeoutMs": 480000,
+    "attempts": [
+      {
+        "stage": "baseline",
+        "pairs": [
+          {
+            "id": "C1",
+            "order": [
+              "control",
+              "treatment"
+            ],
+            "control": {
+              "wallMs": 109449,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "12/12",
+              "hostTokens": [
+                26167,
+                32783,
+                15280
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 262707,
+              "timedOut": false,
+              "delegatedRunCount": 4,
+              "checks": "12/12",
+              "hostTokens": [
+                62537,
+                333520,
+                14442
+              ],
+              "childTokens": [
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    26374,
+                    53632,
+                    3524
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    18213,
+                    37248,
+                    2572
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    7363,
+                    42240,
+                    1555
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    22200,
+                    71040,
+                    2291
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "C2",
+            "order": [
+              "treatment",
+              "control"
+            ],
+            "control": {
+              "wallMs": 141231,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "13/13",
+              "hostTokens": [
+                46781,
+                161489,
+                18523
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 125855,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "13/13",
+              "hostTokens": [
+                39625,
+                173542,
+                19218
+              ],
+              "childTokens": []
+            }
+          },
+          {
+            "id": "C3",
+            "order": [
+              "control",
+              "treatment"
+            ],
+            "control": {
+              "wallMs": 209870,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "6/6",
+              "hostTokens": [
+                59787,
+                323310,
+                30145
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 215288,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "6/6",
+              "hostTokens": [
+                67147,
+                338010,
+                30372
+              ],
+              "childTokens": []
+            }
+          }
+        ]
+      },
+      {
+        "stage": "intermediate",
+        "pairs": [
+          {
+            "id": "C1",
+            "order": [
+              "control",
+              "treatment"
+            ],
+            "control": {
+              "wallMs": 118452,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "12/12",
+              "hostTokens": [
+                26241,
+                32836,
+                17343
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 78327,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "12/12",
+              "hostTokens": [
+                28790,
+                8038,
+                10082
+              ],
+              "childTokens": []
+            }
+          },
+          {
+            "id": "C2",
+            "order": [
+              "treatment",
+              "control"
+            ],
+            "control": {
+              "wallMs": 124047,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "13/13",
+              "hostTokens": [
+                47692,
+                196220,
+                17423
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 217133,
+              "timedOut": false,
+              "delegatedRunCount": 4,
+              "checks": "13/13",
+              "hostTokens": [
+                28805,
+                146037,
+                9569
+              ],
+              "childTokens": [
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    9567,
+                    109568,
+                    3265
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    9697,
+                    125952,
+                    1792
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    21057,
+                    118912,
+                    2125
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-astra",
+                  "tokens": [
+                    8679,
+                    106112,
+                    2126
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "C3",
+            "order": [
+              "control",
+              "treatment"
+            ],
+            "control": {
+              "wallMs": 213676,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "6/6",
+              "hostTokens": [
+                65664,
+                307067,
+                31769
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 480034,
+              "timedOut": true,
+              "delegatedRunCount": 1,
+              "checks": "6/6",
+              "hostTokens": [
+                22139,
+                96164,
+                3211
+              ],
+              "childTokens": [
+                {
+                  "model": "gpt-6.2-sol",
+                  "tokens": null
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "stage": "experiment",
+        "pairs": [
+          {
+            "id": "C1",
+            "order": [
+              "control",
+              "treatment"
+            ],
+            "control": {
+              "wallMs": 131021,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "12/12",
+              "hostTokens": [
+                29334,
+                61751,
+                18951
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 79748,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "12/12",
+              "hostTokens": [
+                29501,
+                7959,
+                9443
+              ],
+              "childTokens": []
+            }
+          },
+          {
+            "id": "C2",
+            "order": [
+              "treatment",
+              "control"
+            ],
+            "control": {
+              "wallMs": 125510,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "13/13",
+              "hostTokens": [
+                38411,
+                154792,
+                18156
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 236382,
+              "timedOut": false,
+              "delegatedRunCount": 4,
+              "checks": "13/13",
+              "hostTokens": [
+                39258,
+                197369,
+                8727
+              ],
+              "childTokens": [
+                {
+                  "model": "gpt-6.2-sol",
+                  "tokens": [
+                    20849,
+                    101120,
+                    5913
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-sol",
+                  "tokens": [
+                    22950,
+                    223232,
+                    4342
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-sol",
+                  "tokens": [
+                    20395,
+                    123520,
+                    3193
+                  ]
+                },
+                {
+                  "model": "gpt-6.2-sol",
+                  "tokens": [
+                    29113,
+                    147456,
+                    3255
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "C3",
+            "order": [
+              "control",
+              "treatment"
+            ],
+            "control": {
+              "wallMs": 224269,
+              "timedOut": false,
+              "delegatedRunCount": 0,
+              "checks": "6/6",
+              "hostTokens": [
+                63040,
+                381029,
+                32179
+              ],
+              "childTokens": []
+            },
+            "treatment": {
+              "wallMs": 348475,
+              "timedOut": false,
+              "delegatedRunCount": 1,
+              "checks": "6/6",
+              "hostTokens": [
+                29528,
+                136530,
+                5827
+              ],
+              "childTokens": [
+                {
+                  "model": "gpt-6.2-sol",
+                  "tokens": [
+                    32292,
+                    287744,
+                    12067
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -82,6 +82,7 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
     expect(fs.existsSync(path.join(pluginDir, "plugin.json"))).toBe(true);
     expect(fs.existsSync(path.join(pluginDir, "mcp_config.json"))).toBe(true);
     expect(fs.existsSync(path.join(pluginDir, "assets", "logo.svg"))).toBe(true);
+    expect(fs.existsSync(path.join(pluginDir, "rules", "AGENTS.md"))).toBe(true);
     expect(fs.existsSync(path.join(pluginDir, "skills", "submux", "SKILL.md"))).toBe(true);
     expect(fs.readFileSync(path.join(otherPlugin, "plugin.json"), "utf8")).toBe(
       '{"name":"other-tool"}\n'
@@ -90,6 +91,16 @@ describe("runInit (Invariant 10: idempotent and non-destructive across all hosts
     // Idempotent second run reports every file unchanged.
     const second = runInit({ target: "antigravity", homeDir });
     expect(second[0]?.files.every((f) => f.action === "unchanged")).toBe(true);
+  });
+
+  it("preserves custom Antigravity plugin rules on init and update", () => {
+    const homeDir = makeTempHome();
+    const rules = path.join(homeDir, ".gemini/config/plugins/submux/rules/AGENTS.md");
+    fs.mkdirSync(path.dirname(rules), { recursive: true });
+    fs.writeFileSync(rules, "custom rule");
+    runInit({ target: "antigravity", homeDir });
+    runInit({ target: "antigravity", homeDir, update: true });
+    expect(fs.readFileSync(rules, "utf8")).toBe("custom rule");
   });
 
   it("supports --local mode pointing mcp_config.json to local built dist/cli/index.js", () => {

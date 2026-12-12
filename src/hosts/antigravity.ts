@@ -18,6 +18,12 @@ export const antigravityHost: HostIntegration = {
   install(ctx: HostInstallContext): InitTargetResult {
     const pluginDir = path.join(ctx.homeDir, ".gemini", "config", "plugins", "submux");
     const pluginJson = readPluginTemplateFile(ctx.pluginsRootDir, "antigravity", "plugin.json");
+    const agentsRuleMd = readPluginTemplateFile(
+      ctx.pluginsRootDir,
+      "antigravity",
+      "rules",
+      "AGENTS.md"
+    );
     const logoSvg = readSharedLogoSvg(ctx.pluginsRootDir);
     const skillMd = readSharedSkillMd(ctx.pluginsRootDir);
 
@@ -30,6 +36,9 @@ export const antigravityHost: HostIntegration = {
         { dryRun: ctx.dryRun }
       ),
       writeFileIdempotent(path.join(pluginDir, "assets", "logo.svg"), logoSvg, { dryRun: ctx.dryRun }),
+      writeFileIdempotent(path.join(pluginDir, "rules", "AGENTS.md"), agentsRuleMd, {
+        dryRun: ctx.dryRun
+      }),
       writeFileIdempotent(path.join(pluginDir, "skills", "submux", "SKILL.md"), skillMd, {
         dryRun: ctx.dryRun
       })

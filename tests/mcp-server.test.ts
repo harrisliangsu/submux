@@ -251,6 +251,121 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(daemon.scheduler.listRuns()).toHaveLength(2);
   });
 
+  it("recovers a partially acknowledged wave without reapplying its plan or running twice", async () => {
+    const started: string[] = [];
+    const { client, daemonClient, daemon, dataDir } = await setupMcpHarness({
+      executor: async prompt => { started.push(prompt); return { resultText: prompt }; }
+    });
+    const enqueue = daemonClient.enqueueRun.bind(daemonClient);
+    const spy = vi.spyOn(daemonClient, "enqueueRun");
+    spy.mockImplementationOnce(enqueue).mockImplementationOnce(async req => {
+      await enqueue(req);
+      throw new Error("lost second receipt");
+    });
+    const steps = ["one", "two", "three"].map(stepId => ({ stepId, title: stepId, wave: 1 }));
+    const args = {
+      batchId: "stable", cwd: dataDir, permission: "read-only",
+      plan: { title: "Read", steps }, runs: steps.map(({ stepId }) => ({ stepId, prompt: stepId }))
+    };
+    const first = await client.callTool({ name: "submux_run", arguments: args });
+    expect(first.isError).toBe(true);
+    const partial = parseToolJson<{ planId: string; runs: { runId: string }[] }>(first);
+    expect(partial).toMatchObject({ phase: "enqueue", failedIndex: 1, batchId: args.batchId });
+    expect(partial.runs).toHaveLength(1);
+    const wait = vi.spyOn(daemonClient, "waitRuns");
+    const retry = parseToolJson(await client.callTool({ name: "submux_run", arguments: args }));
+    expect(retry).toMatchObject({
+      planId: partial.planId, waited: { done: true }, deduplicatedRunIds: [partial.runs[0]!.runId, expect.any(String)],
+      runs: steps.map(({ stepId }) => ({ stepId, resultText: stepId, planId: partial.planId }))
+    });
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(wait.mock.calls[0]![0]).toMatchObject({ waitMs: 120000 });
+    expect(daemon.scheduler.listRuns()).toHaveLength(3);
+    expect(started.sort()).toEqual(["one", "three", "two"]);
+    const conflict = await client.callTool({
+      name: "submux_run", arguments: { ...args, runs: [{ stepId: "one", prompt: "changed" }] }
+    });
+    expect(conflict.isError).toBe(true);
+    expect(daemon.scheduler.listRuns()).toHaveLength(3);
+  });
+
+  it("validates the wave before submission and keeps async and wait failures observable", async () => {
+    const { client, daemonClient, daemon, dataDir } = await setupMcpHarness();
+    const run = (args: Record<string, unknown>) => client.callTool({ name: "submux_run", arguments: args });
+    expect((await run({ runs: [{ prompt: "a", cwd: dataDir }, { prompt: "b" }] })).isError).toBe(true);
+    expect(daemon.scheduler.listRuns()).toHaveLength(0);
+    const wait = vi.spyOn(daemonClient, "waitRuns");
+    const args = { requestId: "test", cwd: dataDir, runs: [{ prompt: "a" }, { prompt: "b" }] };
+    const first = parseToolJson<{ batchId: string; runs: { runId: string }[] }>(await run({ ...args, async: true }));
+    expect(first.runs).toHaveLength(2);
+    expect(wait).not.toHaveBeenCalled();
+    wait.mockRejectedValueOnce(new Error("transport unavailable"));
+    const next = await run(args);
+    expect(next.isError).toBe(true);
+    expect(parseToolJson(next)).toMatchObject({
+      phase: "wait", batchId: first.batchId, deduplicatedRunIds: first.runs.map(r => r.runId)
+    });
+    expect(daemon.scheduler.listRuns()).toHaveLength(2);
+    wait.mockRejectedValueOnce(new DOMException("interrupted", "AbortError"));
+    expect(parseToolJson(await run(args))).toMatchObject({ waited: { aborted: true } });
+  });
+
+  it("keeps receipts for large waves and reads complete Unicode output through model-visible pages", async () => {
+    const output = "测".repeat(32767) + "🌐" + "z".repeat(40000);
+    const { client, dataDir } = await setupMcpHarness({ executor: async () => ({ resultText: output }) });
+    const res = await client.callTool({
+      name: "submux_run", arguments: {
+        cwd: dataDir, permission: "read-only", waitMs: 10000,
+        runs: Array.from({ length: 6 }, (_, i) => ({ prompt: "read " + i }))
+      }
+    });
+    const reply = parseToolJson<{ runs: { runId: string }[] }>(res);
+    expect(reply).toMatchObject({ truncated: true, waited: { done: true } });
+    expect(reply.runs).toHaveLength(6);
+    expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThan(MAX_TOOL_RESULT_BYTES);
+    const ids = reply.runs.map(r => r.runId);
+    expect(parseToolJson(await client.callTool({ name: "submux_wait", arguments: { runIds: ids } })))
+      .toMatchObject({ truncated: true, done: true, runs: ids.map(runId => ({ runId, status: "completed" })) });
+    const read = (runIds: string[], resultOffset: number) =>
+      client.callTool({ name: "submux_wait", arguments: { runIds, resultOffset } });
+    expect((await read(ids, 0)).isError).toBe(true);
+    let text = "";
+    for (const offset of [0, 32767, 65535]) {
+      const page = parseToolJson<{ runs: { resultText: string; nextResultOffset?: number }[] }>(
+        await read([ids[0]!], offset)
+      ).runs[0]!;
+      text += page.resultText;
+      expect(page.nextResultOffset).toBe(text.length < output.length ? text.length : undefined);
+    }
+    expect(text).toBe(output);
+  });
+
+  it("limits workspace advice to local run, plan and lock details while retaining load totals", async () => {
+    const { client, dataDir, gates, daemonClient } = await setupMcpHarness();
+    const gate = createDeferred<RunExecutionResult>();
+    gates.set("unrelated assignment", gate);
+    const launch = parseToolJson<{ run: { runId: string }; plan: { planId: string } }>(await client.callTool({
+      name: "submux_run", arguments: { prompt: "unrelated assignment", cwd: dataDir, async: true,
+        stepId: "edit", plan: { title: "unrelated plan", steps: [{ stepId: "edit", title: "edit" }] } }
+    }));
+    try {
+      const status = async (cwd?: string) => parseToolJson(await client.callTool({
+        name: "submux_status", arguments: { cwd, planId: launch.plan.planId, includeModels: false }
+      }));
+      const other = await status(makeTempDir());
+      expect(other).toMatchObject({ activeRuns: [], concurrency: { running: 1, activeLocks: [] },
+        checkpoint: { action: "not_found" } });
+      expect(JSON.stringify(other)).not.toContain("unrelated");
+      for (const cwd of [dataDir, undefined]) {
+        expect(await status(cwd)).toMatchObject({ activeRuns: [{ runId: launch.run.runId }],
+          activePlans: [{ title: "unrelated plan" }] });
+      }
+    } finally {
+      gate.resolve({ resultText: "ok" });
+      await daemonClient.waitRuns({ runIds: [launch.run.runId], until: "all", waitMs: 3000 });
+    }
+  });
+
   it("skips backend discovery for advice and checkpoints and fetches requested catalogs once", async () => {
     const { client, daemonClient, adapters } = await setupMcpHarness();
     await daemonClient.getConfig(); // Finish first-run profile seeding before counting requests.
