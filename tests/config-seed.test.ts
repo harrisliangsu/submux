@@ -168,7 +168,7 @@ describe("Dynamic first-run config seeding", () => {
     expect(result.config.defaults.model).toBe("gpt-6.2-sol");
   });
 
-  it("seeds fresh DaemonServer config automatically on first snapshot, and NEVER overwrites an existing config.json", async () => {
+  it.each(["", "?view=status"])("seeds only fresh configs on /api/snapshot%s", async (query) => {
     const dir = makeTempDir();
     const dataDir = path.join(dir, "fresh-data");
 
@@ -197,13 +197,14 @@ describe("Dynamic first-run config seeding", () => {
     });
     activeServers.push(daemon1);
     const lock1 = await daemon1.start();
-    const snapRes = await fetch(`http://127.0.0.1:${lock1.port}/api/snapshot`, {
+    const snapRes = await fetch(`http://127.0.0.1:${lock1.port}/api/snapshot${query}`, {
       headers: { Authorization: `Bearer ${lock1.token}` }
     });
     expect(snapRes.status).toBe(200);
     const snap = (await snapRes.json()) as {
       config: { defaults: { backend: string; model: string }; profiles: Array<{ backend: string; model: string }> };
     };
+    if (query) expect(snap).not.toHaveProperty("backends");
     expect(snap.config.defaults.backend).toBe("agy");
     expect(snap.config.defaults.model).toBe("gemini-3.5-pro");
     expect(snap.config.profiles.every((p) => p.backend === "agy" && p.model === "gemini-3.5-pro")).toBe(true);
@@ -224,7 +225,7 @@ describe("Dynamic first-run config seeding", () => {
     });
     activeServers.push(daemon2);
     const lock2 = await daemon2.start();
-    const snapRes2 = await fetch(`http://127.0.0.1:${lock2.port}/api/snapshot`, {
+    const snapRes2 = await fetch(`http://127.0.0.1:${lock2.port}/api/snapshot${query}`, {
       headers: { Authorization: `Bearer ${lock2.token}` }
     });
     expect(snapRes2.status).toBe(200);

@@ -668,14 +668,18 @@ export class DaemonServer {
       }
 
       if (method === "GET" && pathname === "/api/snapshot") {
-        const backends = this.adapters ? await this.ensureAllBackendsProbed() : undefined;
-        const snapshot = this.scheduler.getSnapshot();
+        const statusOnly = url.searchParams.get("view") === "status";
+        const includeModels = !statusOnly || url.searchParams.get("includeModels") === "true";
+        // A brand-new install still needs valid defaults before advertising profiles.
+        const backends = this.adapters && (includeModels || this.store.isFreshConfigPendingSeed())
+          ? await this.ensureAllBackendsProbed() : undefined;
+        const snapshot = this.scheduler.getSnapshot(statusOnly ? "status" : "full");
         snapshot.configRevision = configRevision(snapshot.config);
-        if (backends) {
-          snapshot.backends = backends;
+        if (includeModels && backends) snapshot.backends = backends;
+        if (!statusOnly) {
+          snapshot.capabilities = this.getCapabilitiesSnapshot(snapshot.config);
+          snapshot.decisionTools = discoverLocalDecisionTools();
         }
-        snapshot.capabilities = this.getCapabilitiesSnapshot(snapshot.config);
-        snapshot.decisionTools = discoverLocalDecisionTools();
         sendJson(res, 200, snapshot);
         return;
       }

@@ -223,8 +223,10 @@ export class DaemonClient {
     return this.requestJson<DaemonHealthResponse>("GET", "/health");
   }
 
-  public async getSnapshot(): Promise<DaemonSnapshot> {
-    return this.requestJson<DaemonSnapshot>("GET", "/api/snapshot");
+  public async getSnapshot(options?: { view: "status"; includeModels: boolean }): Promise<DaemonSnapshot> {
+    // Older daemons ignore these query parameters and return a full snapshot.
+    const query = options ? `?view=${options.view}&includeModels=${options.includeModels}` : "";
+    return this.requestJson<DaemonSnapshot>("GET", `/api/snapshot${query}`);
   }
 
   public async getConfig(): Promise<SubmuxConfig> {
