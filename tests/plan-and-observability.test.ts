@@ -210,6 +210,20 @@ describe("v0.8.0 Declarative Rolling-Wave Plans, Wait Attribution, Repo Facts & 
     expect(preservedPlan).toBeDefined();
     expect(preservedPlan?.steps[0]?.status).toBe("completed");
     expect(preservedPlan?.steps[0]?.outcomeSummary).toContain("Found root cause");
+    const checked = parseToolJson<{ checkpoint: { action: string; verify: { runId: string }[] } }>(
+      await client.callTool({ name: "submux_status", arguments: { planId: "plan-rolling-1" } })
+    );
+    expect(checked).not.toHaveProperty("backends");
+    expect(checked.checkpoint.action).toBe("verify");
+    expect(checked.checkpoint.verify[0]?.runId).toBe(firstRes.run.runId);
+    expect(JSON.stringify(checked.checkpoint)).not.toContain("Found root cause");
+    const preview = parseToolJson<{ recommendation: { action: string } }>(
+      await client.callTool({ name: "submux_status", arguments: {
+        cwd: workspaceDir, task: { prompt: "Find the entry point", permission: "read-only", explicit: true }
+      } })
+    );
+    expect(preview.recommendation.action).toBe("single");
+    expect((await daemonClient.getSnapshot()).runs).toHaveLength(0);
 
     // 4. Discovery expands Wave 2 with an in-flight step s2, then user_steer supersedes s2 & cancels its active run atomically!
     const s2Gate = createDeferred<RunExecutionResult>();

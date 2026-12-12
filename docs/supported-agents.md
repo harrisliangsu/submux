@@ -39,6 +39,16 @@
 
 ---
 
+## How local history affects model selection
+
+Smart Routing compares each CLI, model and effort separately. It starts with the latest 200 executed outcomes, retaining one outcome and the latest feedback per run. A cancellation before execution stays visible in history and takes no space in this window.
+
+The router matches the task scenario and difficulty. Older entries with a matching scenario or built-in profile but no recorded difficulty inform reliability and feedback only. Until `routing.empiricalMinSamples` matching executions are available, the capability scores stand unchanged. Setting `routing.enableEmpiricalCalibration` to `false` disables these adjustments.
+
+For each CLI, model and effort with at least 85% completion, the router compares the median execution time and token volume of successful runs at the same difficulty. Each metric needs enough measurements of its own. Queue time is excluded. The `fast` strategy gives execution time more weight and `economy` gives token volume more weight. Token counts do not measure charges or change benchmark dollar estimates.
+
+---
+
 ## Live Verification Matrix (`v0.7.2`)
 
 Every authenticated Phase 1 adapter was verified end-to-end against real installed CLIs for **Turn 1 execution**, **2-turn session `resume`** (exact secret-token recall via `backendThreadId`), and **mid-flight `cancel`** (`AbortController` termination + zero lingering child PIDs after `600ms`):

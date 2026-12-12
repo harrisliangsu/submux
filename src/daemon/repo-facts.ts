@@ -413,6 +413,8 @@ export async function collectRepoFacts(
   const safeGitRelFilterPaths: string[] = [];
   let targetsIncludeGitRoot = false;
   let targetLineCount = 0;
+  let measuredFiles = 0;
+  let includesDirectory = false;
   let status: RepoFactSummary["status"] = "ok";
 
   const inspectSingleFile = (absPath: string, stat: fs.Stats): void => {
@@ -437,6 +439,7 @@ export async function collectRepoFacts(
     if (performance.now() < deadline) {
       try {
         targetLineCount += countBufferLinesSync(realFile, stat.size);
+        if (stat.size <= MAX_FILE_READ_BYTES) measuredFiles++;
       } catch {
         // Ignore transient read errors on single files.
       }
@@ -488,6 +491,7 @@ export async function collectRepoFacts(
     if (stat.isFile()) {
       inspectSingleFile(candidateAbs, stat);
     } else if (stat.isDirectory()) {
+      includesDirectory = true;
       topLevelModulesSet.add(inferTopLevelModule(toPosixRelative(rootDir, candidateAbs)));
       try {
         const entries = fs.readdirSync(candidateAbs, { withFileTypes: true });
@@ -656,6 +660,7 @@ export async function collectRepoFacts(
     status,
     elapsedMs: Math.max(0, Math.round(performance.now() - startMs)),
     targetFileCount,
+    allTargetsMeasured: !includesDirectory && measuredFiles > 0 && measuredFiles === candidateInputs.length,
     targetLineCount,
     topLevelModules,
     sensitivePaths,

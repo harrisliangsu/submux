@@ -1,14 +1,14 @@
 import { routeAutoTask } from "./auto-router.js";
 import { getReasoningEffortRank, type CapabilityCatalog } from "./capability-catalog.js";
 import { classifyPromptByRules } from "./decision-engine.js";
-import { clampPermission } from "./policy.js";
+import { resolveRunPolicy, type ResolvedRunPolicy } from "./policy.js";
 import { estimateBenchmarkCostUsd } from "../shared/routing-score.js";
-import { PERMISSION_LEVELS } from "../shared/schema.js";
+import { SubmuxError } from "../shared/types.js";
 import type {
   AutoRoutingStrategy,
   BackendProbeResult,
   HistoricalReplayCase,
-  PermissionLevel,
+  ReplayAssignment,
   ReplayCaseDiff,
   ReplayMetricBucket,
   RoutingReplayReport,
@@ -201,32 +201,78 @@ function estimateRelativeLatency(
   return Number(((effortMult[rank] ?? 1.0) * speedFactor).toFixed(3));
 }
 
-function isCaseMatched(
-  c: GoldenRoutingEvalCase,
-  effort: string,
-  permission: PermissionLevel
-): boolean {
-  const rank = getReasoningEffortRank(effort);
-  const effortOk = rank >= c.acceptableEffortRank[0] && rank <= c.acceptableEffortRank[1];
-  const permOk = c.expectReadOnly ? permission === "read-only" : true;
-  return effortOk && permOk;
+type ReplayRoute = ResolvedRunPolicy | { errorCode: SubmuxError["code"] };
+
+async function tryRoute(choose: () => ResolvedRunPolicy | Promise<ResolvedRunPolicy>): Promise<ReplayRoute> {
+  try {
+    return await choose();
+  } catch (error) {
+    // Preserve expected routing failures per case, without exposing probe stderr or swallowing bugs.
+    if (error instanceof SubmuxError && [
+      "BACKEND_UNAVAILABLE", "PERMISSION_DENIED", "INVALID_MODEL", "INVALID_REASONING_EFFORT"
+    ].includes(error.code)) {
+      return { errorCode: error.code };
+    }
+    throw error;
+  }
 }
 
-function isValidForProbe(
-  model: string,
-  effort: string,
-  probe?: BackendProbeResult
-): boolean {
-  if (!probe || probe.models.length === 0) return true;
-  const found = probe.models.find((m) => m.slug === model);
-  if (!found) return false;
-  if (
-    found.supportedReasoningEfforts.length > 0 &&
-    !found.supportedReasoningEfforts.includes(effort)
-  ) {
-    return false;
+function assignmentFor(
+  test: Pick<GoldenRoutingEvalCase, "acceptableEffortRank" | "expectReadOnly">,
+  route: ReplayRoute
+): ReplayAssignment {
+  if ("errorCode" in route) return { errorCode: route.errorCode, matched: false };
+  const { model, reasoningEffort, permission } = route;
+  const rank = getReasoningEffortRank(reasoningEffort);
+  const [min, max] = test.acceptableEffortRank;
+  const matched = rank >= min && rank <= max && (Boolean(test.expectReadOnly) === (permission === "read-only"));
+  return { model, reasoningEffort, permission, matched };
+}
+
+function ratio(count: number, total: number): number {
+  return Number((count / total).toFixed(4));
+}
+
+type EvaluatedCase = ReplayCaseDiff & Pick<GoldenRoutingEvalCase, "acceptableEffortRank">;
+
+function summarize(
+  cases: EvaluatedCase[],
+  arm: "before" | "after",
+  catalog: CapabilityCatalog,
+  overrides: SubmuxConfig["routing"]["modelOverrides"]
+) {
+  const low = cases.filter((c) => c.expectedComplexity === "low");
+  const high = cases.filter((c) => c.expectedComplexity === "high" || c.expectedComplexity === "extreme");
+  const fit = ratio(cases.filter((c) => c[arm].matched).length, cases.length);
+  const invalid = cases.filter((c) =>
+    c[arm].errorCode === "INVALID_MODEL" || c[arm].errorCode === "INVALID_REASONING_EFFORT"
+  );
+  const over = low.filter((c) => {
+    const effort = c[arm].reasoningEffort;
+    return effort && getReasoningEffortRank(effort) >= 3;
+  });
+  const under = high.filter((c) => {
+    const effort = c[arm].reasoningEffort;
+    return effort && getReasoningEffortRank(effort) < c.acceptableEffortRank[0];
+  });
+  const metrics: ReplayMetricBucket = {
+    effortPermissionMatchRate: fit,
+    scenarioMatchRate: fit,
+    unroutableCases: cases.filter((c) => c[arm].errorCode).length,
+    overthinkingWasteRate: ratio(over.length, low.length),
+    underProvisionRate: ratio(under.length, high.length),
+    invalidModelRate: ratio(invalid.length, cases.length)
+  };
+
+  let latency = 0;
+  let cost = 0;
+  for (const c of cases) {
+    const target = c[arm];
+    if (target.errorCode) continue;
+    latency += estimateRelativeLatency(target.model, target.reasoningEffort, catalog, overrides);
+    cost += estimateBenchmarkCostUsd(catalog.resolveModel(target.model, overrides), target.reasoningEffort);
   }
-  return true;
+  return { metrics, latency, cost };
 }
 
 export interface RunRoutingReplayInput {
@@ -234,6 +280,7 @@ export interface RunRoutingReplayInput {
   catalog: CapabilityCatalog;
   probe?: BackendProbeResult;
   allProbes?: Record<string, BackendProbeResult>;
+  /** @deprecated Retained for older callers. Task-specific calibration uses telemetryRecords. */
   telemetrySummary?: TelemetrySummary;
   telemetryRecords?: readonly TelemetryRecord[];
   strategy?: AutoRoutingStrategy;
@@ -263,153 +310,73 @@ export async function runRoutingReplay(
     }
   };
 
-  const getBackendProbe = input.allProbes
-    ? (id: string) => input.allProbes?.[id]
-    : input.probe
-      ? () => input.probe
-      : undefined;
-  const getAllBackendProbes = input.allProbes ? () => input.allProbes! : undefined;
-  const baselineProbe = input.allProbes?.[evalConfig.defaults.backend] ?? input.probe;
-  const supportedPermissions: readonly PermissionLevel[] = baselineProbe
-    ? baselineProbe.supportedPermissions
-    : PERMISSION_LEVELS;
-
-  const beforeLatencies: number[] = [];
-  const afterLatencies: number[] = [];
-  const beforeCosts: number[] = [];
-  const afterCosts: number[] = [];
-  let beforeMatched = 0;
-  let afterMatched = 0;
-  let beforeOverthink = 0;
-  let afterOverthink = 0;
-  let lowCount = 0;
-  let beforeUnder = 0;
-  let afterUnder = 0;
-  let highExtCount = 0;
-  let beforeInvalid = 0;
-  let afterInvalid = 0;
-
-  const caseDiffs: ReplayCaseDiff[] = [];
-
-  for (const c of GOLDEN_ROUTING_EVAL_CASES) {
-    // Baseline (Before): static defaults.model + defaults.reasoningEffort + default launch permission
-    const baseModel = evalConfig.defaults.model;
-    const baseEffort = evalConfig.defaults.reasoningEffort;
-    const basePerm = clampPermission({
-      profilePermission: evalConfig.defaults.permissionCeiling,
-      permissionCeiling: evalConfig.defaults.permissionCeiling,
-      supportedPermissions
-    });
-    const baseMatch = isCaseMatched(c, baseEffort, basePerm);
-    if (baseMatch) beforeMatched++;
-    if (!isValidForProbe(baseModel, baseEffort, baselineProbe)) beforeInvalid++;
-
-    const baseLat = estimateRelativeLatency(
-      baseModel,
-      baseEffort,
-      input.catalog,
-      evalConfig.routing.modelOverrides
-    );
-    beforeLatencies.push(baseLat);
-    beforeCosts.push(
-      estimateBenchmarkCostUsd(
-        input.catalog.resolveModel(baseModel, evalConfig.routing.modelOverrides),
-        baseEffort
-      )
-    );
-
-    // After: Smart auto router
-    const routed = await routeAutoTask({
+  // Evaluate both arms against the same inventory, including the single-probe path.
+  // An absent inventory must not turn into a successful config-only simulation.
+  const inventory = input.allProbes ?? (input.probe ? { [input.probe.backend]: input.probe } : {});
+  const probes = Object.fromEntries(Object.entries(inventory).filter(([, probe]) =>
+    probe.available && (!probe.status || probe.status === "ready") && probe.models.length > 0
+  ));
+  const getBackendProbe = (id: string) => probes[id];
+  const smartRoute = (
+    prompt: string, classification: ReturnType<typeof classifyPromptByRules>, permission?: TelemetryRecord["permission"]
+  ) =>
+    tryRoute(() => routeAutoTask({
       config: evalConfig,
-      request: { prompt: c.prompt, cwd: "/tmp/replay" },
+      request: { prompt, cwd: ".", permission },
       catalog: input.catalog,
-      ...(getBackendProbe ? { getBackendProbe } : {}),
-      ...(getAllBackendProbes ? { getAllBackendProbes } : {}),
-      ...(useEmpirical && input.telemetrySummary ? { telemetrySummary: input.telemetrySummary } : {}),
+      getBackendProbe,
+      getAllBackendProbes: () => probes,
+      classificationOverride: classification,
+      skipRepoFacts: true,
       ...(useEmpirical && input.telemetryRecords ? { telemetryRecords: input.telemetryRecords } : {})
-    });
+    }));
 
-    const afterMatch = isCaseMatched(c, routed.reasoningEffort, routed.permission);
-    if (afterMatch) afterMatched++;
-    const routedProbe = input.allProbes?.[routed.backend] ?? input.probe;
-    if (!isValidForProbe(routed.model, routed.reasoningEffort, routedProbe)) afterInvalid++;
-
-    const afterLat = estimateRelativeLatency(
-      routed.model,
-      routed.reasoningEffort,
-      input.catalog,
-      evalConfig.routing.modelOverrides
-    );
-    afterLatencies.push(afterLat);
-    afterCosts.push(
-      estimateBenchmarkCostUsd(
-        input.catalog.resolveModel(routed.model, evalConfig.routing.modelOverrides),
-        routed.reasoningEffort
-      )
-    );
-
-    if (c.expectedComplexity === "low") {
-      lowCount++;
-      if (getReasoningEffortRank(baseEffort) >= 3) beforeOverthink++;
-      if (getReasoningEffortRank(routed.reasoningEffort) >= 3) afterOverthink++;
-    }
-    if (c.expectedComplexity === "high" || c.expectedComplexity === "extreme") {
-      highExtCount++;
-      if (getReasoningEffortRank(baseEffort) < c.acceptableEffortRank[0]) beforeUnder++;
-      if (getReasoningEffortRank(routed.reasoningEffort) < c.acceptableEffortRank[0]) afterUnder++;
-    }
-
+  const baseline = await tryRoute(() =>
+    resolveRunPolicy(evalConfig, { prompt: "default", cwd: "." }, { getBackendProbe })
+  );
+  const caseDiffs: EvaluatedCase[] = [];
+  for (const { prompt, ...test } of GOLDEN_ROUTING_EVAL_CASES) {
+    // Classification remains observable even when a backend cannot accept the task.
+    const classification = classifyPromptByRules(prompt);
+    const routed = await smartRoute(prompt, classification);
     caseDiffs.push({
-      id: c.id,
-      title: c.title,
-      expectedScenario: c.expectedScenario,
-      expectedComplexity: c.expectedComplexity,
-      before: {
-        model: baseModel,
-        reasoningEffort: baseEffort,
-        permission: basePerm,
-        matched: baseMatch
-      },
+      ...test,
+      before: assignmentFor(test, baseline),
       after: {
-        model: routed.model,
-        reasoningEffort: routed.reasoningEffort,
-        permission: routed.permission,
-        classifiedScenario: (routed.decision.scenario as TaskScenario) ?? "coding",
-        classifiedComplexity: routed.decision.complexity ?? "medium",
-        matched: afterMatch
+        ...assignmentFor(test, routed),
+        classifiedScenario: classification.scenario,
+        classifiedComplexity: classification.complexity
       }
     });
   }
 
-  const total = GOLDEN_ROUTING_EVAL_CASES.length;
-  const meanBeforeLat =
-    beforeLatencies.reduce((a, b) => a + b, 0) / Math.max(1, beforeLatencies.length);
-  const meanAfterLat =
-    afterLatencies.reduce((a, b) => a + b, 0) / Math.max(1, afterLatencies.length);
-  const meanBeforeCost =
-    beforeCosts.reduce((a, b) => a + b, 0) / Math.max(1, beforeCosts.length);
-  const meanAfterCost =
-    afterCosts.reduce((a, b) => a + b, 0) / Math.max(1, afterCosts.length);
+  const total = caseDiffs.length;
+  const before = summarize(caseDiffs, "before", input.catalog, evalConfig.routing.modelOverrides);
+  const after = summarize(caseDiffs, "after", input.catalog, evalConfig.routing.modelOverrides);
+  const scenario = caseDiffs.filter((c) => c.after.classifiedScenario === c.expectedScenario);
+  const complexityMatches = (c: ReplayCaseDiff) => c.after.classifiedComplexity === c.expectedComplexity;
+  after.metrics.scenarioAccuracy = ratio(scenario.length, total);
+  after.metrics.complexityAccuracy = ratio(caseDiffs.filter(complexityMatches).length, total);
+  after.metrics.jointClassificationAccuracy = ratio(scenario.filter(complexityMatches).length, total);
 
-  const beforeMetrics: ReplayMetricBucket = {
-    scenarioMatchRate: Number((beforeMatched / total).toFixed(4)),
-    overthinkingWasteRate: lowCount > 0 ? Number((beforeOverthink / lowCount).toFixed(4)) : 0,
-    underProvisionRate: highExtCount > 0 ? Number((beforeUnder / highExtCount).toFixed(4)) : 0,
-    estimatedRelativeLatency: 1,
-    estimatedRelativeCost: 1,
-    invalidModelRate: Number((beforeInvalid / total).toFixed(4))
-  };
+  // Missing routes cannot be treated as zero latency or free work.
+  if (!before.metrics.unroutableCases && !after.metrics.unroutableCases) {
+    if (before.latency > 0) {
+      before.metrics.estimatedRelativeLatency = 1;
+      after.metrics.estimatedRelativeLatency = ratio(after.latency, before.latency);
+    }
+    if (before.cost > 0) {
+      before.metrics.estimatedRelativeCost = 1;
+      after.metrics.estimatedRelativeCost = ratio(after.cost, before.cost);
+    }
+  }
 
-  const afterMetrics: ReplayMetricBucket = {
-    scenarioMatchRate: Number((afterMatched / total).toFixed(4)),
-    overthinkingWasteRate: lowCount > 0 ? Number((afterOverthink / lowCount).toFixed(4)) : 0,
-    underProvisionRate: highExtCount > 0 ? Number((afterUnder / highExtCount).toFixed(4)) : 0,
-    estimatedRelativeLatency:
-      meanBeforeLat > 0 ? Number((meanAfterLat / meanBeforeLat).toFixed(4)) : 1,
-    estimatedRelativeCost:
-      meanBeforeCost > 0 ? Number((meanAfterCost / meanBeforeCost).toFixed(4)) : 1,
-    invalidModelRate: Number((afterInvalid / total).toFixed(4))
-  };
+  if (before.metrics.unroutableCases || after.metrics.unroutableCases) {
+    for (const bucket of [before.metrics, after.metrics]) {
+      delete bucket.overthinkingWasteRate;
+      delete bucket.underProvisionRate;
+    }
+  }
 
   // Historical feedback replay over real ~/.submux/telemetry.ndjson entries.
   const feedbackRuns = (input.telemetryRecords ?? []).filter(
@@ -421,7 +388,8 @@ export async function runRoutingReplay(
   let positivePreserved = 0;
   const historicalCases: HistoricalReplayCase[] = [];
 
-  for (const rec of feedbackRuns.slice(0, 50)) {
+  const evaluatedFeedback = feedbackRuns.slice(0, 50);
+  for (const rec of evaluatedFeedback) {
     const fb = rec.feedback!;
     const scenarioCandidate = rec.routingDecision?.scenario ?? rec.profileId ?? "coding";
     const scenario: TaskScenario =
@@ -438,16 +406,8 @@ export async function runRoutingReplay(
       reason: `Replayed historical ${scenario}/${complexity}`
     };
 
-    const replayed = await routeAutoTask({
-      config: evalConfig,
-      request: { prompt: `historical:${rec.runId}`, cwd: "/tmp/replay" },
-      catalog: input.catalog,
-      ...(getBackendProbe ? { getBackendProbe } : {}),
-      ...(getAllBackendProbes ? { getAllBackendProbes } : {}),
-      ...(useEmpirical && input.telemetrySummary ? { telemetrySummary: input.telemetrySummary } : {}),
-      ...(useEmpirical && input.telemetryRecords ? { telemetryRecords: input.telemetryRecords } : {}),
-      classificationOverride: syntheticClassification
-    });
+    const replayed = await smartRoute(`historical:${rec.runId}`, syntheticClassification, rec.permission);
+    if ("errorCode" in replayed) continue;
 
     const changed =
       replayed.model !== rec.model || replayed.reasoningEffort !== rec.reasoningEffort;
@@ -478,12 +438,13 @@ export async function runRoutingReplay(
     empiricalCalibrationUsed: useEmpirical,
     golden: {
       totalCases: total,
-      before: beforeMetrics,
-      after: afterMetrics,
+      before: before.metrics,
+      after: after.metrics,
       cases: caseDiffs
     },
     historical: {
       totalFeedbackRuns: feedbackRuns.length,
+      unroutableCases: evaluatedFeedback.length - historicalCases.length,
       negativeRuns,
       positiveRuns,
       negativeRerouted,

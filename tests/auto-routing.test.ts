@@ -775,7 +775,7 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
     );
     expect(report.golden.after.scenarioMatchRate).toBeGreaterThanOrEqual(0.9);
     expect(report.golden.after.overthinkingWasteRate).toBeLessThan(
-      report.golden.before.overthinkingWasteRate
+      report.golden.before.overthinkingWasteRate!
     );
     expect(report.golden.after.overthinkingWasteRate).toBe(0);
     expect(report.golden.after.invalidModelRate).toBe(0);
