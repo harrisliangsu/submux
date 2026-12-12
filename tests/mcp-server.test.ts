@@ -4,7 +4,7 @@ import path from "node:path";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdapterRegistry, type BackendAdapter } from "../src/adapters/types.js";
 import { createDaemonServer, type DaemonServer } from "../src/daemon/server.js";
 import { DaemonClient } from "../src/mcp/daemon-client.js";
@@ -127,7 +127,7 @@ async function setupMcpHarness(options: {
     await daemon.stop("manual");
   });
 
-  return { dataDir, daemon, daemonClient, client, gates };
+  return { dataDir, daemon, daemonClient, client, gates, adapters };
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
@@ -249,6 +249,55 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     const mismatch = await submit("item-1", "different work");
     expect(mismatch.isError).toBe(true);
     expect(daemon.scheduler.listRuns()).toHaveLength(2);
+  });
+
+  it("skips backend discovery for advice and checkpoints and fetches requested catalogs once", async () => {
+    const { client, daemonClient, adapters } = await setupMcpHarness();
+    await daemonClient.getConfig(); // Finish first-run profile seeding before counting requests.
+    const probe = vi.spyOn(adapters, "probeAll");
+    const status = async (args: Record<string, unknown>) =>
+      parseToolJson(await client.callTool({ name: "submux_status", arguments: args }));
+    const task = { prompt: "Find a function definition", permission: "read-only" };
+    expect(await status({ includeModels: false })).not.toHaveProperty("backends");
+    expect(await status({ task })).toHaveProperty("recommendation");
+    expect(await status({ planId: "missing" })).toHaveProperty("checkpoint.action", "not_found");
+    expect(probe).not.toHaveBeenCalled();
+    expect(await status({})).toHaveProperty("backends.codex.available", true);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(await status({ task, includeModels: true })).toHaveProperty("backends.codex.available", true);
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps queued and running work in status while leaving finished history in the UI", async () => {
+    const { client, daemonClient, dataDir, gates } = await setupMcpHarness();
+    const config = await daemonClient.getConfig();
+    config.concurrency.maxConcurrent = 1;
+    await daemonClient.saveConfig(config);
+    const launch = async (prompt: string) => parseToolJson<{ run: { runId: string } }>(await client.callTool({
+      name: "submux_run", arguments: { prompt, cwd: dataDir, profile: "research", async: true }
+    })).run.runId;
+    const finished = await launch("finished");
+    expect((await daemonClient.waitRuns({ runIds: [finished], until: "all", waitMs: 3000 })).done).toBe(true);
+    const gate = createDeferred<RunExecutionResult>();
+    gates.set("active", gate);
+    const running = await launch("active");
+    const queued = await launch("queued");
+    try {
+      const light = await daemonClient.getSnapshot({ view: "status", includeModels: false });
+      expect(light.runs.map(r => r.runId).sort()).toEqual([running, queued].sort());
+      expect(light.concurrency).toMatchObject({ running: 1, queued: 1 });
+      expect(light.sessions).toEqual([]);
+      for (const field of ["backends", "capabilities", "decisionTools"]) expect(light).not.toHaveProperty(field);
+      const full = await daemonClient.getSnapshot();
+      expect(full.runs).toHaveLength(3);
+      expect(full.sessions).toHaveLength(3);
+      expect(full.backends?.codex?.available).toBe(true);
+      expect(full.capabilities).toBeDefined();
+      expect(full.decisionTools).toBeDefined();
+    } finally {
+      gate.resolve({ resultText: "ok" });
+      await daemonClient.waitRuns({ runIds: [running, queued], until: "all", waitMs: 3000 });
+    }
   });
 
   it("supports submux_status, submux_run, submux_wait (until: any | all), and submux_cancel", async () => {
