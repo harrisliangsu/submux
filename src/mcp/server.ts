@@ -37,7 +37,8 @@ import {
   type RunStreamEvent
 } from "../shared/types.js";
 import { DelegationTaskSchema, delegationGuide, planCheckpoint, recommendDelegation } from "./delegation.js";
-import { WaveItemSchema, dispatchWave } from "./wave.js";
+import { MAX_WAVE_RUNS, WaveItemSchema, dispatchWave } from "./wave.js";
+import { runNextAction } from "./delivery.js";
 import { DaemonClient } from "./daemon-client.js";
 
 export const SUBMUX_APP_RESOURCE_URI = "ui://submux/app.html";
@@ -94,10 +95,10 @@ function createFallbackAppHtml(): string {
 </html>`;
 }
 
-type RunPage = RunRecord & { nextResultOffset?: number };
+type RunPage = RunRecord & { nextAction: ReturnType<typeof runNextAction>; nextResultOffset?: number };
 
 function resultPage(run: RunRecord, offset = 0): RunPage {
-  const copy: RunPage = { ...run };
+  const copy: RunPage = { ...run, nextAction: runNextAction(run) };
   const text = run.resultText;
   if (text !== undefined && (offset || text.length > MAX_INLINE_TEXT_CHARS)) {
     let end = Math.min(text.length, offset + MAX_INLINE_TEXT_CHARS);
@@ -121,7 +122,7 @@ function formatRunResult(payload: Record<string, unknown> & { runs?: RunPage[]; 
   if (Buffer.byteLength(JSON.stringify(payload)) <= MAX_TOOL_RESULT_BYTES) return formatSuccess(payload);
   const { runs, run, plan, plans, session: _session, sessions: _sessions, ...status } = payload;
   const receipt = (r: RunPage) => ({
-    runId: r.runId, sessionId: r.sessionId, status: r.status, stepId: r.stepId, planId: r.planId
+    runId: r.runId, sessionId: r.sessionId, status: r.status, nextAction: r.nextAction, stepId: r.stepId, planId: r.planId
   });
   const compact = {
     ...status, truncated: true,
@@ -701,7 +702,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Status",
       description:
-        "Inspect submux enabled state, triggerMode (explicit/auto), routing policy (rules/smart, unmatchedPolicy, hostRole), enabled routing rules, backend model catalogs, concurrency usage, and active/queued runs.",
+        "Get delegation advice with cwd and task, or the next checkpoint with planId. Inspect enabled state, triggerMode, routing, concurrency, runs and optional backend catalogs. Does not launch work.",
       inputSchema: {
         task: DelegationTaskSchema.optional().describe("Get a local recommendation for direct work, one assignment or a plan. Include cwd for scope checks."),
         planId: z.string().trim().min(1).max(96).optional().describe("Inspect next steps, dependencies and result references for this plan."),
@@ -834,7 +835,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Run",
       description:
-        "Dispatch a new subagent task, resume an existing session, or sync declarative Plan / rolling-wave planPatch updates (op='sync_plan') through the local submux concurrency scheduler.",
+        "Dispatch a new subagent task, resume an existing session, or sync declarative Plan / rolling-wave planPatch updates (op='sync_plan') through the local scheduler. Follow each run.nextAction and verify deliverables before accepting.",
       inputSchema: {
         op: z
           .enum(["run", "sync_plan"])
@@ -842,7 +843,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .describe(
             "Operation mode: 'run' (default, dispatches a subagent run with optional piggybacked plan/planPatch) or 'sync_plan' (updates Plan/Host step status or applies planPatch without spawning a subagent)."
           ),
-        runs: z.array(WaveItemSchema).min(1).max(12).optional().describe(
+        runs: z.array(WaveItemSchema).min(1).max(MAX_WAVE_RUNS).optional().describe(
           "Dispatch independent steps in order under one plan. Set a unique requestId for the wave. Keep items in the same order on retry. Defaults to one shared 120s wait unless async or waitMs is set."
         ),
         requestId: RequestIdSchema.optional().describe(
@@ -1125,7 +1126,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Wait",
       description:
-        "Wait for one or more runs (by runIds, batchId, or planId) until all or any reach a terminal state. Never acquires concurrency slots; cancelling this call only stops waiting and never cancels background runs.",
+        "Wait for one or more runs (by runIds, batchId, or planId) until all or any reach a terminal state. Check each nextAction even if done. Cancelling the wait leaves background runs active.",
       inputSchema: {
         resultOffset: z.number().int().nonnegative().optional().describe(
           "Resume a single run's resultText with its nextResultOffset. Use 0 for a fresh page after a compact receipt."

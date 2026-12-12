@@ -11,8 +11,10 @@ Detailed reference for everything `submux` provides. For a high-level overview, 
 - **Trigger Mode (`triggerMode`)**
   - `explicit`: Host agents delegate only when the user explicitly requests an external subagent / `submux`.
   - `auto`: Host agents may autonomously delegate well-scoped subtasks (parallel read-only audits, multi-file implementations, test verification). The live `delegationGuide` describes the direct-work threshold. See [task previews and plan checkpoints](reference.md#delegation-retries-and-follow-ups).
+  - The host verifies the outcome even when a process reports success. [Per-run advice](reference.md#checking-delivery) distinguishes empty results, missing edits, unclaimed files and evidence gaps.
 - **Routing Mode (`routing.mode`)**
   - `smart` (**Smart Routing**): Dynamically classifies the task into a scenario (`coding | review | research | testing`) and complexity (`low | medium | high | extreme`), filters the 3-layer Candidate Pool, scores combinations quantitatively, and enforces least-privilege scenario permissions (`review`/`research` → `read-only`, `coding` → `workspace-write`, `testing` → `workspace-exec`).
+  - Local classification recognizes whole-task prohibitions such as “do not change any files” and explicit repair instructions after a problem description. A later request to test the fix can accompany a coding task. Preserve an explicit permission limit when dispatching.
   - `rules` (**Routing Table**): Matches enabled static rules (`coding`, `review`, `research`, `testing`, or custom user rules). When no rule matches, `routing.unmatchedPolicy` applies:
     - `smart`: Fall back to Smart Routing dynamically.
     - `default`: Use `defaults` (`backend`, `model`, `reasoningEffort`), editable directly inline in the Console.

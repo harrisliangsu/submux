@@ -176,9 +176,16 @@ function primaryActivity(text: string): TaskScenario | undefined {
   if (/^(?:(?:write|produce|give|provide)\s+(?:(?:a|an|the|read[- ]only|code|security|brief|detailed)\s+)*(?:review|audit)\b|(?:写|给|提供)(?:一份|个)?(?:只读)?(?:代码)?(?:审查|审计|评审))/i.test(lead)) return "review";
   if (
     /^(?:只读|read[- ]only)/i.test(lead) ||
-    /不改代码|禁止写文件|不要修改(?:任何)?(?:代码|文件)|do not modify(?:\s+(?:files|code|anything))?(?:[.!;,]|$)/i.test(text)
+    /不改代码|禁止写文件|不要(?:修改|改动|编辑)(?:任何)?(?:代码|文件)|\bdo not modify(?:[.!;,]|$)/i.test(text) ||
+    /\b(?:do not|don't|never) (?:edit|change|modify) (?:any )?(?:files?|code|anything)\s*(?:[.!?,;]|$)/i.test(text)
   ) {
     return /审查|审计|评审|\b(?:review|audit)\b/i.test(text) ? "review" : "research";
+  }
+  // A problem statement can precede the instructions. Match a requested fix
+  // at a clause boundary, not a mention such as "explain how to fix ...".
+  const repair = /(?:^|[.,;!?\n]|\b(?:and|then)\b)\s*(?:please\s+)?(?:implement|apply|make)\s+(?:(?:the|a|an|clean|minimal|necessary|appropriate)\s+){0,3}(?:fix(?:es)?|patch(?:es)?)\b/i;
+  if (repair.test(text) || /(?:^|[，。；\n])\s*(?:请)?修复(?:这些|此|该)?(?:问题|故障|缺陷)/.test(text)) {
+    return "coding";
   }
   if (/^(?:解释|梳理|调研|分析|读一下|列出|查一下|查找|定位|(?:find|inspect|look up|explain|trace|research|investigate|analy[sz]e|locate|where is)\b)/i.test(lead)) {
     const edits = /(?:并且?|然后|再|后)(?:修|改|实)|\b(?:and|then)\s+(?:fix|change|modify|implement|update|patch)\b/i.test(text);

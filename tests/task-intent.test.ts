@@ -88,6 +88,21 @@ describe("local task intent classification", () => {
     }
   }
 
+  it.each([
+    ["Read the imports. Do not change any files. List each public method.", "research"],
+    ["Read modules. Don't edit files. Report missing exports.", "research"],
+    ["Explain how to implement a fix, without editing files.", "research"],
+    ["Investigate why tests fail. Do not implement fixes.", "research"],
+    ["Investigate how to repair the module and make no fixes.", "research"],
+    ["Two totals differ. Investigate rounding, implement fixes and add tests.", "coding"],
+    ["发票结果有误。定位原因，修复问题并补充测试。", "coding"],
+    ["Review the implementation. Do not change files.", "review"],
+    ["Implement a client. Do not change files under tests/.", "coding"],
+    ["Run the tests. Do not edit the fixtures.", "testing"]
+  ])("distinguishes the requested outcome for %s", (prompt, scenario) => {
+    expect(classifyPromptByRules(prompt).scenario).toBe(scenario);
+  });
+
   it("distinguishes an overall read-only request from a file-specific exclusion", () => {
     expect(classifyPromptByRules("请只读分析这组单测为何失败。").scenario).toBe("research");
     expect(classifyPromptByRules("Implement pagination. Do not modify tests.").scenario).toBe("coding");
