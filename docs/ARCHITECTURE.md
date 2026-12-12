@@ -268,13 +268,17 @@ export interface BackendAdapter {
 ### 1. 模型可见工具（仅 5 个，极简容错 Schema）
 | 工具名 | 用途 | 关键参数 |
 |---|---|---|
-| `submux_status` | 查触发策略、运行占用、分工建议和计划下一步 | `includeModels?`、`cwd?`、`task?`、`planId?` |
+| `submux_status` | 查触发策略、运行占用、分工建议和计划下一步 | `brief?`、`includeModels?`、`cwd?`、`task?`、`planId?` |
 | `submux_run` | 派发新任务或续接已有会话 | `prompt`、`cwd`、`profile?`、`model?`、`reasoningEffort?`、`permission?`、`sessionId?`、`batchId?`、`async?`、`waitMs?`、`timeoutMs?` |
 | `submux_wait` | 等待单任务或批次（`until: "all" \| "any"`） | `runIds?`、`batchId?`、`until?`、`waitMs?` |
 | `submux_cancel` | 显式停止/取消排队中或运行中的任务 | `runId` |
 | `submux_open_ui` | 打开交互控制台（`{}` 空参可开），声明 `ui://submux/app.html` 与 `entrypoints: [aux_pane, global]` | `view?`、`runId?` |
 
 [配对评测](../benchmarks/README.md)在独立数据目录运行，采集宿主、子任务和判分结果。发布样本只保留固定字段。离线核算和跨版本比较共用计分函数，未知用量不计为零。受控探测实验走实际守护进程和回环 HTTP，模拟适配器固定返回时间，单独验证首个回执、实际启动次数和诊断清单。
+
+三组评测分别记录宿主单独执行、允许自主委派和用户明确要求委派的结果。评测只在临时插件进程订阅 `submux.delegation`，读取固定事件名，区分 MCP 握手、有效请求、分工建议、提交和等待。守护进程接收任务后，调度器在运行结束时记录从开始执行到适配器首次登记子进程的 `timing.processStartMs`。零表示同一毫秒，空值表示未观察到登记，字段缺失表示证据未知。宿主工具调用、进程登记、任务完成、最终行为判分和新增测试各自独立计数。
+
+单任务提交成功后，如果内联等待出错，MCP 返回原任务 ID 与会话 ID，保留错误标记和 `phase: "wait"`。宿主可以直接查原任务，避免再次提交写操作。
 
 宿主在派发前可用 `submux_status` 做本地预判。[分工建议](../src/mcp/delegation.ts) 复用内置分类器、仓库规模与写路径归一化逻辑。只有宿主确认独立、作用域互不重叠且存在空闲槽位时才建议并行。实际派发仍由守护进程核对权限、工作区锁与并发上限。已有计划的下一波按步骤状态、依赖和验收结果计算，结果引用通过运行 ID 交接。查询不会启动或重试任务。
 

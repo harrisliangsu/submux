@@ -73,6 +73,12 @@ node dist/cli/index.js init --target antigravity --local
 
 ---
 
+### Noninteractive Antigravity trials
+
+A successful plugin handshake does not establish permission to call a tool. [Antigravity CLI permissions](https://antigravity.google/docs/permissions/?app=antigravity) normally ask before MCP calls. In a noninteractive run, check `denied_actions` even when the host exits successfully. Look for the server name exposed by the installed plugin. We observed `submux_submux` on CLI 1.5.30.
+
+For a trusted, disposable benchmark account, `submux bench run composite --with-explicit --allow-submux-tools` passes three exact grants via session-only `--settings` to each isolated plugin arm. They cover `mcp(submux_submux/submux_status)`, `mcp(submux_submux/submux_run)` and `mcp(submux_submux/submux_wait)`. The run grant permits real worker launches, local writes and quota consumption within the trial policy. The control gets no grants. The flag defaults off. Neither installation nor the trial changes global permissions. Other CLI versions or bindings can expose different names. Check the observed calls in the [report](../benchmarks/README.md).
+
 ## 2. Codex / Codex CLI
 
 ```bash

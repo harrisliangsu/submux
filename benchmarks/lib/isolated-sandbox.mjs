@@ -1,5 +1,6 @@
 // Separate CLI settings, plugins and run state. Host filesystem access still
 // follows the host CLI's permissions. Use a disposable benchmark account.
+import { observeMcp, readMcpStages } from "./mcp-observer.mjs";
 import { createHash } from "node:crypto";
 import { probeDaemonHealth, readDaemonLock, requestDaemonShutdown } from "../../dist/daemon/lifecycle.js";
 import { DaemonClient } from "../../dist/mcp/daemon-client.js";
@@ -139,6 +140,7 @@ export function createIsolatedSandbox({
   strategy = "balanced",
   hostRole = "sub-full",
   maxConcurrent = 4,
+  traceMcp = false,
   macosKeychain = false,
   realHome = os.homedir()
 }) {
@@ -155,14 +157,14 @@ export function createIsolatedSandbox({
       fs.mkdirSync(path.join(homeDir, "Library"));
       fs.symlinkSync(keychains, path.join(homeDir, "Library", "Keychains"), "dir");
     }
-    return configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome });
+    return configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp });
   } catch (error) {
     fs.rmSync(homeDir, { recursive: true, force: true });
     throw error;
   }
 }
 
-function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome }) {
+function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp }) {
 
   const inherited = ["PATH", "LANG", "LC_ALL", "TERM", "TMPDIR", "TMP", "TEMP", "SystemRoot",
     "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy",
@@ -255,6 +257,7 @@ function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realH
   return {
     mode,
     homeDir,
+    stageFile: traceMcp && submuxHome ? observeMcp(homeDir, submuxHome) : null,
     submuxHome,
     codexHome,
     env,
@@ -323,6 +326,7 @@ export async function runIsolatedAgyTask({
   sandbox,
   hostModel = "gemini-4-neon-high",
   timeoutMs = 420_000,
+  allowSubmuxTools = false,
   maxZeroTokenRetries = 2,
   cooldownBeforeMs = 3_000
 }) {
@@ -338,6 +342,7 @@ export async function runIsolatedAgyTask({
       cwd,
       sandbox,
       hostModel,
+      allowSubmuxTools,
       timeoutMs: Math.max(1, timeoutMs - (Date.now() - started))
     });
     const backoffMs = (zeroTokenRetries + 1) * 8_000;
@@ -366,10 +371,16 @@ async function runIsolatedAgyTaskOnce({
   cwd,
   sandbox,
   hostModel = "gemini-4-neon-high",
+  allowSubmuxTools = false,
   timeoutMs = 420_000
 }) {
   const startedAtMs = Date.now();
+  // Session-only grants for the isolated plugin's namespaced server. Never
+  // expand to other tools, the host account or a blanket permission bypass.
+  const allow = ["status", "run", "wait"].map(name => "mcp(submux_submux/submux_" + name + ")");
   const args = [
+    ...(allowSubmuxTools && sandbox.mode === "treatment"
+      ? ["--settings", JSON.stringify({ permissions: { allow } })] : []),
     "--mode",
     "auto",
     "--output-format",
@@ -458,7 +469,7 @@ async function runIsolatedAgyTaskOnce({
   const stepUsages = [];
   let agentTurns = 0;
   let hostToolCalls = 0;
-  const toolEvents = { status: 0, run: 0, wait: 0, cancel: 0, failed: 0, unnamed: 0 };
+  const toolEvents = { status: 0, run: 0, wait: 0, cancel: 0, failed: 0, unnamed: 0, deniedActions: 0, submuxDenied: 0 };
 
   for (const line of outcome.lines) {
     let evt;
@@ -476,10 +487,23 @@ async function runIsolatedAgyTaskOnce({
         hostToolCalls++;
         if (["ERROR", "FAILED"].includes(su.state)) toolEvents.failed++;
         if (!su.tool_name) toolEvents.unnamed++;
-        const name = String(su.tool_name).match(/(?:^|[_.:\/-])submux_(status|run|wait|cancel)$/)?.[1];
+        // agy can wrap an MCP invocation in call_mcp_tool. Inspect only the
+        // tool identity and denial marker, never log its arguments or errors.
+        const wrapper = su.tool_name === "call_mcp_tool";
+        let params = su.tool_info?.parameters;
+        if (wrapper && typeof params === "string") {
+          try { params = JSON.parse(params); } catch { params = null; }
+        }
+        const tool = wrapper ? params?.ToolName ?? params?.toolName ?? params?.tool_name : su.tool_name;
+        const name = String(tool).match(/(?:^|[_.:\/-])submux_(status|run|wait|cancel)$/)?.[1];
         if (name) toolEvents[name]++;
+        if (name && ["ERROR", "FAILED"].includes(su.state) &&
+            /permission.*denied|denied.*permission/i.test(JSON.stringify(su.tool_info?.error))) {
+          toolEvents.submuxDenied++;
+        }
       }
     } else if (evt.event === "result" && evt.result) {
+      if (Array.isArray(evt.result.denied_actions)) toolEvents.deniedActions = evt.result.denied_actions.length;
       resultStatus = evt.result.status ?? null;
       responseText = evt.result.response ?? "";
       if (evt.result.usage) {
@@ -586,10 +610,17 @@ async function runIsolatedAgyTaskOnce({
   const subagentUsage = sumCanonicalUsages(subagentRuns.map((r) => r.usage));
   const combinedUsage = sumCanonicalUsages([hostUsage, subagentUsage]);
 
+  const hostCompleted = outcome.code === 0 && resultStatus === "SUCCESS" && !outcome.timedOut;
+  const hostOutcome = outcome.timedOut ? "timeout" :
+    hostCompleted ? (String(responseText).trim() ? "answered" : "empty") :
+    outcome.code === -1 ? "launch_error" :
+    !agentTurns && !hostToolCalls ? "no_activity" : "interrupted";
   return {
+    mcpStages: readMcpStages(sandbox.stageFile),
+    hostOutcome,
     startedAtMs,
     exitCode: outcome.code,
-    hostCompleted: outcome.code === 0 && resultStatus === "SUCCESS" && !outcome.timedOut,
+    hostCompleted,
     timedOut: outcome.timedOut,
     wallMs,
     resultStatus: outcome.timedOut ? "TIMED_OUT" : (resultStatus ?? (outcome.code === 0 ? "SUCCESS" : "ERROR")),

@@ -1,0 +1,45 @@
+{
+  "version": "0.14.0",
+  "buildSha256": "e23882d0aab9f852f8767db9e1a350aea9f6652403129f92845135b60def2c4c",
+  "id": "C2",
+  "hostModel": "gemini-4-neon-high",
+  "strategy": "balanced",
+  "hostRole": "sub-full",
+  "maxConcurrent": 4,
+  "timeoutMs": 480000,
+  "maxZeroTokenRetries": 0,
+  "macosKeychain": false,
+  "runtime": {
+    "revision": "composite-api-v2",
+    "harnessSha256": "da8219a2429840362e438c6548d05fab75e820dc7409c3a126eba201f10cbf09",
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "22.24.0",
+    "agy": "1.5.30",
+    "codex": "0.177.3",
+    "catalogSha256": "a28716fa42bda9a6f258059f09be9b11f2db3e9059525885297c23d6d2ca8749",
+    "macosKeychain": false,
+    "empiricalCalibration": false,
+    "ids": [
+      "C2"
+    ]
+  },
+  "mode": "worker",
+  "delegatedRuns": 1,
+  "workerStatus": "timed_out",
+  "backend": "codex",
+  "processStartMs": 2,
+  "wallMs": 426030,
+  "timedOut": true,
+  "observedTokens": null,
+  "workspaceChanged": true,
+  "sourceFiles": 0,
+  "testFiles": 4,
+  "checks": [
+    0,
+    13
+  ],
+  "tests": {
+    "ok": false
+  }
+}

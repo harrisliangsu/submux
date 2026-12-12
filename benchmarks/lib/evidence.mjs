@@ -1,7 +1,8 @@
 // A closed public format. Never copy prompts, patches, plans, error text or paths.
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { AUTO_ROUTING_STRATEGIES, HOST_ROLES } from "../../dist/shared/schema.js";
+import { stages } from "./mcp-observer.mjs";
+import { AUTO_ROUTING_STRATEGIES, HOST_ROLES, RUN_STATUSES } from "../../dist/shared/schema.js";
 import { resolveModelPricing } from "./isolated-sandbox.mjs";
 
 const count = z.int().nonnegative();
@@ -11,12 +12,17 @@ const tokens = z.tuple([count, count, count]).nullable();
 const model = z.string().refine(name => name === "unknown" || !!resolveModelPricing(name));
 const child = z.object({
   model, tokens, enqueuedMs: count.nullable(), startedMs: count.nullable(), finishedMs: count.nullable(),
-  firstEventMs: count.nullable()
+  firstEventMs: count.nullable(), status: z.enum(RUN_STATUSES).optional(),
+  processStartMs: count.nullable().optional()
 });
 const arm = z.object({
   wallMs: count, timedOut: z.boolean(), hostCompleted: z.boolean().nullable(),
   agentTurns: count.nullable(), hostToolCalls: count.nullable(), workspaceChanged: z.boolean().nullable(),
-  toolEvents: z.object({ status: count, run: count, wait: count, cancel: count, failed: count, unnamed: count }).nullable(),
+  toolEvents: z.object({ status: count, run: count, wait: count, cancel: count, failed: count, unnamed: count,
+    deniedActions: count.optional(), submuxDenied: count.optional() }).nullable(),
+  hostOutcome: z.enum(["timeout", "answered", "empty", "launch_error", "no_activity", "interrupted"]).optional(),
+  mcpStages: z.object(Object.fromEntries(stages.map(k => [k, count]))).nullish(),
+  writes: z.object({ sourceFiles: count, testFiles: count, testsOk: z.boolean(), testsPassed: count.nullable() }).nullish(),
   usageIncomplete: z.boolean().nullable(), retryMs: count, retries: count,
   delegatedRunCount: count, hostTokens: tokens, childTokens: z.array(child),
   checks: z.tuple([count, count.positive()]).optional(), gradeError: z.boolean().optional(),
@@ -24,19 +30,18 @@ const arm = z.object({
 });
 const task = z.string().regex(/^(C[123]|(?:astropy__astropy|matplotlib__matplotlib|mwaskom__seaborn|pydata__xarray|scikit-learn__scikit-learn|django__django|sympy__sympy|sphinx-doc__sphinx|pytest-dev__pytest|pylint-dev__pylint|psf__requests|pallets__flask)-\d+)$/);
 const pair = z.object({
-  id: task, order: z.union([z.tuple([z.literal("control"), z.literal("treatment")]),
-    z.tuple([z.literal("treatment"), z.literal("control")])]),
-  control: arm, treatment: arm
+  id: task, order: z.array(z.enum(["control", "treatment", "explicit"])).min(2).max(3),
+  control: arm, treatment: arm, explicit: arm.optional()
 });
 const runtime = z.object({
   revision: z.enum(["composite-api-v2", "swebench-verified-v1"]), harnessSha256: hash,
   platform: z.enum(["darwin", "linux", "win32"]), arch: z.enum(["arm64", "x64", "arm", "ia32", "riscv64"]),
   node: version, agy: version.nullable(), codex: version.nullable(),
-  catalogSha256: hash.nullable(), macosKeychain: z.boolean(), empiricalCalibration: z.literal(false),
+  catalogSha256: hash.nullable(), allowSubmuxTools: z.boolean().optional(), macosKeychain: z.boolean(), empiricalCalibration: z.literal(false),
   ids: z.array(task), datasetSha256: hash.optional(), harnessVersion: version.optional()
 });
 const evidence = z.object({
-  format: z.literal("submux.bench.v1"),
+  format: z.enum(["submux.bench.v1", "submux.bench.v2"]),
   suite: z.enum(["composite", "swebench"]),
   source: z.enum(["run", "regrade", "archive"]),
   stage: z.enum(["baseline", "intermediate", "experiment"]).optional(),
@@ -72,6 +77,7 @@ function project(entry, suite, official, id, archived = false) {
   return {
     wallMs: entry.wallMs, timedOut: entry.timedOut, hostCompleted: entry.hostCompleted ?? null,
     agentTurns: entry.agentTurns ?? null, hostToolCalls: entry.hostToolCalls ?? null,
+    hostOutcome: entry.hostOutcome, mcpStages: entry.mcpStages, writes: entry.writes,
     toolEvents: entry.toolEvents ?? null, workspaceChanged: entry.workspaceChanged ?? null,
     usageIncomplete: entry.usageIncomplete ?? null, retryMs: entry.retryMs ?? 0, retries: entry.zeroTokenRetries ?? 0,
     delegatedRunCount: entry.delegatedRunCount,
@@ -79,7 +85,7 @@ function project(entry, suite, official, id, archived = false) {
     childTokens: (archived ? entry.childTokens : entry.subagentRuns).map(c => ({
       model: priced(c.model), tokens: archived ? c.tokens : triple(c.usage),
       enqueuedMs: c.enqueuedMs ?? null, startedMs: c.startedMs ?? null, finishedMs: c.finishedMs ?? null,
-      firstEventMs: c.timing?.firstEventMs ?? null
+      firstEventMs: c.timing?.firstEventMs ?? null, status: c.status, processStartMs: c.timing?.processStartMs
     })),
     ...(suite === "composite" ? { checks: counts, gradeError: entry.grade?.score === "grade_error" } :
       { patchBytes: entry.patchBytes, resolved: entry.resolved,
@@ -95,13 +101,28 @@ function validate(input) {
   if (config.protocol && (!same(config.protocol.ids, ids) || !config.protocol.revision.startsWith(suite + "-"))) {
     throw new Error("Protocol does not match the completed sample.");
   }
+  const three = record.format === "submux.bench.v2";
+  if (three && (suite !== "composite" || !config.protocol)) throw new Error("Three arms require the composite protocol.");
+  const expected = three ? ["control", "treatment", "explicit"] : ["control", "treatment"];
   for (const row of pairs) {
+    if (three !== !!row.explicit || row.order.length !== expected.length || expected.some(k => !row.order.includes(k))) {
+      throw new Error("Incomplete benchmark arm order.");
+    }
     if (row.control.delegatedRunCount) throw new Error("Control unexpectedly delegated.");
-    for (const a of [row.control, row.treatment]) {
+    for (const name of expected) {
+      const a = row[name];
+      if (three && (a.retries || !a.hostOutcome || (name === "control" && a.mcpStages != null) ||
+          a.timedOut !== (a.hostOutcome === "timeout") ||
+          a.hostCompleted !== ["empty", "answered"].includes(a.hostOutcome))) {
+        throw new Error("Invalid three-arm observations.");
+      }
       if (a.childTokens.length !== a.delegatedRunCount || (a.hostCompleted && a.timedOut) || a.retryMs > a.wallMs) {
         throw new Error("Inconsistent run observations.");
       }
       if (suite === "composite") {
+        if (a.resolved !== undefined || a.patchBytes !== undefined || a.graderError !== undefined) {
+          throw new Error("Unexpected patch grade in composite sample.");
+        }
         const total = { C1: 12, C2: 13, C3: 6 }[row.id];
         if (!a.checks || a.checks[1] !== total || a.checks[0] > total) throw new Error("Invalid composite checks.");
       } else if (row.id.startsWith("C") || a.resolved === undefined || a.patchBytes === undefined ||
@@ -116,13 +137,14 @@ export function normalize(input) {
   const suite = { "isolated-swebench-verified": "swebench", "isolated-multi-module-composite": "composite" }[input.suite];
   if (!suite || !Array.isArray(input.tasks)) throw new Error("Expected a completed benchmark report or public sample.");
   return validate({
-    format: "submux.bench.v1", suite, source: input.regradedAt ? "regrade" : "run",
+    format: input.config?.withExplicit ? "submux.bench.v2" : "submux.bench.v1", suite, source: input.regradedAt ? "regrade" : "run",
     version: input.submuxVersion ?? null, buildSha256: input.buildSha256 ?? null, config: settings(input.config),
     pairs: input.tasks.map(row => {
       const id = suite === "composite" ? row.taskId : row.instanceId;
       return { id, order: row.executionOrder,
         control: project(row.control, suite, input.summary?.control?.officialHarnessReport, id),
-        treatment: project(row.treatment, suite, input.summary?.treatment?.officialHarnessReport, id) };
+        treatment: project(row.treatment, suite, input.summary?.treatment?.officialHarnessReport, id),
+        ...(row.explicit ? { explicit: project(row.explicit, suite, null, id) } : {}) };
     })
   });
 }

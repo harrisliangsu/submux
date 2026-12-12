@@ -13,8 +13,8 @@ import {
 import { protocol } from "./lib/protocol.mjs";
 
 const [id, ...flags] = process.argv.slice(2);
-if (!["C2", "C3"].includes(id) || flags.some(f => !["--dry-run", "--macos-keychain"].includes(f))) {
-  throw new Error("Usage: node benchmarks/write-trial.mjs C2|C3 [--dry-run] [--macos-keychain]");
+if (!["C2", "C3"].includes(id) || flags.some(f => !["--dry-run", "--macos-keychain", "--worker"].includes(f))) {
+  throw new Error("Usage: node benchmarks/write-trial.mjs C2|C3 [--worker] [--dry-run] [--macos-keychain]");
 }
 const opts = {
   hostModel: "gemini-4-neon-high", strategy: "balanced", hostRole: "sub-full",
@@ -55,12 +55,64 @@ function inspect(cwd, responseText) {
   }
 }
 
+// A positive control for the transport and executor, outside the host comparison.
+// Use the installed binding. Submit once, then poll only the accepted run.
+async function worker(sandbox, cwd) {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
+  const plugin = path.join(sandbox.homeDir, ".gemini/config/plugins/submux/mcp_config.json");
+  const { command, args } = JSON.parse(fs.readFileSync(plugin, "utf8")).mcpServers.submux;
+  const client = new Client({ name: "worker-trial", version: SUBMUX_VERSION });
+  const start = Date.now();
+  const deadline = start + opts.timeoutMs;
+  const call = async (name, input) => {
+    const reply = await client.callTool({ name, arguments: input }, undefined, {
+      timeout: Math.max(1, Math.min(deadline - Date.now(), 60000))
+    });
+    if (reply.isError) throw new Error(name + " failed in the worker trial");
+    return JSON.parse(reply.content[0].text);
+  };
+  try {
+    await client.connect(new StdioClientTransport({ command, args, cwd, env: sandbox.env, stderr: "ignore" }));
+    const input = { prompt: task.prompt, permission: "workspace-write" };
+    const advice = await call("submux_status", { cwd, brief: true, task: { ...input, explicit: true } });
+    if (advice.recommendation?.action !== "single") throw new Error("Single delegation unavailable");
+    const accepted = await call("submux_run", { ...input, cwd, requestId: "worker-" + id, async: true,
+      timeoutMs: opts.timeoutMs });
+    const runId = accepted.run.runId;
+    let run = accepted.run;
+    while (["queued", "running"].includes(run.status) && deadline - Date.now() > 100) {
+      const result = await call("submux_wait", {
+        runIds: [runId], waitMs: Math.min(30000, deadline - Date.now() - 50)
+      });
+      run = result.runs.find(r => r.runId === runId);
+    }
+    const state = JSON.parse(fs.readFileSync(path.join(sandbox.submuxHome, "state.json"), "utf8"));
+    const rows = Object.values(state.runs);
+    const record = rows.find(r => r.runId === runId);
+    return {
+      mode: "worker", delegatedRuns: rows.length, workerStatus: run.status, backend: record?.backend,
+      processStartMs: record?.timing?.processStartMs, wallMs: Date.now() - start,
+      timedOut: Date.now() >= deadline || ["queued", "running", "timed_out"].includes(run.status),
+      observedTokens: record?.usage ? record.usage.inputTokens + record.usage.outputTokens : null
+    };
+  } finally {
+    await client.close();
+  }
+}
+
 async function run() {
   const runtime = protocol("composite", opts, [id]);
   const sandbox = createIsolatedSandbox({ mode: "treatment", label: "trial-" + id, ...opts });
   let cwd, stopped = false;
   try {
     cwd = createCompositeWorkspace("trial-" + id);
+    if (flags.includes("--worker")) {
+      const result = await worker(sandbox, cwd);
+      await sandbox.cleanup();
+      stopped = true;
+      return { runtime, ...result, ...inspect(cwd, "") };
+    }
     verifySandboxPurity(sandbox);
     const r = await runIsolatedAgyTask({ prompt: task.prompt, cwd, sandbox, ...opts });
     await sandbox.cleanup();

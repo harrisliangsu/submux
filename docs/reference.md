@@ -21,9 +21,11 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench [report [FILE]] [--json]` | Recompute bundled [paired evaluations](../benchmarks/README.md) or a saved report offline. JSON output is an array. |
 | `submux bench compare BEFORE AFTER [--json]` | Compare builds under matching conditions, including control drift |
 | `submux bench export FILE --out PUBLIC.json` | Project a completed run onto the fixed public schema |
+| `submux bench delegation [--json]` | Audit real host calls, workers, delivered changes and elapsed times in the bundled three-arm trials offline |
+| `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench delivery [--json]` | Check intent, suggested waves, duplicate submissions and receipt evidence offline with Git and a scripted worker |
 | `submux bench probes [--json]` | Measure cold smart dispatch using local simulated adapters |
-| `submux bench run composite` or `submux bench run swebench` | Run live agents in temporary homes. Use `--dry-run` for selection only and `--help` for flags. |
+| `submux bench run composite` or `submux bench run swebench` | Run live agents in temporary homes. Use `--dry-run` for selection only. Composite trials accept `--with-explicit` for a third arm and `--allow-submux-tools` for [session-only approval](host-setup.md#noninteractive-antigravity-trials). |
 | `submux bench grade --out FILE [--dry-run]` | Validate saved predictions or regrade them with the official Docker harness |
 | `submux replay [--strategy economy\|fast\|balanced\|quality\|flagship] [--no-empirical] [--data-dir <dir>]` | Run quantitative Before → After routing replay across 16 golden cases and local feedback |
 
@@ -42,6 +44,10 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux_open_ui` | Open the SEP-1865 MCP App (`ui://submux/app.html`) in `aux_pane` or `global` sidebar view (accepts `{}`) |
 
 ### Delegation, retries and follow-ups
+
+- `submux_status({ brief: true, cwd, task })` gives the same recommendation, trigger mode and permission ceiling with focused routing information, capacity and scoped active IDs. Rules mode includes enabled profiles. A supplied `planId` adds its checkpoint. Omit `brief` to inspect full activity and guidance. An explicit `includeModels: true` always requests full status.
+- A single submission accepted before an inline wait fails returns `isError: true`, `phase: "wait"`, a bounded error and the original `run.runId` and `run.sessionId`. Use `submux_wait` with that run ID. The receipt describes acceptance and can predate completion. Cancelling a wait leaves the worker alone.
+- A finalized run's `timing.processStartMs` measures the delay from scheduler start to first adapter child PID registration. Zero is valid. Null means finalization saw no registration. An absent field supplies no evidence. A preparatory event can precede registration, and a registered process can still fail.
 
 - Use `submux_status({ includeModels: false })` to get policy and `delegationGuide` without the full catalog. On a configured daemon, these reads, task advice and plan checkpoints skip backend discovery by default. A fresh install can still probe to initialize profiles. Set `includeModels: true` to request the catalog with the same snapshot. If `upgradeDeferred` is true, the connected daemon is older. Let its work finish and close older clients so it can exit. The new proxy avoids keeping it alive and checks again on subsequent requests.
 - For local advice, add `task: { prompt, permission?, targetPaths?, writePaths?, independentPaths?, independentReview?, explicit? }` and `cwd`. Supply `explicit: true` only when the user requested delegation. With `task` or `planId`, catalogs default to off. Set `includeModels: true` to probe. The built-in rules and bounded repository inspection do not invoke external classifiers.

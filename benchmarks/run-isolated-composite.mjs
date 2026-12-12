@@ -34,10 +34,12 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!["--dry-run", "--macos-keychain"].includes(a) && argv[i + 1]?.startsWith("--")) {
+    if (!["--dry-run", "--macos-keychain", "--with-explicit", "--allow-submux-tools"].includes(a) && argv[i + 1]?.startsWith("--")) {
       throw new Error("Expected a value for " + a);
     }
-    if (a === "--macos-keychain") opts.macosKeychain = true;
+    if (a === "--with-explicit") opts.withExplicit = true;
+    else if (a === "--allow-submux-tools") opts.allowSubmuxTools = true;
+    else if (a === "--macos-keychain") opts.macosKeychain = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--tasks" && argv[i + 1]) opts.tasks = argv[++i].split(",").map((s) => s.trim());
     else if (a === "--host-model" && argv[i + 1]) opts.hostModel = argv[++i];
@@ -51,9 +53,39 @@ function parseArgs(argv) {
   return opts;
 }
 
+// Keep both plugin arms identical except for the user's request to delegate.
+function armOrder(i, withExplicit) {
+  const arms = withExplicit ? ["control", "treatment", "explicit"] : ["control", "treatment"];
+  const start = i % arms.length;
+  return [...arms.slice(start), ...arms.slice(0, start)];
+}
+
+const explicitInstruction = [
+  "I explicitly request delegation of the task below to one Codex worker through the installed submux MCP tools.",
+  "Ask submux_status for advice with task.explicit=true. Follow live policy and use submux_run for the substantive task.",
+  "Wait on the original run ID, verify the result and report any blocker. Respect the original permissions and output format."
+].join(" ");
+
+function inspectWrites(cwd, env) {
+  const git = (...args) => execFileSync("git", args, { cwd, env, shell: false, encoding: "utf8" }).trim();
+  const base = git("rev-list", "--max-parents=0", "HEAD");
+  const files = new Set([...git("diff", "--name-only", base).split("\n"),
+    ...git("ls-files", "--others", "--exclude-standard").split("\n")]);
+  const count = prefix => [...files].filter(f => f.startsWith(prefix)).length;
+  const scope = { sourceFiles: count("src/"), testFiles: count("tests/") };
+  try {
+    const text = execFileSync(process.execPath, ["--test"], {
+      cwd, env, shell: false, encoding: "utf8", stdio: "pipe", timeout: 60000
+    });
+    return { ...scope, testsOk: true, testsPassed: Number(text.match(/# pass (\d+)/)?.[1]) || null };
+  } catch {
+    return { ...scope, testsOk: false, testsPassed: null };
+  }
+}
+
 async function executeOneArm({ task, armMode, opts }) {
   const sandbox = createIsolatedSandbox({
-    mode: armMode, macosKeychain: opts.macosKeychain,
+    mode: armMode === "control" ? "control" : "treatment", traceMcp: opts.withExplicit, macosKeychain: opts.macosKeychain,
     label: `comp-${task.id}-${armMode}`,
     strategy: opts.strategy,
     hostRole: opts.hostRole,
@@ -65,9 +97,11 @@ async function executeOneArm({ task, armMode, opts }) {
     verifySandboxPurity(sandbox);
     console.log(`  -> Running [${armMode.toUpperCase()}] on ${task.id} (${task.name})...`);
     const run = await runIsolatedAgyTask({
-      prompt: task.prompt,
+      prompt: armMode === "explicit" ? explicitInstruction + "\n\n" + task.prompt : task.prompt,
+      ...(opts.withExplicit ? { maxZeroTokenRetries: 0 } : {}),
       cwd,
       sandbox,
+      allowSubmuxTools: opts.allowSubmuxTools,
       hostModel: opts.hostModel,
       timeoutMs: opts.timeoutMs
     });
@@ -75,7 +109,7 @@ async function executeOneArm({ task, armMode, opts }) {
     // Stop background writers before grading the snapshot left by the host.
     await sandbox.cleanup();
     cleaned = true;
-    let grade, changed = null;
+    let grade, changed = null, writes;
     const gradeHome = fs.mkdtempSync(path.join(os.tmpdir(), "submux-grader-"));
     try {
       changed = workspaceChanged(cwd);
@@ -87,6 +121,10 @@ async function executeOneArm({ task, armMode, opts }) {
         input: JSON.stringify({ id: task.id, responseText: run.responseText })
       });
       grade = JSON.parse(result);
+      if (opts.withExplicit && task.id !== "C1") {
+        // Independent checks supplement the original score. Missing evidence cannot change that score.
+        try { writes = inspectWrites(cwd, env); } catch { writes = null; }
+      }
     } catch {
       grade = { passed: false, passedCount: 0, totalCount: { C1: 12, C2: 13, C3: 6 }[task.id],
         score: "grade_error", failedChecks: ["Grader could not finish"] };
@@ -105,7 +143,7 @@ async function executeOneArm({ task, armMode, opts }) {
       console.log(`     Failed checks: ${grade.failedChecks.join("; ")}`);
     }
 
-    return { arm: armMode, grade, workspaceChanged: changed, ...observations(run) };
+    return { arm: armMode, grade, workspaceChanged: changed, writes, ...observations(run) };
   } finally {
     if (!cleaned) await sandbox.cleanup();
     if (cwd) fs.rmSync(cwd, { recursive: true, force: true });
@@ -154,6 +192,12 @@ export async function main(argv) {
     `Treatment: Antigravity CLI + submux v${SUBMUX_VERSION} (ONLY codex enabled, strategy=${opts.strategy}, hostRole=${opts.hostRole}, maxConcurrent=${opts.maxConcurrent})\n`
   );
 
+  if (opts.withExplicit) console.log(
+    "Explicit: Same setup, plus an explicit delegation request. Three host calls per task, no automatic retries."
+  );
+  console.log(opts.allowSubmuxTools
+    ? "Session permissions: allow submux_status, submux_run and submux_wait in isolated plugin arms only."
+    : "Host defaults apply. Noninteractive MCP calls may need approval. See --allow-submux-tools.");
   validateOptions(opts);
   if (!tasks.length || (opts.tasks && opts.tasks.length !== tasks.length)) {
     throw new Error("Expected unique task IDs from C1, C2, C3.");
@@ -161,7 +205,10 @@ export async function main(argv) {
   const ids = tasks.map(t => t.id);
   if (opts.dryRun) {
     console.log("Preview only. No models or credentials used.");
-    for (const [i, t] of tasks.entries()) console.log(t.id, t.name, i % 2 ? "treatment first" : "control first");
+    for (const [i, t] of tasks.entries()) {
+      const order = armOrder(i, opts.withExplicit);
+      console.log(t.id, t.name, order[0] + " first", order.join(" -> "));
+    }
     return;
   }
   const buildSha256 = buildDigest();
@@ -169,32 +216,42 @@ export async function main(argv) {
     hostModel: opts.hostModel, subagentBackend: "codex-only", strategy: opts.strategy,
     hostRole: opts.hostRole, maxConcurrent: opts.maxConcurrent, timeoutMs: opts.timeoutMs,
     isolation: "temporary HOME and isolated plugin settings",
+    ...(opts.withExplicit ? { withExplicit: true } : {}),
     protocol: protocol("composite", opts, ids)
   };
   const settings = { submuxVersion: SUBMUX_VERSION, buildSha256, config };
   const checkpoint = opts.out + ".partial.json";
   if (fs.existsSync(opts.out)) throw new Error("Report exists. Use bench report or choose a new --out.");
   const saved = fs.existsSync(checkpoint) ? JSON.parse(fs.readFileSync(checkpoint, "utf8")) : undefined;
+  const nextOrder = armOrder(saved?.tasks?.length ?? 0, opts.withExplicit);
   if (saved && (JSON.stringify(saved.settings) !== JSON.stringify(settings) ||
-      !Array.isArray(saved.tasks) || (saved.first && (!saved.first.grade || saved.tasks.length >= ids.length ||
-        saved.first.arm !== (saved.tasks.length % 2 ? "treatment" : "control"))) || saved.tasks.some((row, i) => row.taskId !== ids[i] ||
-        row.executionOrder?.join() !== (i % 2 ? "treatment,control" : "control,treatment") ||
-        !row.control?.grade || !row.treatment?.grade))) {
+      !Array.isArray(saved.tasks) || saved.tasks.length > ids.length ||
+      (saved.first && (saved.tasks.length >= ids.length || !saved.first.grade || saved.first.arm !== nextOrder[0])) ||
+      (saved.second && (!opts.withExplicit || !saved.first || !saved.second.grade || saved.second.arm !== nextOrder[1])) ||
+      saved.tasks.some((row, i) => {
+        const order = armOrder(i, opts.withExplicit);
+        return row.taskId !== ids[i] || row.executionOrder?.join() !== order.join() ||
+          order.some(arm => !row[arm]?.grade || row[arm].arm !== arm);
+      }))) {
     throw new Error("Composite checkpoint differs from this run. Select a new --out.");
   }
   const pairedRows = saved?.tasks ?? [];
-  for (let i = pairedRows.length; i < tasks.length; i++) {
+  const resumeIndex = pairedRows.length;
+  for (let i = resumeIndex; i < tasks.length; i++) {
     const task = tasks[i];
-    const order = i % 2 === 0 ? ["control", "treatment"] : ["treatment", "control"];
+    const order = armOrder(i, opts.withExplicit);
     console.log(`[Task ${i + 1}/${tasks.length}] ${task.id}: ${task.name} (order: ${order.join(" -> ")})`);
 
-    const first = i === saved?.tasks.length ? saved.first : null;
-    const byArm = first?.arm === order[0] && first.grade ? { [order[0]]: first } : {};
-    for (const armMode of order) {
+    const byArm = {};
+    if (i === resumeIndex && saved?.first) byArm[order[0]] = saved.first;
+    if (i === resumeIndex && saved?.second) byArm[order[1]] = saved.second;
+    for (const [index, armMode] of order.entries()) {
       if (byArm[armMode]) continue;
       if (buildDigest() !== buildSha256) throw new Error("Build changed during the run.");
       byArm[armMode] = await executeOneArm({ task, armMode, opts });
-      if (armMode === order[0]) writeReport(checkpoint, { settings, tasks: pairedRows, first: byArm[armMode] });
+      if (index < order.length - 1) writeReport(checkpoint, {
+        settings, tasks: pairedRows, first: byArm[order[0]], ...(index ? { second: byArm[order[1]] } : {})
+      });
     }
 
     const ctrl = byArm.control;
@@ -204,8 +261,7 @@ export async function main(argv) {
       name: task.name,
       archetypeExpected: task.archetypeExpected,
       executionOrder: order,
-      control: ctrl,
-      treatment: treat,
+      ...byArm,
       deltas: {
         wallMsDelta: treat.wallMs - ctrl.wallMs,
         wallPctChange: Number((((treat.wallMs - ctrl.wallMs) / Math.max(1, ctrl.wallMs)) * 100).toFixed(2)),
@@ -240,6 +296,7 @@ export async function main(argv) {
     summary: {
       control: controlSummary,
       treatment: treatmentSummary,
+      ...(opts.withExplicit ? { explicit: summarizeCompositeArm(pairedRows.map(r => r.explicit)) } : {}),
       comparison: {
         passRateDelta: Number((treatmentSummary.passRate - controlSummary.passRate).toFixed(4)),
         checkPassRateDelta: Number((treatmentSummary.checkPassRate - controlSummary.checkPassRate).toFixed(4)),
