@@ -1,0 +1,60 @@
+import fs from "node:fs";
+import { historical, normalize } from "./lib/evidence.mjs";
+import { compare, formatReport, report } from "./lib/report.mjs";
+import { writeReport } from "./lib/protocol.mjs";
+
+const usage = [
+  "submux bench [report [FILE]] [--json]      Recompute bundled samples or a saved run offline",
+  "submux bench compare BEFORE AFTER [--json]  Paired build comparison with control drift",
+  "submux bench export FILE --out PUBLIC.json  Strip free text, patches, paths and run identifiers",
+  "submux bench probes [--json]                Local daemon trial with simulated adapters",
+  "submux bench run composite [--tasks C1,C2,C3] [--dry-run] [--out FILE]",
+  "submux bench run swebench [--count 12] [--seed 20261212] [--python PATH] [--dry-run] [--out FILE]",
+  "submux bench grade --out FILE [--dry-run] [--python PATH]  Validate or regrade saved SWE-bench patches",
+  "Live run options include --host-model, --strategy, --host-role, --max-concurrent, --timeout-ms and --macos-keychain.",
+  "Live runs consume model quota and execute generated code locally. Use a disposable account.",
+  "On macOS --macos-keychain links the account's Keychains directory into each temporary HOME."
+].join("\n");
+
+const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
+const load = file => normalize(read(file));
+
+export async function runBench(argv) {
+  if (argv.includes("--help") || argv.includes("-h")) return console.log(usage);
+  if (argv[0] === "run" || argv[0] === "grade") {
+    const grade = argv[0] === "grade";
+    const suite = grade ? "swebench" : argv[1];
+    if (!["swebench", "composite"].includes(suite)) throw new Error(usage);
+    const runner = await import("./run-isolated-" + suite + ".mjs");
+    return runner.main(grade ? ["--grade-only", ...argv.slice(1)] : argv.slice(2));
+  }
+  const json = argv.includes("--json");
+  const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "export" && args.length === 3 && args[1] === "--out" && !json) {
+    if (fs.existsSync(args[2])) throw new Error("Choose a new export path.");
+    writeReport(args[2], load(args[0]));
+    return;
+  }
+  if (cmd === "probes" && !args.length) {
+    const { probeTrial } = await import("./lib/probe-trial.mjs");
+    const trial = await probeTrial();
+    if (Object.values(trial.metrics).some(m => m.valid !== trial.rounds)) process.exitCode = 1;
+    if (json) return console.log(JSON.stringify(trial, null, 2));
+    console.log("Cold dispatch with simulated adapters. " + trial.rounds + " trials per scenario.");
+    return console.table(trial.metrics);
+  }
+  let results;
+  if (cmd === "compare" && args.length === 2) results = [compare(load(args[0]), load(args[1]))];
+  else if (cmd === "report" && args.length <= 1) {
+    if (!args.length) {
+      const old = read(new URL("./results/isolated-2026-12-12.json", import.meta.url));
+      const current = load(new URL("./results/composite-api-v2.json", import.meta.url));
+      results = [current, ...historical(old)].map(report);
+    } else {
+      const data = read(args[0]);
+      results = (data.swebench && data.composite ? historical(data) : [normalize(data)]).map(report);
+    }
+  } else throw new Error(usage);
+  console.log(json ? JSON.stringify(results, null, 2) :
+    results.map(formatReport).join("\n\n") + "\nFixed analysis rates, not invoices. n/a means insufficient evidence.");
+}

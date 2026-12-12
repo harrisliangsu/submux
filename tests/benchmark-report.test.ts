@@ -1,0 +1,135 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = "../benchmarks/";
+const { normalize, historical } = await import(root + "lib/evidence.mjs");
+const { compare, report } = await import(root + "lib/report.mjs");
+const { COMPOSITE_TASKS, createCompositeWorkspace } = await import(root + "fixtures/order-engine-builder.mjs");
+const read = (file: string) => JSON.parse(fs.readFileSync("benchmarks/results/" + file, "utf8"));
+const sample = () => read("composite-api-v2.json");
+
+describe("paired evaluation", () => {
+  it("recomputes historical results including missing workers and host timeouts", () => {
+    const results = historical(read("isolated-2026-12-12.json")).map(report);
+    expect(results).toHaveLength(4);
+    expect(results[0]).toMatchObject({
+      n: 12, wins: 3, ties: 8, losses: 1,
+      left: { passed: 4, passedWithoutTimeout: 3, delivered: null, timeouts: 8, wallMs: 5947321 },
+      right: { passed: 6, passedWithoutTimeout: 3, delivered: null, timeouts: 9, wallMs: 6171864 },
+      observed: {
+        estimatedUsd: { n: 10, left: 9.206802, right: 7.463751 },
+        equalRateUnits: { n: 10, left: 4603.403, right: 4933.136 }
+      },
+      complete: { estimatedUsd: { n: 0, left: null, right: null } }
+    });
+    expect(results[3].right.checks).toEqual([31, 31]);
+  });
+
+  it("distinguishes host status, check results, timeout and budget overrun", () => {
+    const s = sample();
+    expect(report(normalize(s))).toMatchObject({ left: { delivered: 3 }, right: {
+      passed: 1, delivered: 1, hostSuccessWithoutPass: 2, childRuns: 0, checks: [14, 31]
+    } });
+    Object.assign(s.pairs[0].control, { wallMs: s.config.timeoutMs + 1 });
+    Object.assign(s.pairs[1].control, { hostCompleted: false });
+    Object.assign(s.pairs[2].control, { hostCompleted: false, timedOut: true });
+    expect(report(normalize(s))).toMatchObject({
+      left: { passed: 3, passedWithoutTimeout: 2, delivered: 0 }, complete: { estimatedUsd: { n: 1 } }
+    });
+  });
+
+  it("rejects inconsistent evidence and refuses to mix workloads", () => {
+    const a = sample(), b = sample();
+    b.buildSha256 = "c".repeat(64);
+    b.pairs[0].treatment.wallMs += 20;
+    b.pairs[1].control.wallMs += 10;
+    expect(compare(normalize(a), normalize(b))).toMatchObject({
+      treatment: { delta: { wallMs: 20 } }, control: { delta: { wallMs: 10 } }
+    });
+    b.pairs[1].order.reverse();
+    expect(() => compare(normalize(a), normalize(b))).toThrow(/matching protocol/);
+    b.pairs[1].order.reverse();
+    b.config.timeoutMs++;
+    expect(() => compare(normalize(a), normalize(b))).toThrow(/matching protocol/);
+    b.pairs[0].control.wallMs = -1;
+    expect(() => normalize(b)).toThrow();
+    a.pairs.push(a.pairs[0]);
+    expect(() => normalize(a)).toThrow(/Duplicate/);
+  });
+
+  it("drops unrecognized fields and free text even on re-export, and never invents a model price", () => {
+    const s = sample();
+    const arm = s.pairs[0].treatment;
+    arm.plans = ["private text"];
+    arm.hostTokens.push(10);
+    expect(() => normalize(s)).toThrow();
+    arm.hostTokens.pop();
+    const worker = { model: "unknown", tokens: [200, 12, 7], startedMs: 20, enqueuedMs: 10,
+      firstEventMs: 5, finishedMs: 100, prompt: "private text" };
+    arm.delegatedRunCount = 2;
+    arm.childTokens.push(worker, { ...worker, startedMs: 50, finishedMs: 110 });
+    const evidence = normalize(s);
+    expect(JSON.stringify(evidence)).not.toContain("private text");
+    const result = report(evidence);
+    expect(result.pairs[0].right.phases).toMatchObject({ firstDispatchMs: 10, workerActiveMs: 90 });
+    expect(result.complete).toMatchObject({ estimatedUsd: { n: 2 }, equalRateUnits: { n: 3 } });
+    arm.childTokens.pop();
+    expect(() => normalize(s)).toThrow(/Inconsistent/);
+  });
+
+  it("recomputes private grades and removes paths, summaries and run identifiers", () => {
+    const s = sample();
+    const make = (v: any) => ({
+      ...v, hostTokens: undefined, childTokens: undefined, subagentRuns: [],
+      hostUsage: { uncachedInputTokens: 10, cachedInputTokens: 1, outputTokens: 5 },
+      grade: { passed: v.checks[0] === v.checks[1], passedCount: v.checks[0], totalCount: v.checks[1] },
+      plans: [{ title: "private text" }], runId: "private text"
+    });
+    const input = {
+      suite: "isolated-multi-module-composite", submuxVersion: s.version, buildSha256: s.buildSha256,
+      config: { ...s.config, hostModel: s.config.host, subagentBackend: "codex-only" },
+      summary: { treatment: { tasksPassed: 3 } },
+      tasks: s.pairs.map((p: any) => ({ taskId: p.id, executionOrder: p.order,
+        control: make(p.control), treatment: make(p.treatment) }))
+    };
+    const evidence = normalize(input);
+    expect(report(evidence).right.passed).toBe(1);
+    expect(JSON.stringify(evidence)).not.toContain("private text");
+    expect(normalize(evidence)).toEqual(evidence);
+  });
+});
+
+describe("packaged benchmark entry points", () => {
+  it("previews without credentials and does not accept duplicate task IDs or missing values", () => {
+    const run = (...args: string[]) => spawnSync(process.execPath, ["dist/cli/index.js", "bench",
+      "run", "composite", ...args], { encoding: "utf8", timeout: 10000 });
+    expect(run("--dry-run", "--tasks", "C1,C2").stdout).toContain("treatment first");
+    expect(run("--dry-run", "--tasks", "C1,C1").status).not.toBe(0);
+    expect(run("--out", "--dry-run").status).not.toBe(0);
+  });
+
+  it("scores named exports per file and fails keyword lists, wrong names and writes", async () => {
+    const cwd = createCompositeWorkspace("inventory");
+    try {
+      const grade = (responseText: string) => COMPOSITE_TASKS[0].grade({ cwd, responseText });
+      const wrong = "auth.mjs timingSafeEqual unsigned pricing.mjs round clamp inventory.mjs idempotent expired " +
+        "ledger.mjs self-transfer reverseTransfer webhook.mjs https header case";
+      for (const answer of [wrong, "", "{}"]) expect((await grade(answer)).passed).toBe(false);
+      const rows = [];
+      for (const file of ["auth", "pricing", "inventory", "ledger", "webhook"]) {
+        const module = await import(pathToFileURL(path.join(cwd, "src", file + ".mjs")).href);
+        const methods = Object.values(module).flatMap((v: any) =>
+          Object.getOwnPropertyNames(v.prototype ?? {}).filter(k => k !== "constructor"));
+        rows.push({ file: "src/" + file + ".mjs", exports: Object.keys(module), methods });
+      }
+      const correct = JSON.stringify(rows);
+      expect((await grade(correct)).score).toBe("12/12");
+      expect((await grade(correct.replace("signHmacHex", "wrong"))).passed).toBe(false);
+      fs.writeFileSync(path.join(cwd, "extra"), "write");
+      expect((await grade(correct)).passed).toBe(false);
+    } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+  });
+});

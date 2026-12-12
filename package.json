@@ -40,6 +40,13 @@
   },
   "files": [
     "dist",
+    "benchmarks/cli.mjs",
+    "benchmarks/lib/*.mjs",
+    "benchmarks/fixtures/order-engine-builder.mjs",
+    "benchmarks/run-isolated-*.mjs",
+    "benchmarks/results/isolated-2026-12-12.json",
+    "benchmarks/results/composite-api-v2.json",
+    "benchmarks/results/probe-trial-v0.12.0.json",
     "plugins",
     "README.md",
     "README.zh-CN.md",

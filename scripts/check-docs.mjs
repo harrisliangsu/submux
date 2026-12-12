@@ -104,6 +104,7 @@ const markdownFiles = [
   "AGENTS.md",
   "CLAUDE.md",
   "plugins/README.md",
+  "benchmarks/README.md",
   ...collectMarkdownFiles("docs")
 ];
 

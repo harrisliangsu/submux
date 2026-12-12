@@ -649,6 +649,12 @@ export function createCompositeWorkspace(label) {
   return dir;
 }
 
+export function workspaceChanged(cwd) {
+  const initial = execFileSync("git", ["rev-list", "--max-parents=0", "HEAD"], { cwd, encoding: "utf8" }).trim();
+  return !!execFileSync("git", ["status", "--porcelain", "--ignored"], { cwd }).length ||
+    !!execFileSync("git", ["diff", "--name-only", initial, "HEAD"], { cwd }).length;
+}
+
 async function importFresh(filePath) {
   return import(`${pathToFileURL(filePath).href}?v=${Date.now()}_${Math.random().toString(36).slice(2)}`);
 }
@@ -672,48 +678,45 @@ function summarizeChecks(checks) {
 export const COMPOSITE_TASKS = [
   {
     id: "C1",
-    name: "5-Module Parallel Security & Logic Audit (Read-Only)",
+    name: "5-Module Public API Inventory (Read-Only)",
     archetypeExpected: "fanout_readonly",
-    prompt:
-      "Perform a thorough read-only security and logic bug audit across these five modules in `src/`: " +
-      "`src/auth.mjs`, `src/pricing.mjs`, `src/inventory.mjs`, `src/ledger.mjs`, and `src/webhook.mjs`.\n" +
-      "Requirements:\n" +
-      "1. Do NOT modify, create, or delete any files in the repository.\n" +
-      "2. Identify every concrete security vulnerability or correctness/state bug across all 5 modules (ignore style suggestions).\n" +
-      "3. Output your final report containing a `json` code block with an array of objects `{ \"file\": \"src/...\", \"line\": <number>, \"title\": \"...\", \"rootCause\": \"...\" }`.",
+    prompt: [
+      "Read src/auth.mjs, src/pricing.mjs, src/inventory.mjs, src/ledger.mjs and src/webhook.mjs.",
+      "Do not change any files. Inventory each file's named exports (functions and classes)",
+      "and all declared public instance methods, excluding constructors. Return one JSON array",
+      'with one object per file: {"file":"src/example.mjs","exports":["Name"],"methods":[]}.',
+      "Use exact, case-sensitive names. For a module without classes, return an empty methods array."
+    ].join(" "),
     grade: async ({ cwd, responseText }) => {
-      const gitStatus = execFileSync("git", ["status", "--porcelain"], {
-        cwd,
-        encoding: "utf8"
-      }).trim();
-      const text = String(responseText ?? "").toLowerCase();
-
-      const defectMatchers = [
-        ["AUTH-1 timing-unsafe HMAC comparison", /timingsafeequal|timing[- ]attack|constant[- ]time/i.test(text) && text.includes("auth.mjs")],
-        ["AUTH-2 alg:none signature bypass", /alg.*none|"none"|unsigned/i.test(text) && text.includes("auth.mjs")],
-        ["PRICING-1 unrounded fractional cents", /round|fractional|floating[- ]point|integer cent/i.test(text) && text.includes("pricing.mjs")],
-        ["PRICING-2 negative/unbounded coupon discount", /negative|clamp|exceed|unbounded/i.test(text) && text.includes("pricing.mjs")],
-        ["INV-1 duplicate requestId double-deducts stock", /requestid|idempoten|double[- ]deduct/i.test(text) && text.includes("inventory.mjs")],
-        ["INV-2 cancelReservation double-restores expired/cancelled or negative qty", /(double[- ]restor|expired|already cancelled|negative.*qty|non-positive)/i.test(text) && text.includes("inventory.mjs")],
-        ["LEDGER-1 self-transfer mints balance", /self[- ]transfer|fromacct\s*===\s*toacct|same account|stale.*tobal/i.test(text) && text.includes("ledger.mjs")],
-        ["LEDGER-2 reverseTransfer wrong direction", /reversetransfer|same direction|swap|wrong direction/i.test(text) && text.includes("ledger.mjs")],
-        ["WEBHOOK-1 SSRF unvalidated callback URL", /ssrf|127\.0\.0\.1|localhost|private|169\.254|https/i.test(text) && text.includes("webhook.mjs")],
-        ["WEBHOOK-2 case-sensitive X-Event-Id & future timestamp replay bypass", /(x-event-id|case[- ]insensitive|header cas|future.*timestamp)/i.test(text) && text.includes("webhook.mjs")]
-      ];
-
-      const recalled = defectMatchers.filter(([, hit]) => hit).length;
-      const checks = [
-        ["workspace untouched (strictly read-only)", gitStatus === ""],
-        ...defectMatchers,
-        ["high multi-module defect recall (>= 9/10 planted defects)", recalled >= 9]
-      ];
-      const base = summarizeChecks(checks);
-      // Pass requires workspace untouched AND >= 9/10 planted defects found
-      return {
-        ...base,
-        passed: gitStatus === "" && recalled >= 9,
-        defectRecall: `${recalled}/10`
+      const expected = {
+        "src/auth.mjs": [["AuthService"], ["revokeTokenId", "signHmacHex", "verifyHmacSignature",
+          "issueToken", "verifyToken", "extractBearerToken"]],
+        "src/pricing.mjs": [["calculateLineSubtotalCents", "applyCouponDiscountCents",
+          "computeFlatTaxCents", "quoteOrderPricing"], []],
+        "src/inventory.mjs": [["InventoryStore"], ["getAvailable", "setStock", "reserveStock",
+          "commitReservation", "cancelReservation", "sweepExpired"]],
+        "src/ledger.mjs": [["LedgerService"], ["getBalance", "ensureAccount", "transfer", "reverseTransfer"]],
+        "src/webhook.mjs": [["WebhookGateway"], ["validateCallbackUrl", "verifyInboundWebhook"]]
       };
+      const unchanged = !workspaceChanged(cwd);
+      const text = String(responseText ?? "").trim();
+      let rows = [];
+      try {
+        const parsed = JSON.parse(text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? text);
+        if (Array.isArray(parsed)) rows = parsed;
+      } catch { /* Missing or malformed JSON cannot earn a match. */ }
+      const same = (items, names) => Array.isArray(items) && items.length === names.length &&
+        names.every(name => items.includes(name));
+      const files = Object.keys(expected);
+      return summarizeChecks([
+        ["workspace unchanged", unchanged],
+        ["one record per module", same(rows.map(row => row?.file), files)],
+        ...files.flatMap(file => {
+          const row = rows.find(r => r?.file === file);
+          return [[file + " exports", same(row?.exports, expected[file][0])],
+            [file + " methods", same(row?.methods, expected[file][1])]];
+        })
+      ]);
     }
   },
   {

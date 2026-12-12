@@ -18,6 +18,12 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux doctor [--hosts-only] [--data-dir <dir>] [--home <dir>]` | Print full diagnostics: Node version, UI bundle, daemon health, all 7 backend probes, and 5 host installations. `--hosts-only` inspects registrations and template drift without probing the daemon or backends. |
 | `submux sync-benchmarks [--preset artificial-analysis\|lmarena\|swe-bench\|livecodebench] [--url <url>] [--file <path>] [--data-dir <dir>]` | Sync public benchmark capability priors into `~/.submux/capabilities.json` |
 | `submux preview "<prompt>" [--permission <level>] [--data-dir <dir>]` | Dry-run Smart Routing classification and candidate scoring without spawning any CLI |
+| `submux bench [report [FILE]] [--json]` | Recompute bundled [paired evaluations](../benchmarks/README.md) or a saved report offline. JSON output is an array. |
+| `submux bench compare BEFORE AFTER [--json]` | Compare builds under matching conditions, including control drift |
+| `submux bench export FILE --out PUBLIC.json` | Project a completed run onto the fixed public schema |
+| `submux bench probes [--json]` | Measure cold smart dispatch using local simulated adapters |
+| `submux bench run composite` or `submux bench run swebench` | Run live agents in temporary homes. Use `--dry-run` for selection only and `--help` for flags. |
+| `submux bench grade --out FILE [--dry-run]` | Validate saved predictions or regrade them with the official Docker harness |
 | `submux replay [--strategy economy\|fast\|balanced\|quality\|flagship] [--no-empirical] [--data-dir <dir>]` | Run quantitative Before → After routing replay across 16 golden cases and local feedback |
 
 ---

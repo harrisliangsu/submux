@@ -1,6 +1,56 @@
 # Submux benchmarks
 
-## Antigravity with and without Codex
+## Recompute a result in one command
+
+With Node.js 22 or later, run `npx -y submux@0.12.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+
+| Question | Command | What it tests |
+|---|---|---|
+| Do the published numbers add up? | `submux bench` | Rescore bundled observations using fixed rates |
+| Does a local report agree? | `submux bench report run.json` | Recompute from task rows, ignoring aggregate claims |
+| Can I share my measurements? | `submux bench export run.json --out public.json` | Keep public task IDs, numeric observations, known model labels, versions and fingerprints. Inspect before sharing. |
+| Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |
+| How much does discovery cost? | `submux bench probes --json` | Local daemon with synthetic probe delays and no real agents |
+| Which agents and programs are needed? | `submux bench --help` | Show live run and regrading options |
+
+**Reading the report.** The left arm runs Antigravity alone. The right arm enables submux with only Codex eligible for automatic routing. The host can choose to do all work itself. Check the worker count. Wins, ties and losses use paired task passes, including ties where both failed. A host success counts as delivered only when the task also passed, a successful result and zero exit code were observed, and elapsed time including retries stayed within the deadline. Older samples show `n/a` for missing evidence. A patch can pass after timeout. The weaker “passed without timeout” count remains visible for history.
+
+**Usage.** Observed estimates require nonzero host and worker token records on both sides of a pair. They can include partial streams. Complete estimates additionally require final usage, host success and no timeout or retry. Unknown prices remove both arms from that dollar comparison. Equal-rate units still use the recorded tokens. Each metric reports its denominator. [Fixed rates](lib/isolated-sandbox.mjs) are analysis assumptions. Wall time excludes the initial cooldown, setup and grading. Worker timings, when available, show time to first submission, the union of active intervals, per-worker queue and first-event times, and time from last worker completion to host return. A missing interval leaves these phases unknown.
+
+**Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public format `submux.bench.v1` supports re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
+
+### Composite API v2 on submux 0.11.0
+
+[Three paired runs](results/composite-api-v2.json) on December 12, 2026 used a development copy of the new runner against the unchanged 0.11.0 build. The host was `gemini-4-neon-high`. The deadline was 480 seconds per arm. C1 requires exact exported names and public methods for five modules in a clean workspace. C2 and C3 check behavior in the resulting workspace. These checks do not certify test authorship or every prompt requirement.
+
+| Task | Host checks | With plugin | Host seconds | With plugin seconds | Child runs |
+|---|---:|---:|---:|---:|---:|
+| C1 API inventory | 12/12 | 12/12 | 42.036 | 40.064 | 0 |
+| C2 independent edits | 13/13 | 0/13 | 184.803 | 36.692 | 0 |
+| C3 cross-module repair | 6/6 | 2/6 | 322.189 | 35.809 | 0 |
+
+All six hosts reported success. **On-time passes fell from 3/3 to 1/3.** Both failed tasks had the same failed checks as the untouched fixture. No worker run was recorded. Shorter elapsed times cannot establish an efficiency gain. This sample cannot identify why the host stopped or how delegated Codex work would perform. The shipped runner also records recognized tool-event counts and workspace changes. These fields are unknown in the original sample. In a grader regression check the old keyword list passed one of three malformed answers. The new inventory grader passed zero and accepted the correct inventory. The task changed, so keep v2 separate from the earlier text-matching workload.
+
+### Exercise dispatch without a provider account
+
+In a checkout after building, run `npm test -- tests/benchmark-launch.test.ts` on Linux or macOS. This uses stand-in CLIs with scripted output. It interrupts one pair after the control, resumes through the generated plugin command and checks that one child completes through the real MCP and daemon. The grader still rejects an incorrect host answer. This test covers wiring and accounting only.
+
+### Controlled cold dispatch
+
+`submux bench probes` alternates two configurations for ten rounds each on fresh local daemons. The timer starts immediately before daemon startup and ends at the first HTTP enqueue receipt. Codex is simulated as ready after 10 ms. Six others report unavailable after 120 ms each, in parallel. Calls include warmup through the receipt and exclude the subsequent full inventory check. Every sample checks the selected model, read-only permission, retry identity, single execution, completion and full inventory. [Individual trials](results/probe-trial-v0.12.0.json) on one machine gave the following results.
+
+| Eligible agents | Probe calls, 0.11.0 → 0.12.0 | Median receipt, ms | Valid trials |
+|---|---:|---:|---:|
+| Only Codex | 70 → 10 | 126 → 19 | 10/10 → 10/10 |
+| All seven | 70 → 70 | 126 → 131 | 10/10 → 10/10 |
+
+The call count isolates the discovery change. Wall time varies by machine. The all-enabled control was 5 ms slower. This experiment measures no model execution time or task quality. To run the same driver against the older release, use a fresh checkout of `v0.11.0`, copy [probe-trial.mjs](lib/probe-trial.mjs) into `benchmarks/lib/`, run `npm ci && npm run build`, then run the following command from that checkout.
+
+```sh
+node --input-type=module -e 'import {probeTrial} from "./benchmarks/lib/probe-trial.mjs"; console.log(JSON.stringify(await probeTrial()))'
+```
+
+## Historical Antigravity measurements
 
 [Paired measurements from December 12, 2026](results/isolated-2026-12-12.json) cover a development snapshot based on `0.8.1`. The implementation changed during integration. These numbers describe the experiment, not a released binary. Each side used the same Antigravity model, prompt and workspace contents. The treatment enabled only Codex, with balanced routing, four slots and empirical calibration off. Order alternated by pair.
 
@@ -18,7 +68,7 @@ Two treatment workers had no final token data. Across the other ten pairs, the f
 
 ### Composite workload
 
-The [fixture](fixtures/order-engine-builder.mjs) covers a five-file read, independent edits and a cross-module repair. All stages scored 31/31 checks on each side, including a timed-out intermediate run that left working files. The read-only checks use text matching. The implementation tasks inspect the workspace and run local checks. These are separate from SWE-bench.
+The original workload covered a five-file read, independent edits and a cross-module repair. All stages scored 31/31 checks on each side, including a timed-out intermediate run that left working files. The original read-only checks used text matching. The current [fixture](fixtures/order-engine-builder.mjs) uses the v2 inventory instead. The implementation tasks inspect the workspace and run local checks. These are separate from SWE-bench.
 
 | Stage | Host time | With submux | Workers | Host timeouts with submux |
 |---|---:|---:|---:|---:|
@@ -28,28 +78,34 @@ The [fixture](fixtures/order-engine-builder.mjs) covers a five-file read, indepe
 
 In the last stage the estimated cost fell 24.9% against the paired control while elapsed time rose 38.2%. The two arms finished the five-file read in 131.0 s and 79.7 s. The two implementation tasks both took longer with delegation. The experiment changed multiple variables together. It cannot isolate the benefits of a particular routing weight, effort level or dispatch mechanism.
 
-### Run locally
+## Reproduce with live CLIs
 
-Use a disposable environment with Node 22+, Git and trusted CLI installations. Live runs execute model-generated code on the host, consume model quota and require signed-in `agy` and `codex` CLIs. A temporary HOME isolates settings and plugins. It does not isolate filesystem permissions. The treatment links the existing Codex login file and uses a separate config and data directory. The harness verifies the enabled plugin list before each run. The CLI must support the selected model. Use `--host-model` to override it.
-
-SWE-bench also needs Docker, sufficient space for the evaluation images and a Python environment with the official harness and dataset access. Set `SWEBENCH_PYTHON` to its interpreter or pass `--python`. The first command after the build selects cases without running agents.
+Use a disposable account with Node 22+, Git, and trusted, signed-in `agy` and `codex` CLIs. Live execution consumes quota and can run generated code on the host. Temporary homes separate CLI settings, plugin lists and daemon data. Filesystem permissions remain those of the launching account. The treatment links the existing Codex auth file. On macOS add `--macos-keychain` to both live commands if required for login. It makes that account's Keychains directory visible in temporary homes. Use a dedicated account when sharing access would be inappropriate. The flag is off by default. Some login methods cannot work under a clean HOME.
 
 ```sh
-npm ci
-npm run build
-node benchmarks/run-isolated-swebench.mjs --dry-run --seed 20261212 --count 12
-node benchmarks/run-isolated-swebench.mjs --out benchmarks/results/local/swebench.json
-node benchmarks/run-isolated-composite.mjs --out benchmarks/results/local/composite.json
+submux bench run composite --dry-run
+submux bench run composite --out benchmarks/results/local/before.json
+submux bench report benchmarks/results/local/before.json --json
+submux bench export benchmarks/results/local/before.json --out public.json
 ```
 
-The runner saves a checkpoint after each pair. Resume an interrupted generation with the same arguments and build. An unfinished pair may run again. Use a distinct output path for each new experiment. Preserve the result JSON and both adjacent JSONL prediction files together. They contain generated source and should remain private.
+Select tasks with `--tasks C1,C2,C3`. Override `--host-model`, `--host-role`, `--strategy`, `--max-concurrent` or `--timeout-ms` consistently on both builds. The host chooses whether to delegate. The grader imports generated modules in a separate process with a temporary HOME and a 60-second limit. Keep private logs if you need to diagnose vendor-specific failures. Tool-event counts cover recognized names in the host stream, while actual runs come from daemon state.
 
-To check saved pairs without running a model, use the following commands. The first validates local files only. The second starts Docker grading and writes a separate `.regrade.json`. If only a checkpoint exists, grading covers just the saved pairs. The public measurements intentionally exclude model patches and cannot be submitted for regrading.
+### SWE-bench Verified
+
+Use Docker with enough room for evaluation images and a Python environment with `swebench==5.0.2` and dataset access. Set `SWEBENCH_PYTHON` to the interpreter or use `--python`. Selection may download the dataset. The same seed and fixed dataset select the same strata. Use `--instances` with comma-separated IDs to replay specific cases. Generation runs locally against a snapshot copied from the image. The official harness grades patches in Docker.
 
 ```sh
-node benchmarks/run-isolated-swebench.mjs --grade-only --dry-run --out benchmarks/results/local/swebench.json
-node benchmarks/run-isolated-swebench.mjs --grade-only --out benchmarks/results/local/swebench.json
+submux bench run swebench --dry-run --seed 20261212 --count 12
+submux bench run swebench --seed 20261212 --count 12 --out benchmarks/results/local/swe.json
+submux bench grade --dry-run --out benchmarks/results/local/swe.json
+submux bench grade --out benchmarks/results/local/swe.json
+submux bench report benchmarks/results/local/swe.json.regrade.json
 ```
+
+The grade preview validates saved pairs locally without launching a model, Python or Docker. Grading writes a separate report with per-instance results. The packaged public measurements exclude patches and cannot be submitted to Docker. To regrade your own predictions, keep the private JSON and both adjacent JSONL files together. Current reports include SHA-256 hashes. Older files can have only byte counts and previews.
+
+From a checkout, run `npm ci && npm run build` and substitute `node dist/cli/index.js` for `submux`. Resume interrupted generation with the same arguments, build and environment. Composite checkpoints preserve each completed arm. SWE-bench checkpoints preserve completed pairs and can be graded independently. A partially generated SWE-bench pair may run again. Use a fresh output path for a new experiment. Keep raw reports, checkpoints and predictions private.
 
 ## Earlier same-family and multi-CLI benchmarks
 
@@ -60,15 +116,15 @@ This directory contains an independent, open-source, deterministically graded be
 - **Multi-CLI Mixed Pool (`run-multi-cli.mjs`)**: Enables all ready Phase 1 Agent CLIs (`agy`, `codex`, `kimi`, `opencode`, `pi`, `qoder`) under Smart Routing against the exact same 12 tasks and graders.
 
 Raw per-task & per-replicate JSON artifacts:
-- `3×` Same-Family Replicated (`36` paired tasks / `72` live Codex runs): [results/same-family-v0.7.2.json](results/same-family-v0.7.2.json)
-- `N = 12` Multi-CLI Mixed Pool (`qoder` / `codex` / `agy`): [results/multi-cli-v0.7.2.json](results/multi-cli-v0.7.2.json)
-- Historical `v0.7.1` single-run baseline: [results/same-family-v0.7.1.json](results/same-family-v0.7.1.json)
+- `3×` Same-Family Replicated (`36` paired tasks / `72` live Codex runs): [results/same-family-v0.7.2.json](https://github.com/harrisliangsu/submux/blob/main/benchmarks/results/same-family-v0.7.2.json)
+- `N = 12` Multi-CLI Mixed Pool (`qoder` / `codex` / `agy`): [results/multi-cli-v0.7.2.json](https://github.com/harrisliangsu/submux/blob/main/benchmarks/results/multi-cli-v0.7.2.json)
+- Historical `v0.7.1` single-run baseline: [results/same-family-v0.7.1.json](https://github.com/harrisliangsu/submux/blob/main/benchmarks/results/same-family-v0.7.1.json)
 
 ---
 
 ## Methodology & Anti-Bias Safeguards
 
-1. **Independent Fixture (Zero Self-Repo Bias)**: All 12 tasks run against fresh Git-initialized copies of [fixtures/mini-ledger](fixtures/mini-ledger) (rate limiter, webhook verifier, HTTP retry policy, LRU TTL cache, duration parser, RFC-4180 CSV exporter, billing cycle math, async keyed mutex, cursor paginator, transfer ledger, and sandboxed file store).
+1. **Independent Fixture (Zero Self-Repo Bias)**: All 12 tasks run against fresh Git-initialized copies of [fixtures/mini-ledger](https://github.com/harrisliangsu/submux/tree/main/benchmarks/fixtures/mini-ledger) (rate limiter, webhook verifier, HTTP retry policy, LRU TTL cache, duration parser, RFC-4180 CSV exporter, billing cycle math, async keyed mutex, cursor paginator, transfer ledger, and sandboxed file store).
 2. **Balanced Difficulty Spectrum (4 Categories × 3 Tasks)**:
    - `R1–R3` (*Low*, `read-only`): Exact symbol/constant/policy lookups (6 checks each).
    - `C1–C3` (*Medium*, `workspace-write`): Single-flight cache loader, duration parser/formatter, RFC-4180 CSV exporter with formula sanitization (graded by hidden unit assertions).
@@ -91,7 +147,7 @@ Raw per-task & per-replicate JSON artifacts:
   </picture>
 </p>
 
-*(Charts generated programmatically and strictly to scale from [`results/same-family-v0.7.2.json`](results/same-family-v0.7.2.json) via [`scripts/generate-benchmark-svg.mjs`](../scripts/generate-benchmark-svg.mjs).)*
+*(Charts generated programmatically and strictly to scale from [`results/same-family-v0.7.2.json`](https://github.com/harrisliangsu/submux/blob/main/benchmarks/results/same-family-v0.7.2.json) via [`scripts/generate-benchmark-svg.mjs`](https://github.com/harrisliangsu/submux/blob/main/scripts/generate-benchmark-svg.mjs).)*
 
 ### Overall Summary (`3×` Replicates · `36` Paired Tasks / `72` Live Codex Runs)
 
@@ -152,7 +208,7 @@ Running our initial `3×` replicate suite uncovered an extrapolation inflation b
 
 ## Multi-CLI Mixed Pool Live Verification (`v0.7.2`, `N = 12`)
 
-With all **6 authenticated Phase 1 CLIs** (`agy`, `codex`, `kimi`, `opencode`, `pi`, `qoder`) enabled simultaneously under Smart Routing (`balanced`, Top-4 + Pareto, `empiricalCalibration = false`) — raw artifact: [results/multi-cli-v0.7.2.json](results/multi-cli-v0.7.2.json):
+With all **6 authenticated Phase 1 CLIs** (`agy`, `codex`, `kimi`, `opencode`, `pi`, `qoder`) enabled simultaneously under Smart Routing (`balanced`, Top-4 + Pareto, `empiricalCalibration = false`) — raw artifact: [results/multi-cli-v0.7.2.json](https://github.com/harrisliangsu/submux/blob/main/benchmarks/results/multi-cli-v0.7.2.json):
 
 | Routed Backend / Model | Tasks Assigned | Pass Rate | Wall-Clock Range | Notes |
 |---|---|---:|---:|---|

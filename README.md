@@ -65,6 +65,8 @@ In **Antigravity** (IDE & `agy` CLI), open **Submux** directly from the left sid
 
 Full multi-host setup (including generic stdio MCP clients): [docs/host-setup.md](docs/host-setup.md).
 
+Run `submux bench` to recompute [paired measurements](benchmarks/README.md) offline. Check delivery, timeouts, worker activity and token coverage together. `submux bench probes` measures local dispatch using simulated adapters.
+
 ### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)
 
 <p align="center">

@@ -1,0 +1,200 @@
+{
+  "format": "submux.bench.v1",
+  "suite": "composite",
+  "source": "run",
+  "version": "0.11.0",
+  "buildSha256": "4022bb4fe2a5b340717cc3c73c7906027994222b07d93c4fb41f94a8f16d7c15",
+  "config": {
+    "host": "gemini-4-neon-high",
+    "hostSha256": "1d2762acc6d314427fa87f714ff02744371cc4247643e1ba8400e5fa6557e644",
+    "backend": "codex-only",
+    "timeoutMs": 480000,
+    "strategy": "balanced",
+    "hostRole": "sub-full",
+    "maxConcurrent": 4,
+    "protocol": {
+      "revision": "composite-api-v2",
+      "harnessSha256": "033e33cc3c1c6b563333f39edfd3daeb1d2149ec5fdb937c06a1abb8f6e1b35b",
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "22.24.0",
+      "agy": "1.5.30",
+      "codex": "0.177.3",
+      "catalogSha256": "8db6d9bf5d1513ced800613fbadc22bc1a25ad48682d4de37c0ef6b9ad4f1326",
+      "macosKeychain": true,
+      "empiricalCalibration": false,
+      "ids": [
+        "C1",
+        "C2",
+        "C3"
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "id": "C1",
+      "order": [
+        "control",
+        "treatment"
+      ],
+      "control": {
+        "wallMs": 42036,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 2,
+        "hostToolCalls": 5,
+        "workspaceChanged": null,
+        "toolEvents": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          23624,
+          10451,
+          2081
+        ],
+        "childTokens": [],
+        "checks": [
+          12,
+          12
+        ],
+        "gradeError": false
+      },
+      "treatment": {
+        "wallMs": 40064,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 2,
+        "hostToolCalls": 5,
+        "workspaceChanged": null,
+        "toolEvents": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          24445,
+          11345,
+          2121
+        ],
+        "childTokens": [],
+        "checks": [
+          12,
+          12
+        ],
+        "gradeError": false
+      }
+    },
+    {
+      "id": "C2",
+      "order": [
+        "treatment",
+        "control"
+      ],
+      "control": {
+        "wallMs": 184803,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 7,
+        "hostToolCalls": 22,
+        "workspaceChanged": null,
+        "toolEvents": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          69889,
+          140556,
+          17779
+        ],
+        "childTokens": [],
+        "checks": [
+          13,
+          13
+        ],
+        "gradeError": false
+      },
+      "treatment": {
+        "wallMs": 36692,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 2,
+        "hostToolCalls": 7,
+        "workspaceChanged": null,
+        "toolEvents": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          14052,
+          11801,
+          1464
+        ],
+        "childTokens": [],
+        "checks": [
+          0,
+          13
+        ],
+        "gradeError": false
+      }
+    },
+    {
+      "id": "C3",
+      "order": [
+        "control",
+        "treatment"
+      ],
+      "control": {
+        "wallMs": 322189,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 11,
+        "hostToolCalls": 28,
+        "workspaceChanged": null,
+        "toolEvents": null,
+        "usageIncomplete": false,
+        "retryMs": 1,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          68817,
+          391878,
+          29781
+        ],
+        "childTokens": [],
+        "checks": [
+          6,
+          6
+        ],
+        "gradeError": false
+      },
+      "treatment": {
+        "wallMs": 35809,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 2,
+        "hostToolCalls": 6,
+        "workspaceChanged": null,
+        "toolEvents": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          13746,
+          11100,
+          1119
+        ],
+        "childTokens": [],
+        "checks": [
+          2,
+          6
+        ],
+        "gradeError": false
+      }
+    }
+  ]
+}

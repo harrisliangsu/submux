@@ -1,0 +1,154 @@
+// A closed public format. Never copy prompts, patches, plans, error text or paths.
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { AUTO_ROUTING_STRATEGIES, HOST_ROLES } from "../../dist/shared/schema.js";
+import { resolveModelPricing } from "./isolated-sandbox.mjs";
+
+const count = z.int().nonnegative();
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const version = z.string().regex(/^\d+\.\d+\.\d+$/);
+const tokens = z.tuple([count, count, count]).nullable();
+const model = z.string().refine(name => name === "unknown" || !!resolveModelPricing(name));
+const child = z.object({
+  model, tokens, enqueuedMs: count.nullable(), startedMs: count.nullable(), finishedMs: count.nullable(),
+  firstEventMs: count.nullable()
+});
+const arm = z.object({
+  wallMs: count, timedOut: z.boolean(), hostCompleted: z.boolean().nullable(),
+  agentTurns: count.nullable(), hostToolCalls: count.nullable(), workspaceChanged: z.boolean().nullable(),
+  toolEvents: z.object({ status: count, run: count, wait: count, cancel: count, failed: count, unnamed: count }).nullable(),
+  usageIncomplete: z.boolean().nullable(), retryMs: count, retries: count,
+  delegatedRunCount: count, hostTokens: tokens, childTokens: z.array(child),
+  checks: z.tuple([count, count.positive()]).optional(), gradeError: z.boolean().optional(),
+  resolved: z.boolean().optional(), patchBytes: count.optional(), graderError: z.boolean().optional()
+});
+const task = z.string().regex(/^(C[123]|(?:astropy__astropy|matplotlib__matplotlib|mwaskom__seaborn|pydata__xarray|scikit-learn__scikit-learn|django__django|sympy__sympy|sphinx-doc__sphinx|pytest-dev__pytest|pylint-dev__pylint|psf__requests|pallets__flask)-\d+)$/);
+const pair = z.object({
+  id: task, order: z.union([z.tuple([z.literal("control"), z.literal("treatment")]),
+    z.tuple([z.literal("treatment"), z.literal("control")])]),
+  control: arm, treatment: arm
+});
+const runtime = z.object({
+  revision: z.enum(["composite-api-v2", "swebench-verified-v1"]), harnessSha256: hash,
+  platform: z.enum(["darwin", "linux", "win32"]), arch: z.enum(["arm64", "x64", "arm", "ia32", "riscv64"]),
+  node: version, agy: version.nullable(), codex: version.nullable(),
+  catalogSha256: hash.nullable(), macosKeychain: z.boolean(), empiricalCalibration: z.literal(false),
+  ids: z.array(task), datasetSha256: hash.optional(), harnessVersion: version.optional()
+});
+const evidence = z.object({
+  format: z.literal("submux.bench.v1"),
+  suite: z.enum(["composite", "swebench"]),
+  source: z.enum(["run", "regrade", "archive"]),
+  stage: z.enum(["baseline", "intermediate", "experiment"]).optional(),
+  version: version.nullable(), buildSha256: hash.nullable(),
+  config: z.object({
+    host: model, hostSha256: hash, backend: z.literal("codex-only"), timeoutMs: count.positive(),
+    strategy: z.enum(AUTO_ROUTING_STRATEGIES), hostRole: z.enum(HOST_ROLES), maxConcurrent: count.positive(),
+    seed: z.int().optional(), protocol: runtime.nullable()
+  }),
+  pairs: z.array(pair).min(1)
+});
+
+const priced = name => resolveModelPricing(name) ? name.toLowerCase() : "unknown";
+const triple = u => u ? [u.uncachedInputTokens, u.cachedInputTokens, u.outputTokens] : null;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function settings(config) {
+  return {
+    host: priced(config.hostModel), hostSha256: createHash("sha256").update(config.hostModel).digest("hex"),
+    backend: config.subagentBackend, strategy: config.strategy, hostRole: config.hostRole,
+    maxConcurrent: config.maxConcurrent, timeoutMs: config.timeoutMs, seed: config.seed,
+    protocol: config.protocol ?? null
+  };
+}
+
+function project(entry, suite, official, id, archived = false) {
+  const counts = archived ? entry.checks?.split("/").map(Number) :
+    [entry.grade?.passedCount, entry.grade?.totalCount];
+  if (suite === "composite" && !archived && entry.grade?.passed !== (counts[0] === counts[1])) {
+    throw new Error("Grade contradicts check counts.");
+  }
+  if (official && (!official.submitted_ids?.includes(id) ||
+      official.resolved_ids?.includes(id) !== entry.resolved)) throw new Error("Official grade mismatch.");
+  return {
+    wallMs: entry.wallMs, timedOut: entry.timedOut, hostCompleted: entry.hostCompleted ?? null,
+    agentTurns: entry.agentTurns ?? null, hostToolCalls: entry.hostToolCalls ?? null,
+    toolEvents: entry.toolEvents ?? null, workspaceChanged: entry.workspaceChanged ?? null,
+    usageIncomplete: entry.usageIncomplete ?? null, retryMs: entry.retryMs ?? 0, retries: entry.zeroTokenRetries ?? 0,
+    delegatedRunCount: entry.delegatedRunCount,
+    hostTokens: archived ? entry.hostTokens : triple(entry.hostUsage),
+    childTokens: (archived ? entry.childTokens : entry.subagentRuns).map(c => ({
+      model: priced(c.model), tokens: archived ? c.tokens : triple(c.usage),
+      enqueuedMs: c.enqueuedMs ?? null, startedMs: c.startedMs ?? null, finishedMs: c.finishedMs ?? null,
+      firstEventMs: c.timing?.firstEventMs ?? null
+    })),
+    ...(suite === "composite" ? { checks: counts, gradeError: entry.grade?.score === "grade_error" } :
+      { patchBytes: entry.patchBytes, resolved: entry.resolved,
+        graderError: official?.error_ids?.includes(id) || official?.infra_failure_ids?.includes(id) })
+  };
+}
+
+function validate(input) {
+  const record = evidence.parse(input);
+  const { config, pairs, suite } = record;
+  const ids = pairs.map(p => p.id);
+  if (new Set(ids).size !== ids.length) throw new Error("Duplicate task IDs.");
+  if (config.protocol && (!same(config.protocol.ids, ids) || !config.protocol.revision.startsWith(suite + "-"))) {
+    throw new Error("Protocol does not match the completed sample.");
+  }
+  for (const row of pairs) {
+    if (row.control.delegatedRunCount) throw new Error("Control unexpectedly delegated.");
+    for (const a of [row.control, row.treatment]) {
+      if (a.childTokens.length !== a.delegatedRunCount || (a.hostCompleted && a.timedOut) || a.retryMs > a.wallMs) {
+        throw new Error("Inconsistent run observations.");
+      }
+      if (suite === "composite") {
+        const total = { C1: 12, C2: 13, C3: 6 }[row.id];
+        if (!a.checks || a.checks[1] !== total || a.checks[0] > total) throw new Error("Invalid composite checks.");
+      } else if (row.id.startsWith("C") || a.resolved === undefined || a.patchBytes === undefined ||
+                 (a.resolved && !a.patchBytes)) throw new Error("Invalid SWE-bench grade.");
+    }
+  }
+  return record;
+}
+
+export function normalize(input) {
+  if (input.format) return validate(input);
+  const suite = { "isolated-swebench-verified": "swebench", "isolated-multi-module-composite": "composite" }[input.suite];
+  if (!suite || !Array.isArray(input.tasks)) throw new Error("Expected a completed benchmark report or public sample.");
+  return validate({
+    format: "submux.bench.v1", suite, source: input.regradedAt ? "regrade" : "run",
+    version: input.submuxVersion ?? null, buildSha256: input.buildSha256 ?? null, config: settings(input.config),
+    pairs: input.tasks.map(row => {
+      const id = suite === "composite" ? row.taskId : row.instanceId;
+      return { id, order: row.executionOrder,
+        control: project(row.control, suite, input.summary?.control?.officialHarnessReport, id),
+        treatment: project(row.treatment, suite, input.summary?.treatment?.officialHarnessReport, id) };
+    })
+  });
+}
+
+// Older samples have no reliable host completion or final usage markers.
+export function historical(input) {
+  if (!same(input.tokenOrder, ["uncachedInput", "cachedInput", "output"]) ||
+      input.empiricalCalibration !== false || input.backend !== "codex") throw new Error("Unknown archive layout.");
+  function convert(suite, { pairs, stage }) {
+    return validate({
+      format: "submux.bench.v1", source: "archive", suite, stage,
+      version: null, buildSha256: null,
+      config: settings({ hostModel: input.host, subagentBackend: "codex-only", strategy: input.strategy,
+        hostRole: "sub-full", maxConcurrent: 4, timeoutMs: input[suite].timeoutMs, seed: input[suite].seed }),
+      pairs: pairs.map(row => ({ id: row.id, order: row.order,
+        control: project(row.control, suite, null, row.id, true), treatment: project(row.treatment, suite, null, row.id, true) }))
+    });
+  }
+  return [convert("swebench", input.swebench), ...input.composite.attempts.map(a => convert("composite", a))];
+}
+
+export function assertComparable(before, after) {
+  const key = sample => [sample.suite, sample.config, sample.pairs.map(p => [p.id, p.order])];
+  if (!before.config.protocol?.agy || !before.config.protocol.codex ||
+      (before.suite === "swebench" && (!before.config.protocol.harnessVersion || !before.config.protocol.datasetSha256)) || !before.buildSha256 || !after.buildSha256 ||
+      !same(key(before), key(after))) {
+    throw new Error("Comparison requires matching protocol, environment, host, settings, task IDs and arm order.");
+  }
+}
