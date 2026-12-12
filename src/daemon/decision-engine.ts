@@ -47,7 +47,7 @@ const SCENARIO_RULES: Record<TaskScenario, SignalRule[]> = {
     },
     {
       tag: "readonly_check",
-      pattern: /(只读审查|只看不改|read-only\s+review|do\s+not\s+modify)/i,
+      pattern: /(只读审查|只读检查|只看不改|read-only\s+review|do\s+not\s+modify)/i,
       weight: 2
     }
   ],
@@ -60,13 +60,13 @@ const SCENARIO_RULES: Record<TaskScenario, SignalRule[]> = {
     {
       tag: "trace",
       pattern:
-        /(调用链|在哪定义|哪里调用|入口在哪|追踪|源码逻辑|call\s*chain|where\s+is|find\s+all|grep|trace\s+how)/i,
+        /(调用链|在哪定义|哪里调用|入口在哪|追踪|源码逻辑|定义位置|调用位置|call\s*chain|where\s+is|find\s+all|grep|trace\s+how)/i,
       weight: 3.5
     },
     {
       tag: "log_analysis",
       pattern:
-        /(日志分析|排查日志|解释一下|explain\s+how|summarize\s+the\s+codebase|read\s+and\s+summarize)/i,
+        /(日志分析|排查日志|解释一下|解释.{0,24}原因|explain\s+(?:how|why)|summarize\s+the\s+codebase|read\s+and\s+summarize)/i,
       weight: 3
     },
     {
@@ -79,17 +79,17 @@ const SCENARIO_RULES: Record<TaskScenario, SignalRule[]> = {
     {
       tag: "unit_test",
       pattern:
-        /(单测|单元测试|集成测试|测试覆盖|测试用例|unit\s*test|integration\s*test|vitest|jest|pytest|mocha)/i,
+        /(单测|单元测试|集成测试|测试覆盖|测试用例|测试套件|回归测试|压力测试|端到端用例|压测|\b(?:unit|integration|stress|smoke|load|browser|regression|end-to-end)\s*tests?\b|\btest\s+(?:suite|cases?)\b|vitest|\bjest\b|pytest|mocha)/i,
       weight: 4
     },
     {
       tag: "run_tests",
-      pattern: /(跑测试|运行测试|执行测试|run\s+(the\s+)?tests?|npm\s+test|verify\s+fix)/i,
+      pattern: /((?:跑|运行|执行)(?:已有|现有)?(?:测试|单测)|验证修复|\b(?:run|execute)\s+(?:the\s+)?(?:existing\s+)?tests?\b|npm\s+test|verify\s+(?:the\s+)?fix)/i,
       weight: 3.5
     },
     {
       tag: "repro_debug",
-      pattern: /(复现|排错|修.*失败|failing\s+test|repro(duce)?|flaky\s+test|regression\s+test)/i,
+      pattern: /(复现|排错|修.*失败|failing\s+test|\brepro(?:duc(?:e|ing|tion))?\b|flaky\s+test)/i,
       weight: 3
     }
   ],
@@ -97,7 +97,7 @@ const SCENARIO_RULES: Record<TaskScenario, SignalRule[]> = {
     {
       tag: "implement",
       pattern:
-        /(实现|新增|开发|编写|补齐|接入|改造|implement|build|create|add\s+a?\s*(new\s+)?feature|write\s+a?\s*module)/i,
+        /(实现|新增|开发|编写|补齐|接入|改造|\b(?:implement|build|create)\b|add\s+a?\s*(new\s+)?feature|write\s+a?\s*module)/i,
       weight: 3.5
     },
     {
@@ -108,7 +108,7 @@ const SCENARIO_RULES: Record<TaskScenario, SignalRule[]> = {
     {
       tag: "fix_bug",
       pattern:
-        /(修复|修一下|改一下|调整|更新文案|fix\s+(the|a|this)?\s*(bug|typo|issue|crash|leak)|patch\b|rename\b)/i,
+        /(修复|修一下|改一下|调整|更新文案|fix\s+(the|a|this)?\s*(bug|typo|issue|crash|leak)|\bpatch\b|rename\b)/i,
       weight: 3
     }
   ]
@@ -117,24 +117,29 @@ const SCENARIO_RULES: Record<TaskScenario, SignalRule[]> = {
 const COMPLEXITY_BOOST_RULES: SignalRule[] = [
   {
     tag: "concurrency_race",
-    pattern: /(并发|竞态|死锁|原子性|锁冲突|race\s*condition|deadlock|mutex|atomic|thread-?safe)/i,
+    pattern: /(并发|竞态|死锁|原子性|锁冲突|锁顺序|race\s*condition|\bconcurren(?:t|cy)\b|deadlock|mutex|atomic|thread-?safe)/i,
     weight: 2.2
   },
   {
     tag: "security_crypto",
     pattern:
-      /(安全|鉴权|权限绕过|注入|加密|csrf|xss|ssrf|auth(entication|orization)?\s*bypass|vulnerability|security)/i,
+      /(安全|鉴权|权限绕过|注入|加密|csrf|xss|ssrf|auth(entication|orization)?\s*bypass|vulnerability|privilege\s+escalation|permission\s+checks?|\bsecurity\b)/i,
     weight: 2.0
   },
   {
     tag: "architecture_cross_file",
     pattern:
-      /(跨文件|全仓|端到端|状态机|调度器|重构整个|架构|分布式|cross-?file|end-to-end|architecture|state\s*machine|scheduler|multi-?module)/i,
+      /(跨(?:文件|模块|服务)|全仓|端到端|状态机|重构整个|架构|分布式|cross[- ]?(?:file|module|service)|end-to-end|architecture|state\s*machine|multi[- ]?(?:module|file|service)|multiple\s+files|distributed|across\s+(?:services|service\s+boundaries))/i,
     weight: 1.8
   },
   {
+    tag: "consistency",
+    pattern: /(线性一致性|强一致性|分布式事务|共识协议|linearizability|distributed transactions?|consensus protocol)/i,
+    weight: 2
+  },
+  {
     tag: "deep_thorough",
-    pattern: /(深度|彻底|全面|严格|极端边界|复杂|极难|thorough|deep|comprehensive|edge\s*cases?|invariant)/i,
+    pattern: /(深度|深入|彻底|全面|严格|极端边界|复杂|极难|\b(?:thorough|deep|comprehensive|invariants?)\b|edge\s*cases?)/i,
     weight: 1.4
   }
 ];
@@ -143,16 +148,49 @@ const COMPLEXITY_REDUCE_RULES: SignalRule[] = [
   {
     tag: "trivial_edit",
     pattern:
-      /(拼写|错别字|改个文案|改个名|顺手|简单|一行|小改|typo|one-?line|quick\s+fix|minor|trivial|rename\s+variable|format\b)/i,
+      /(拼写|错别字|改个文案|文案改成|改个名|顺手|简单|一行|小改|typo|one-?line|quick\s+fix|minor|trivial|rename\s+variable|^(?:re)?format\b)/i,
     weight: 2.0
+  },
+  {
+    tag: "existing_tests",
+    pattern: /^(?:(?:执行|跑|运行)(?:已有|现有)?(?:单测|单元测试|测试)|(?:run|execute)\s+(?:the\s+)?(?:existing\s+)?(?:unit\s+)?tests?|npm\s+test)\s*[。.!！]?$/i,
+    weight: 1.6
   },
   {
     tag: "quick_lookup",
     pattern:
-      /(快速|查一下|看一眼|哪里定义|quick\s+check|where\s+is|locate\s+(the|where)|find\s+(file|where)|list\s+files)/i,
+      /(快速|查一下|看一眼|哪里定义|定义位置|调用位置|quick\s+check|where\s+is|locate\s+(the|where)|find\s+(file|where|all references|(?:the\s+)?entry\s*point)|list\s+files|^(?:inspect|read|look up)\b.{1,100}\b(?:report|return|list)\b.{0,40}\b(?:file path|defaults?|values?|constants?)\b)/i,
     weight: 1.6
   }
 ];
+
+// A test can be the requested deliverable, the subject of a read-only review,
+// or a follow-up check on an implementation. Distinguish these before using
+// whole-prompt keyword scores, which treat all three mentions equally.
+function primaryActivity(text: string): TaskScenario | undefined {
+  const lead = text
+    .replace(/^(?:(?:please|(?:can|could) you)\s+|(?:请|帮我|帮忙|麻烦)\s*)+/i, "")
+    .split(/[，。；！？,;\n]|[.!?](?=\s|$)|\b(?:and|then)\b|\bto\s+(?=run|execute|write)|(?:并且?|之后|然后|再|后)(?=补|跑|执|运|验|添|编|修|加)/i, 1)[0]!
+    .trim();
+  if (/^(?:(?:代码)?(?:审查|评审|审计)|只读检查|只看不改|(?:(?:code |pr )?review|audit)\b)/i.test(lead)) return "review";
+  if (/^(?:(?:write|produce|give|provide)\s+(?:(?:a|an|the|read[- ]only|code|security|brief|detailed)\s+)*(?:review|audit)\b|(?:写|给|提供)(?:一份|个)?(?:只读)?(?:代码)?(?:审查|审计|评审))/i.test(lead)) return "review";
+  if (
+    /^(?:只读|read[- ]only)/i.test(lead) ||
+    /不改代码|禁止写文件|不要修改(?:任何)?(?:代码|文件)|do not modify(?:\s+(?:files|code|anything))?(?:[.!;,]|$)/i.test(text)
+  ) {
+    return /审查|审计|评审|\b(?:review|audit)\b/i.test(text) ? "review" : "research";
+  }
+  if (/^(?:解释|梳理|调研|分析|读一下|列出|查一下|查找|定位|(?:find|inspect|look up|explain|trace|research|investigate|analy[sz]e|locate|where is)\b)/i.test(lead)) {
+    const edits = /(?:并且?|然后|再|后)(?:修|改|实)|\b(?:and|then)\s+(?:fix|change|modify|implement|update|patch)\b/i.test(text);
+    return edits ? "coding" : "research";
+  }
+  const testObject = /\btests\b|\btest\b(?=\s*(?:$|[.!?]|for\b|to\b|that\b|suite\b|cases?\b))/i;
+  if (
+    (/^(?:write|add|create|build|design|implement|extend|run|execute|fix)\b/i.test(lead) && testObject.test(lead)) ||
+    /(?:编写|写|设计|添加|新增|补齐|补充|运行|执行|跑|修复).{0,24}(?:单测|测试|用例|压测)/.test(lead)
+  ) return "testing";
+  if (/^(?:实现|修复|新增|重构|(?:add|implement|refactor|fix|build|create|write)\b)/i.test(lead)) return "coding";
+}
 
 export function classifyPromptByRules(
   prompt: string,
@@ -161,6 +199,11 @@ export function classifyPromptByRules(
   const startMs = Date.now();
   const text = prompt.trim();
   const signals: string[] = [];
+  // A prohibition on running tests is not a request to run them.
+  const activity = text.replace(
+    /(?:不要|无需|别)(?:运行|执行|跑)(?:测试|单测)|(?:do not|don't|never)\s+(?:run|execute)\s+(?:the\s+)?tests?\b/gi,
+    ""
+  ).replace(/^[\s，。；,;.!]+/, "");
 
   const scenarioScores: Record<TaskScenario, number> = {
     coding: 0.5,
@@ -171,7 +214,7 @@ export function classifyPromptByRules(
 
   for (const scenario of ["review", "research", "testing", "coding"] as const) {
     for (const rule of SCENARIO_RULES[scenario]) {
-      if (rule.pattern.test(text)) {
+      if (rule.pattern.test(activity)) {
         scenarioScores[scenario] += rule.weight;
         signals.push(`${scenario}:${rule.tag}`);
       }
@@ -188,21 +231,31 @@ export function classifyPromptByRules(
   const rankedScenarios = (Object.entries(scenarioScores) as Array<[TaskScenario, number]>).sort(
     (a, b) => b[1] - a[1]
   );
-  const [topScenario, topScore] = rankedScenarios[0]!;
+  const [scoredScenario, topScore] = rankedScenarios[0]!;
+  const topScenario = primaryActivity(activity) ?? scoredScenario;
   const secondScore = rankedScenarios[1]?.[1] ?? 0;
+  if (topScenario !== scoredScenario) signals.unshift(`${topScenario}:primary_action`);
 
+  const depth = COMPLEXITY_BOOST_RULES.filter((rule) => rule.pattern.test(text));
+  const constraints = depth.filter((rule) => rule.tag !== "deep_thorough").length;
+  // Preserve substantive complexity when "quick" expresses a time preference.
+  // A narrowly scoped correction or lookup can still name a hard topic.
+  const narrowEdit = /^(?:(?:fix|correct)\s+(?:a\s+|the\s+)?typo\b|只?修(?:正|改).{0,12}(?:拼写|错别字))/i.test(text)
+    && !/\band\b|并且|然后|[;；]/i.test(text);
+  const lookup = topScenario === "research" && /where\s+is|定位|定义位置|调用位置/i.test(text);
+  const scoped = (narrowEdit || lookup) && constraints <= 1;
   let complexityNumeric = 1.2;
-
-  for (const rule of COMPLEXITY_BOOST_RULES) {
-    if (rule.pattern.test(text)) {
+  if (depth.length && !scoped) {
+    for (const rule of depth) {
       complexityNumeric += rule.weight;
       signals.push(`complex:${rule.tag}`);
     }
-  }
-  for (const rule of COMPLEXITY_REDUCE_RULES) {
-    if (rule.pattern.test(text)) {
-      complexityNumeric -= rule.weight;
-      signals.push(`simple:${rule.tag}`);
+  } else {
+    for (const rule of COMPLEXITY_REDUCE_RULES) {
+      if (rule.pattern.test(text)) {
+        complexityNumeric -= rule.weight;
+        signals.push(`simple:${rule.tag}`);
+      }
     }
   }
 
@@ -232,7 +285,13 @@ export function classifyPromptByRules(
     complexity = "extreme";
   }
 
-  const margin = Math.max(0, topScore - secondScore);
+  // Scope and emphasis often describe the same task. Require independent
+  // constraints for the top tier. Formatting alone cannot establish depth.
+  if (complexity === "extreme" && constraints < 3) complexity = "high";
+  if (complexity === "high" && depth.length === 0) complexity = "medium";
+
+  // Conflicting evidence should not make an override look more certain.
+  const margin = topScenario === scoredScenario ? Math.max(0, topScore - secondScore) : 0;
   const confidence = Number(
     Math.min(
       0.96,

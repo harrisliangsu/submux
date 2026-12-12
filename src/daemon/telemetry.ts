@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TelemetryRecordSchema } from "../shared/schema.js";
+import { isExecutionSample, summarizeModelExecutions } from "../shared/routing-score.js";
 import type {
-  ModelPerformanceStats,
   RoutingDecision,
   RunFeedback,
   RunRecord,
@@ -46,26 +46,6 @@ function sanitizeFeedbackForTelemetry(feedback: RunFeedback): RunFeedback {
     tags: [...feedback.tags],
     submittedAt: feedback.submittedAt
   };
-}
-
-function medianInt(values: number[]): number | undefined {
-  if (values.length === 0) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) {
-    return Math.round(sorted[mid]!);
-  }
-  return Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
-}
-
-function computeCacheHitRate(usage?: RunRecord["usage"]): number | undefined {
-  if (!usage || usage.inputTokens === undefined || usage.inputTokens <= 0) {
-    return undefined;
-  }
-  if (usage.cachedInputTokens === undefined || usage.cachedInputTokens < 0) {
-    return undefined;
-  }
-  return Math.min(1, usage.cachedInputTokens / usage.inputTokens);
 }
 
 interface AggregatedRunOutcome {
@@ -180,12 +160,10 @@ export class TelemetryLedger {
     return entries;
   }
 
-  public listRecent(limit = 50): TelemetryRecord[] {
-    const merged = this.collapseByRunId();
-    const list = merged.map((item) => ({
-      ...item.outcome,
-      ...(item.feedback ? { feedback: item.feedback } : {})
-    }));
+  public listRecent(limit = 50, opts: { executedOnly?: boolean } = {}): TelemetryRecord[] {
+    const records = this.collapseByRunId();
+    // Filter before taking the window. Queue cancellations must not evict useful history.
+    const list = opts.executedOnly ? records.filter(isExecutionSample) : records;
     list.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
     return list.slice(0, Math.max(1, Math.min(limit, 500)));
   }
@@ -198,148 +176,26 @@ export class TelemetryLedger {
     let completedRuns = 0;
     let positiveFeedback = 0;
     let negativeFeedback = 0;
-    const allRunningMs: number[] = [];
-    const allCacheRates: number[] = [];
-
-    const groups = new Map<
-      string,
-      {
-        backend: string;
-        model: string;
-        reasoningEffort: string;
-        totalRuns: number;
-        completedRuns: number;
-        failedRuns: number;
-        cancelledRuns: number;
-        timedOutRuns: number;
-        runningMs: number[];
-        queuedMs: number[];
-        cacheRates: number[];
-        positiveFeedback: number;
-        negativeFeedback: number;
-        tooSlowCount: number;
-        overthinkingCount: number;
-        lowQualityCount: number;
-        wrongModelCount: number;
-      }
-    >();
-
-    for (const { outcome, feedback } of merged) {
+    for (const outcome of merged) {
       totalRuns++;
       if (outcome.status === "completed") completedRuns++;
-      if (feedback?.rating === "positive") positiveFeedback++;
-      if (feedback?.rating === "negative") negativeFeedback++;
-
-      // Workload totals include queue cancellations. Calibration measures execution only.
-      if (outcome.executionStarted === false) {
-        unstartedRuns++;
-        continue;
-      }
-
-      if (outcome.timing?.runningMs !== undefined) {
-        allRunningMs.push(outcome.timing.runningMs);
-      }
-      const cacheRate = computeCacheHitRate(outcome.usage);
-      if (cacheRate !== undefined) {
-        allCacheRates.push(cacheRate);
-      }
-
-      const key = `${outcome.backend}\0${outcome.model}\0${outcome.reasoningEffort}`;
-      let group = groups.get(key);
-      if (!group) {
-        group = {
-          backend: outcome.backend,
-          model: outcome.model,
-          reasoningEffort: outcome.reasoningEffort,
-          totalRuns: 0,
-          completedRuns: 0,
-          failedRuns: 0,
-          cancelledRuns: 0,
-          timedOutRuns: 0,
-          runningMs: [],
-          queuedMs: [],
-          cacheRates: [],
-          positiveFeedback: 0,
-          negativeFeedback: 0,
-          tooSlowCount: 0,
-          overthinkingCount: 0,
-          lowQualityCount: 0,
-          wrongModelCount: 0
-        };
-        groups.set(key, group);
-      }
-
-      group.totalRuns++;
-      if (outcome.status === "completed") group.completedRuns++;
-      else if (outcome.status === "failed" || outcome.status === "stale") group.failedRuns++;
-      else if (outcome.status === "cancelled") group.cancelledRuns++;
-      else if (outcome.status === "timed_out") group.timedOutRuns++;
-
-      if (outcome.timing?.runningMs !== undefined) {
-        group.runningMs.push(outcome.timing.runningMs);
-      }
-      if (outcome.timing?.queuedMs !== undefined) {
-        group.queuedMs.push(outcome.timing.queuedMs);
-      }
-      if (cacheRate !== undefined) {
-        group.cacheRates.push(cacheRate);
-      }
-      if (feedback?.rating === "positive") group.positiveFeedback++;
-      if (feedback?.rating === "negative") group.negativeFeedback++;
-      for (const tag of feedback?.tags ?? []) {
-        if (tag === "too_slow") group.tooSlowCount++;
-        else if (tag === "overthinking") group.overthinkingCount++;
-        else if (tag === "low_quality") group.lowQualityCount++;
-        else if (tag === "wrong_model") group.wrongModelCount++;
-      }
+      if (outcome.feedback?.rating === "positive") positiveFeedback++;
+      if (outcome.feedback?.rating === "negative") negativeFeedback++;
+      if (outcome.executionStarted === false) unstartedRuns++;
     }
 
-    const byModelEffort: ModelPerformanceStats[] = Array.from(groups.values())
-      .map((g) => {
-        const medRun = medianInt(g.runningMs);
-        const medQueue = medianInt(g.queuedMs);
-        const avgCache =
-          g.cacheRates.length > 0
-            ? Number(
-                (g.cacheRates.reduce((acc, v) => acc + v, 0) / g.cacheRates.length).toFixed(4)
-              )
-            : undefined;
-        return {
-          backend: g.backend,
-          model: g.model,
-          reasoningEffort: g.reasoningEffort,
-          totalRuns: g.totalRuns,
-          completedRuns: g.completedRuns,
-          failedRuns: g.failedRuns,
-          cancelledRuns: g.cancelledRuns,
-          timedOutRuns: g.timedOutRuns,
-          successRate: g.totalRuns > 0 ? Number((g.completedRuns / g.totalRuns).toFixed(4)) : 0,
-          ...(medRun !== undefined ? { medianRunningMs: medRun } : {}),
-          ...(medQueue !== undefined ? { medianQueuedMs: medQueue } : {}),
-          ...(avgCache !== undefined ? { avgCacheHitRate: avgCache } : {}),
-          positiveFeedback: g.positiveFeedback,
-          negativeFeedback: g.negativeFeedback,
-          tooSlowCount: g.tooSlowCount,
-          overthinkingCount: g.overthinkingCount,
-          lowQualityCount: g.lowQualityCount,
-          wrongModelCount: g.wrongModelCount
-        };
-      })
+    // Workload totals include queue outcomes. The scoring and performance groups do not.
+    const { groups, medianRunningMs, avgCacheHitRate } = summarizeModelExecutions(merged);
+    const byModelEffort = groups.map(({ stats }) => stats)
       .sort((a, b) => b.totalRuns - a.totalRuns || a.model.localeCompare(b.model));
-
-    const medAllRun = medianInt(allRunningMs);
-    const avgAllCache =
-      allCacheRates.length > 0
-        ? Number((allCacheRates.reduce((a, b) => a + b, 0) / allCacheRates.length).toFixed(4))
-        : undefined;
 
     return {
       totalRuns,
       unstartedRuns,
       completedRuns,
       successRate: totalRuns > 0 ? Number((completedRuns / totalRuns).toFixed(4)) : 0,
-      ...(medAllRun !== undefined ? { medianRunningMs: medAllRun } : {}),
-      ...(avgAllCache !== undefined ? { avgCacheHitRate: avgAllCache } : {}),
+      ...(medianRunningMs !== undefined ? { medianRunningMs } : {}),
+      ...(avgCacheHitRate !== undefined ? { avgCacheHitRate } : {}),
       positiveFeedback,
       negativeFeedback,
       byModelEffort
@@ -356,7 +212,7 @@ export class TelemetryLedger {
     return { clearedEntries: count };
   }
 
-  private collapseByRunId(): AggregatedRunOutcome[] {
+  private collapseByRunId(): TelemetryRecord[] {
     const byRun = new Map<string, AggregatedRunOutcome>();
     for (const entry of this.readAllEntries()) {
       const existing = byRun.get(entry.runId);
@@ -376,7 +232,9 @@ export class TelemetryLedger {
         }
       }
     }
-    return Array.from(byRun.values());
+    return Array.from(byRun.values(), ({ outcome, feedback }) =>
+      feedback ? { ...outcome, feedback } : outcome
+    );
   }
 
   private appendLine(entry: TelemetryRecord): void {

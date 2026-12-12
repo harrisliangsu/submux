@@ -723,8 +723,7 @@ export class DaemonServer {
           catalog: this.capabilities,
           ...(probeLookup ? { getBackendProbe: probeLookup } : {}),
           ...(allProbes ? { getAllBackendProbes: () => allProbes! } : {}),
-          telemetrySummary: this.telemetry.getSummary(),
-          telemetryRecords: this.telemetry.listRecent(200)
+          telemetryRecords: this.telemetry.listRecent(200, { executedOnly: true })
         });
         sendJson(res, 200, { preview });
         return;
@@ -747,8 +746,7 @@ export class DaemonServer {
           catalog: this.capabilities,
           ...(probe ? { probe } : {}),
           ...(allProbes ? { allProbes } : {}),
-          telemetrySummary: this.telemetry.getSummary(),
-          telemetryRecords: this.telemetry.listRecent(200),
+          telemetryRecords: this.telemetry.listRecent(200, { executedOnly: true }),
           ...(parsed.strategy ? { strategy: parsed.strategy } : {}),
           ...(parsed.useEmpiricalCalibration !== undefined
             ? { useEmpiricalCalibration: parsed.useEmpiricalCalibration }
@@ -966,8 +964,7 @@ export class DaemonServer {
           catalog: this.capabilities,
           ...(probeLookup ? { getBackendProbe: probeLookup } : {}),
           ...(allProbes ? { getAllBackendProbes: () => allProbes! } : {}),
-          telemetrySummary: this.telemetry.getSummary(),
-          telemetryRecords: this.telemetry.listRecent(200),
+          telemetryRecords: this.telemetry.listRecent(200, { executedOnly: true }),
           ...(inheritedProfileId ? { inheritedProfileId } : {})
         });
 

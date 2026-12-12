@@ -36,6 +36,7 @@ import {
   type RunRecord,
   type RunStreamEvent
 } from "../shared/types.js";
+import { DelegationTaskSchema, delegationGuide, planCheckpoint, recommendDelegation } from "./delegation.js";
 import { DaemonClient } from "./daemon-client.js";
 
 export const SUBMUX_APP_RESOURCE_URI = "ui://submux/app.html";
@@ -665,10 +666,12 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       description:
         "Inspect submux enabled state, triggerMode (explicit/auto), routing policy (rules/smart, unmatchedPolicy, hostRole), enabled routing rules, backend model catalogs, concurrency usage, and active/queued runs.",
       inputSchema: {
+        task: DelegationTaskSchema.optional().describe("Get a local recommendation for direct work, one assignment or a plan. Include cwd for scope checks."),
+        planId: z.string().trim().min(1).max(96).optional().describe("Inspect next steps, dependencies and result references for this plan."),
         includeModels: z
           .boolean()
           .optional()
-          .describe("Whether to include probed backend model catalogs (default: true)."),
+          .describe("Include probed model catalogs (default: false for task or plan advice, true otherwise)."),
         cwd: z
           .string()
           .trim()
@@ -683,7 +686,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     async (args) => {
       try {
         const snapshot = await daemonClient.getSnapshot();
-        const includeModels = args.includeModels !== false;
+        const includeModels = args.includeModels ?? !(args.task || args.planId);
         const backends = includeModels
           ? await daemonClient.probeBackends({ force: false })
           : undefined;
@@ -733,37 +736,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             }))
           }));
 
-        const delegationGuide = {
-          directThreshold: {
-            maxKnownFiles: 2,
-            maxLines: 200,
-            rule: "Handle directly in host Agent when touching <=2 known files and <=200 lines without needing an independent cross-model review."
-          },
-          requirePlanWhen:
-            "Piggyback `plan` + `stepId` on the first `submux_run` whenever decomposing a request into >=2 steps/waves, combining Host + subagent steps, or projecting an upper-layer workflow task table.",
-          archetypes: [
-            {
-              id: "fanout_readonly",
-              when: "Broad codebase search or multi-angle review",
-              pattern: "Dispatch N parallel read-only steps in Wave 1, then synthesize in Host."
-            },
-            {
-              id: "scout_then_edit",
-              when: "Unknown root cause or unfamiliar module",
-              pattern:
-                "Start with horizon='rolling' research step(s), evolve via planPatch upon discovery, edit, then verify/review."
-            },
-            {
-              id: "disjoint_writes",
-              when: "Multi-module implementation with clear contract boundary",
-              pattern:
-                "Wave 1 Host freezes shared types/schema -> Wave 2 parallel workspace-write steps with disjoint writePaths -> Wave 3 Host/testing verification."
-            }
-          ],
-          dynamicReplanHint:
-            "Use `planPatch` (piggybacked on next `submux_run` or standalone `submux_run({ op: 'sync_plan', planId, planPatch })`) to append newly discovered steps, update Host step status ('completed'|'accepted'), or skip/supersede obsolete steps (atomically cancels obsolete active runs)."
-        };
-
+        const plan = args.planId ? snapshot.plans?.find(p => p.planId === args.planId) : undefined;
+        const recommendation = args.task ? await recommendDelegation(snapshot, args.cwd, args.task) : undefined;
         return formatSuccess({
           enabled: snapshot.config.enabled,
           triggerMode: snapshot.config.triggerMode,
@@ -780,7 +754,10 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             decisionProviderMode: decisionProvider.mode,
             ...(preferredDecisionSkill ? { preferredDecisionSkill } : {})
           },
-          delegationGuide,
+          delegationGuide: delegationGuide(snapshot),
+          ...(recommendation ? { recommendation } : {}),
+          ...(args.planId ? { checkpoint: plan ? planCheckpoint(snapshot, plan) :
+            { planId: args.planId, action: "not_found" } } : {}),
           ...(daemonClient.upgradeDeferred ? {
             upgradeDeferred: true,
             upgradeHint: "Let work finish and close older clients. Config saves and requestId need the upgraded daemon."

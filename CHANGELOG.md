@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.10.0
+
+- **Plan before dispatching.** Pass a task to `submux_status` for local advice on direct work, one assignment or a draft plan. For existing plans, request the next step, verification or recovery by ID. No work starts during a preview. The optional Skill now reads the live policy.
+- **Route by intent and comparable history.** Distinguish reviews and investigations from edits and test execution. After enough comparable runs, factor in completion, feedback, time and token usage. An isolated timeout no longer penalizes unrelated tasks.
+- **Measure classification separately.** Replay shows scenario, difficulty, joint accuracy and effort/permission fit on the same 16 prompts. Inspect individual errors. Incomplete comparisons omit resource estimates and effort waste rates.
+
 ## 0.9.0
 
 - **Install once and connect individual hosts.** A global `submux init` now records absolute Node and package paths. Opt out of bundled guidance with `--no-skill`. Inspect registrations with `submux doctor --hosts-only`. After upgrading through npm, preview `submux update --dry-run` to refresh managed files while preserving custom commands, source links and local edits.

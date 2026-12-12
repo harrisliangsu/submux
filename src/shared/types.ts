@@ -266,27 +266,38 @@ export interface SchedulerNotification {
 }
 
 export interface ReplayMetricBucket {
+  /** @deprecated Alias of effortPermissionMatchRate. This has never measured classification. */
   scenarioMatchRate: number;
-  overthinkingWasteRate: number;
-  underProvisionRate: number;
-  estimatedRelativeLatency: number;
+  /** Share of all cases with a valid route in the expected effort range and permission. */
+  effortPermissionMatchRate?: number;
+  /** Classification is evaluated only for Smart Routing, independently of dispatch. */
+  scenarioAccuracy?: number;
+  complexityAccuracy?: number;
+  jointClassificationAccuracy?: number;
+  unroutableCases?: number;
+  overthinkingWasteRate?: number;
+  underProvisionRate?: number;
+  /** Relative estimates require assignments in both arms for every case. */
+  estimatedRelativeLatency?: number;
   estimatedRelativeCost?: number;
   invalidModelRate: number;
 }
+
+export type ReplayAssignment =
+  | { model: string; reasoningEffort: string; permission: PermissionLevel; matched: boolean; errorCode?: never }
+  | { model?: never; reasoningEffort?: never; permission?: never; matched: false; errorCode: SubmuxErrorCode };
 
 export interface ReplayCaseDiff {
   id: string;
   title: string;
   expectedScenario: TaskScenario;
   expectedComplexity: TaskComplexity;
-  before: { model: string; reasoningEffort: string; permission: PermissionLevel; matched: boolean };
-  after: {
-    model: string;
-    reasoningEffort: string;
-    permission: PermissionLevel;
+  acceptableEffortRank?: [number, number];
+  expectReadOnly?: boolean;
+  before: ReplayAssignment;
+  after: ReplayAssignment & {
     classifiedScenario: TaskScenario;
     classifiedComplexity: TaskComplexity;
-    matched: boolean;
   };
 }
 
@@ -313,6 +324,7 @@ export interface RoutingReplayReport {
   };
   historical: {
     totalFeedbackRuns: number;
+    unroutableCases?: number;
     negativeRuns: number;
     positiveRuns: number;
     negativeRerouted: number;

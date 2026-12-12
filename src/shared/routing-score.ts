@@ -348,18 +348,175 @@ export function computeEffortFit(
   return Math.max(0.15, Number((1 - Math.min(0.85, dist * 0.24 * asymmetry)).toFixed(4)));
 }
 
+function medianInt(values: number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return Math.round(sorted[mid]!);
+  }
+  return Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
+}
+
+function computeCacheHitRate(usage?: TelemetryRecord["usage"]): number | undefined {
+  if (!usage || usage.inputTokens === undefined || usage.inputTokens <= 0) {
+    return undefined;
+  }
+  if (usage.cachedInputTokens === undefined || usage.cachedInputTokens < 0) {
+    return undefined;
+  }
+  return Math.min(1, usage.cachedInputTokens / usage.inputTokens);
+}
+
+function averageRate(values: number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  return Number((values.reduce((sum, rate) => sum + rate, 0) / values.length).toFixed(4));
+}
+
+export function isExecutionSample(record: TelemetryRecord): boolean {
+  return record.executionStarted !== false && record.status !== "queued" && record.status !== "running";
+}
+
+/** Both the ledger and task-specific calibration consume one merged record per run. */
+export function summarizeModelExecutions(records: readonly TelemetryRecord[]): {
+  groups: Array<{ key: string; rows: TelemetryRecord[]; stats: ModelPerformanceStats }>;
+  medianRunningMs?: number;
+  avgCacheHitRate?: number;
+} {
+  const byPair = new Map<string, TelemetryRecord[]>();
+  for (const record of records) {
+    if (!isExecutionSample(record)) continue;
+    const key = `${record.backend}\0${record.model}\0${record.reasoningEffort}`;
+    const group = byPair.get(key) ?? [];
+    group.push(record);
+    byPair.set(key, group);
+  }
+
+  const allTimes: number[] = [];
+  const allRates: number[] = [];
+  const groups = Array.from(byPair, ([key, rows]) => {
+    const { backend, model, reasoningEffort } = rows[0]!;
+    const stats: ModelPerformanceStats = {
+      backend, model, reasoningEffort, totalRuns: rows.length,
+      completedRuns: 0, failedRuns: 0, cancelledRuns: 0, timedOutRuns: 0, successRate: 0,
+      positiveFeedback: 0, negativeFeedback: 0, tooSlowCount: 0, overthinkingCount: 0,
+      lowQualityCount: 0, wrongModelCount: 0
+    };
+    const running: number[] = [];
+    const queued: number[] = [];
+    const rates: number[] = [];
+    for (const { status, feedback, timing, usage } of rows) {
+      if (status === "completed") stats.completedRuns++;
+      else if (status === "failed" || status === "stale") stats.failedRuns++;
+      else if (status === "cancelled") stats.cancelledRuns++;
+      else if (status === "timed_out") stats.timedOutRuns++;
+
+      if (timing?.runningMs !== undefined) {
+        running.push(timing.runningMs);
+        allTimes.push(timing.runningMs);
+      }
+      if (timing?.queuedMs !== undefined) queued.push(timing.queuedMs);
+      const rate = computeCacheHitRate(usage);
+      if (rate !== undefined) {
+        rates.push(rate);
+        allRates.push(rate);
+      }
+      if (!feedback) continue;
+      if (feedback.rating === "positive") stats.positiveFeedback++;
+      if (feedback.rating === "negative") stats.negativeFeedback++;
+      for (const tag of new Set(feedback.tags)) {
+        if (tag === "too_slow") stats.tooSlowCount++;
+        else if (tag === "overthinking") stats.overthinkingCount++;
+        else if (tag === "low_quality") stats.lowQualityCount++;
+        else if (tag === "wrong_model") stats.wrongModelCount++;
+      }
+    }
+    stats.successRate = Number((stats.completedRuns / rows.length).toFixed(4));
+    if (running.length) stats.medianRunningMs = medianInt(running);
+    if (queued.length) stats.medianQueuedMs = medianInt(queued);
+    if (rates.length) stats.avgCacheHitRate = averageRate(rates);
+    return { key, rows, stats };
+  });
+  return { groups, medianRunningMs: medianInt(allTimes), avgCacheHitRate: averageRate(allRates) };
+}
+
 export interface EmpiricalLookup {
   stats?: ModelPerformanceStats;
   tooSlowCount: number;
   overthinkingCount: number;
   lowQualityCount: number;
   wrongModelCount: number;
+  timeAdvantage?: number;
+  tokenAdvantage?: number;
+}
+
+interface CalibrationTask {
+  scenario: TaskScenario;
+  complexity: TaskComplexity;
+  minSamples: number;
+}
+
+const SUCCESS_PRIOR = 0.85;
+
+function measuredTokens(usage: TelemetryRecord["usage"]): number | undefined {
+  if (usage?.totalTokens) return usage.totalTokens;
+  if (usage?.inputTokens === undefined || usage.outputTokens === undefined) return undefined;
+  return usage.inputTokens + usage.outputTokens || undefined;
+}
+
+function relativeAdvantage(value?: number, reference?: number): number {
+  if (value === undefined || reference === undefined) return 0;
+  return (reference - value) / Math.max(1, value, reference);
+}
+
+function taskEmpiricalIndex(records: readonly TelemetryRecord[], task: CalibrationTask) {
+  // The all-time summary mixes tasks. A sparse task should use its capability prior.
+  const matching = records.filter(({ routingDecision: decision, profileId }) =>
+    (decision?.scenario ?? profileId) === task.scenario &&
+    (decision?.complexity === undefined || decision.complexity === task.complexity)
+  );
+  const { groups } = summarizeModelExecutions(matching);
+  const times: number[] = [];
+  const tokens: number[] = [];
+  const pairs = groups.map(({ key, rows, stats }) => {
+    // Only successful runs at the same difficulty are comparable. A fast failure
+    // or an incomplete usage report must never create a resource advantage.
+    const completed = rows.filter(row =>
+      row.status === "completed" && row.routingDecision?.complexity === task.complexity
+    );
+    const duration = completed.flatMap(row => row.timing?.runningMs ?? []);
+    const volume = completed.flatMap(row => measuredTokens(row.usage) ?? []);
+    const rates = completed.flatMap(row => computeCacheHitRate(row.usage) ?? []);
+    stats.avgCacheHitRate = rates.length >= task.minSamples ? averageRate(rates) : undefined;
+    // Reuse the completion prior so short, unreliable runs cannot lower the peer baseline.
+    const reliable = stats.successRate >= SUCCESS_PRIOR;
+    const time = reliable && duration.length >= task.minSamples ? medianInt(duration) : undefined;
+    const usage = reliable && volume.length >= task.minSamples ? medianInt(volume) : undefined;
+    if (time !== undefined) times.push(time);
+    if (usage !== undefined) tokens.push(usage);
+    return { key, stats, time, usage };
+  });
+  // One median per pair avoids giving the most frequently used model extra votes.
+  const timeRef = medianInt(times);
+  const tokenRef = medianInt(tokens);
+  const index = new Map<string, EmpiricalLookup>();
+  for (const { key, stats, time, usage } of pairs) {
+    const { tooSlowCount, overthinkingCount, lowQualityCount, wrongModelCount } = stats;
+    index.set(key, {
+      stats, tooSlowCount, overthinkingCount, lowQualityCount, wrongModelCount,
+      timeAdvantage: relativeAdvantage(time, timeRef),
+      tokenAdvantage: relativeAdvantage(usage, tokenRef)
+    });
+  }
+  return index;
 }
 
 export function buildEmpiricalIndex(
   summary?: TelemetrySummary,
-  recentRecords?: readonly TelemetryRecord[]
+  recentRecords?: readonly TelemetryRecord[],
+  task?: CalibrationTask
 ): Map<string, EmpiricalLookup> {
+  if (task) return taskEmpiricalIndex(recentRecords ?? [], task);
   const map = new Map<string, EmpiricalLookup>();
   let summaryHasTagCounts = false;
   for (const stat of summary?.byModelEffort ?? []) {
@@ -409,17 +566,14 @@ export function computeEmpiricalDelta(
   minSamples: number,
   strategy: AutoRoutingStrategy
 ): { delta: number; note?: string } {
-  if (!lookup?.stats || lookup.stats.totalRuns < 1) {
+  if (!lookup?.stats || lookup.stats.totalRuns < Math.max(1, minSamples)) {
     return { delta: 0 };
   }
   const s = lookup.stats;
-
-  // Immediate timeout & cache efficiency calibration (active from 1st observed run).
-  let timeoutPenalty = 0;
-  if (s.timedOutRuns > 0) {
-    const timeoutRate = s.timedOutRuns / Math.max(1, s.totalRuns);
-    timeoutPenalty = Math.min(0.20, 0.14 * timeoutRate + 0.04);
-  }
+  const shrinkage = s.totalRuns / (s.totalRuns + 4);
+  const successTerm = (s.successRate - SUCCESS_PRIOR) * 0.25;
+  // Timeouts already lower the completion rate. Avoid a permanent fixed surcharge.
+  const timeoutPenalty = (s.timedOutRuns / s.totalRuns) * 0.04;
 
   let cacheBonus = 0;
   if (s.avgCacheHitRate !== undefined && s.completedRuns >= 1) {
@@ -430,30 +584,22 @@ export function computeEmpiricalDelta(
     }
   }
 
-  let sampleTerm = 0;
-  if (s.totalRuns >= minSamples) {
-    const shrinkage = s.totalRuns / (s.totalRuns + 4);
-    const successTerm = (s.successRate - 0.85) * 0.25;
-    const totalFb = s.positiveFeedback + s.negativeFeedback;
-    const feedbackTerm =
-      totalFb > 0 ? ((s.positiveFeedback - s.negativeFeedback) / (totalFb + 1.5)) * 0.16 : 0;
-
-    const speedPenaltyWeight =
-      strategy === "fast" || strategy === "economy"
-        ? 0.08
-        : strategy === "balanced"
-          ? 0.055
-          : 0.025;
-    const qualityPenaltyWeight =
-      strategy === "quality" || strategy === "flagship" ? 0.09 : 0.065;
-    const tagPenalty =
-      (lookup.tooSlowCount + lookup.overthinkingCount) * speedPenaltyWeight +
-      (lookup.lowQualityCount + lookup.wrongModelCount) * qualityPenaltyWeight;
-
-    sampleTerm = shrinkage * (successTerm + feedbackTerm) - Math.min(0.18, tagPenalty);
-  }
-
-  const raw = sampleTerm + cacheBonus - timeoutPenalty;
+  // Measure feedback prevalence per execution so a single noisy rating fades with evidence.
+  const feedbackTerm = ((s.positiveFeedback - s.negativeFeedback) / (s.totalRuns + 1.5)) * 0.16;
+  const speedWeight = strategy === "fast" || strategy === "economy"
+    ? 0.08 : strategy === "balanced" ? 0.055 : 0.025;
+  const qualityWeight = strategy === "quality" || strategy === "flagship" ? 0.09 : 0.065;
+  const tagPenalty =
+    Math.min(1, (lookup.tooSlowCount + lookup.overthinkingCount) / s.totalRuns) * speedWeight +
+    Math.min(1, (lookup.lowQualityCount + lookup.wrongModelCount) / s.totalRuns) * qualityWeight;
+  const { speed, cost } = TIER_PROFILES[strategy].weights;
+  // Limit local resource evidence to 15% of the tier's existing speed and cost weights.
+  const resourceTerm = 0.15 * (
+    speed * (lookup.timeAdvantage ?? 0) + cost * (lookup.tokenAdvantage ?? 0)
+  );
+  const raw = shrinkage * (
+    successTerm + feedbackTerm + resourceTerm + cacheBonus - timeoutPenalty - tagPenalty
+  );
   const clamped = Math.max(-0.26, Math.min(0.16, Number(raw.toFixed(4))));
 
   if (Math.abs(clamped) < 0.005) {
@@ -461,7 +607,7 @@ export function computeEmpiricalDelta(
   }
   return {
     delta: clamped,
-    note: `emp=${clamped >= 0 ? "+" : ""}${clamped.toFixed(2)}`
+    note: `emp=${clamped >= 0 ? "+" : ""}${clamped.toFixed(2)} n=${s.totalRuns}`
   };
 }
 
@@ -627,8 +773,10 @@ export function scoreCandidateCombination(params: {
     estWallTimeSec,
     withinTierBudget,
     empiricalDelta: emp.delta,
-    sampleRuns: empiricalLookup?.stats?.totalRuns ?? 0,
-    ...(empiricalLookup?.stats ? { successRate: empiricalLookup.stats.successRate } : {}),
+    sampleRuns: enableEmpiricalCalibration ? empiricalLookup?.stats?.totalRuns ?? 0 : 0,
+    ...(enableEmpiricalCalibration && empiricalLookup?.stats
+      ? { successRate: empiricalLookup.stats.successRate }
+      : {}),
     reason: parts.join(" "),
     capability
   };
