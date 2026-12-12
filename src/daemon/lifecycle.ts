@@ -6,7 +6,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DaemonLockSchema, SUBMUX_VERSION } from "../shared/schema.js";
 import type { DaemonLock } from "../shared/types.js";
-import { atomicWriteFileSync } from "./store.js";
 
 export interface DaemonHealthResponse {
   ok: boolean;
@@ -19,6 +18,7 @@ export interface DaemonHealthResponse {
   runningRuns: number;
   queuedRuns: number;
   activeConnections: number;
+  guardedShutdown?: boolean;
   recoveredStaleRunIds: string[];
 }
 
@@ -49,6 +49,7 @@ export interface EnsureDaemonRunningResult {
   health: DaemonHealthResponse;
   spawned: boolean;
   hotSwapped: boolean;
+  upgradeDeferred?: boolean;
 }
 
 export function resolveSubmuxHome(overrideDir?: string): string {
@@ -71,15 +72,26 @@ export function generateDaemonToken(): string {
 export function writeDaemonLock(dataDir: string, lock: DaemonLock): DaemonLock {
   const validated = DaemonLockSchema.parse(lock);
   const lockPath = getDaemonLockPath(dataDir);
-  atomicWriteFileSync(lockPath, `${JSON.stringify(validated, null, 2)}\n`, 0o600);
-  if (process.platform !== "win32") {
-    try {
-      fs.chmodSync(lockPath, 0o600);
-    } catch {
-      // Best-effort permission hardening.
-    }
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  // Publish the complete file atomically without replacing another owner's lock.
+  const tmp = lockPath + "." + crypto.randomUUID() + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(validated) + "\n", { mode: 0o600, flag: "wx" });
+  try {
+    fs.linkSync(tmp, lockPath);
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
   return validated;
+}
+
+function ownerHasExited(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    // EPERM and unknown errors cannot establish that a process is gone.
+    return (err as NodeJS.ErrnoException).code === "ESRCH";
+  }
 }
 
 export function readDaemonLock(dataDir: string): DaemonLock | undefined {
@@ -126,6 +138,7 @@ export async function probeDaemonHealth(
   try {
     const res = await fetch(`http://127.0.0.1:${lock.port}/health`, {
       method: "GET",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${lock.token}`
       },
@@ -135,7 +148,8 @@ export async function probeDaemonHealth(
       return undefined;
     }
     const body = (await res.json()) as DaemonHealthResponse;
-    if (!body || body.ok !== true) {
+    if (!body || body.ok !== true || body.pid !== lock.pid || body.port !== lock.port ||
+        body.startedAt !== lock.startedAt || body.version !== lock.version) {
       return undefined;
     }
     return body;
@@ -151,6 +165,7 @@ export async function requestDaemonShutdown(
   try {
     const res = await fetch(`http://127.0.0.1:${lock.port}/api/shutdown`, {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${lock.token}`
       },
@@ -195,7 +210,18 @@ function tryAcquireStartupLock(dataDir: string, staleAfterMs = 15_000): boolean 
       // Clean up a stale startup lock left by a crashed launcher.
       try {
         const stat = fs.statSync(startupPath);
-        if (Date.now() - stat.mtimeMs > staleAfterMs) {
+        const stale = Date.now() - stat.mtimeMs > staleAfterMs;
+        if (stale) {
+          const raw = fs.readFileSync(startupPath, "utf8");
+          let pid: number | undefined;
+          try {
+            pid = JSON.parse(raw)?.pid;
+          } catch {
+            // An interrupted launcher can leave its temporary election file empty.
+          }
+          if (pid && Number.isSafeInteger(pid) && pid > 0 && !ownerHasExited(pid)) return false;
+          const current = fs.statSync(startupPath);
+          if (stat.ino !== current.ino || stat.mtimeMs !== current.mtimeMs) return false;
           fs.rmSync(startupPath, { force: true });
           continue;
         }
@@ -272,79 +298,73 @@ export async function ensureDaemonRunning(
   const startupTimeoutMs = options.startupTimeoutMs ?? 10_000;
   const pollIntervalMs = options.pollIntervalMs ?? 50;
 
+  const deadline = Date.now() + startupTimeoutMs;
   let hotSwapped = false;
 
+  // A fast read is sufficient for reuse. Only the elected launcher may retire an owner.
   const existingLock = readDaemonLock(dataDir);
-  if (existingLock) {
-    const health = await probeDaemonHealth(existingLock);
-    if (health) {
-      if (isDaemonVersionCompatible(health.version, expectedVersion)) {
-        return { lock: existingLock, health, spawned: false, hotSwapped: false };
-      }
-      await requestDaemonShutdown(existingLock);
-      removeDaemonLockIfOwned(dataDir, existingLock);
-      hotSwapped = true;
-    } else {
-      // Stale daemon.lock from an unclean shutdown.
-      removeDaemonLockIfOwned(dataDir, existingLock);
-    }
+  if (existingLock && isDaemonVersionCompatible(existingLock.version, expectedVersion)) {
+    const health = await probeDaemonHealth(existingLock, Math.min(startupTimeoutMs, 1_500));
+    if (health) return { lock: existingLock, health, spawned: false, hotSwapped };
   }
 
-  const deadline = Date.now() + startupTimeoutMs;
-  const acquiredStarter = tryAcquireStartupLock(dataDir);
-
-  if (acquiredStarter) {
-    try {
-      // Double-check after winning startup lock in case another process just finished starting.
-      const racedLock = readDaemonLock(dataDir);
-      if (racedLock) {
-        const racedHealth = await probeDaemonHealth(racedLock);
-        if (racedHealth && isDaemonVersionCompatible(racedHealth.version, expectedVersion)) {
-          return { lock: racedLock, health: racedHealth, spawned: false, hotSwapped };
-        }
-      }
-
-      if (options.spawnDaemon) {
-        options.spawnDaemon();
-      } else {
-        const entry =
-          options.daemonEntryPath ??
-          path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../cli/index.js");
-        spawnDetachedDaemonProcess(dataDir, entry, options.extraArgs, options.env);
-      }
-
-      while (Date.now() < deadline) {
-        const lock = readDaemonLock(dataDir);
-        if (lock) {
-          const health = await probeDaemonHealth(lock, 500);
-          if (health && isDaemonVersionCompatible(health.version, expectedVersion)) {
-            return { lock, health, spawned: true, hotSwapped };
-          }
-        }
-        await sleep(pollIntervalMs);
-      }
-
-      throw new Error(`Timed out waiting ${startupTimeoutMs}ms for submuxd to start.`);
-    } finally {
-      releaseStartupLock(dataDir);
-    }
-  }
-
-  // Another process is currently starting submuxd; wait for it to become healthy.
-  while (Date.now() < deadline) {
-    const lock = readDaemonLock(dataDir);
-    if (lock) {
-      const health = await probeDaemonHealth(lock, 500);
-      if (health && isDaemonVersionCompatible(health.version, expectedVersion)) {
-        return { lock, health, spawned: false, hotSwapped };
-      }
-    }
+  while (!tryAcquireStartupLock(dataDir)) {
+    if (Date.now() >= deadline) throw new Error("Timed out waiting for concurrent submuxd startup.");
     await sleep(pollIntervalMs);
   }
+  try {
+    while (true) {
+      const lock = readDaemonLock(dataDir);
+      if (!lock) {
+        if (fs.existsSync(getDaemonLockPath(dataDir))) {
+          throw new Error("Cannot determine the owner of daemon.lock. Check the existing daemon.");
+        }
+        break;
+      }
+      const health = await probeDaemonHealth(lock, 500);
+      if (!health) {
+        if (ownerHasExited(lock.pid)) {
+          removeDaemonLockIfOwned(dataDir, lock);
+        } else {
+          await sleep(pollIntervalMs);
+        }
+      } else if (isDaemonVersionCompatible(health.version, expectedVersion)) {
+        return { lock, health, spawned: false, hotSwapped };
+      } else {
+        // Older protocols cannot reject a shutdown that races a new enqueue.
+        if (health.activeRuns || !health.guardedShutdown || !(await requestDaemonShutdown(lock))) {
+          return { lock, health, spawned: false, hotSwapped, upgradeDeferred: true };
+        }
+        // The old owner releases its own lock after closing its listener. A failed
+        // health probe alone is never evidence that it has finished writing.
+        hotSwapped = true;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("Timed out waiting for the existing submuxd owner. Its lock was preserved.");
+      }
+    }
 
-  throw new Error(
-    `Timed out waiting ${startupTimeoutMs}ms for concurrent submuxd startup to complete.`
-  );
+    if (options.spawnDaemon) {
+      options.spawnDaemon();
+    } else {
+      const entry = options.daemonEntryPath ??
+        path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../cli/index.js");
+      spawnDetachedDaemonProcess(dataDir, entry, options.extraArgs, options.env);
+    }
+    while (Date.now() < deadline) {
+      const lock = readDaemonLock(dataDir);
+      if (lock) {
+        const health = await probeDaemonHealth(lock, 500);
+        if (health && isDaemonVersionCompatible(health.version, expectedVersion)) {
+          return { lock, health, spawned: true, hotSwapped };
+        }
+      }
+      await sleep(pollIntervalMs);
+    }
+    throw new Error(`Timed out waiting ${startupTimeoutMs}ms for submuxd to start.`);
+  } finally {
+    releaseStartupLock(dataDir);
+  }
 }
 
 /**

@@ -45,19 +45,21 @@
 
 ---
 
-## クイックスタート（ワンコマンド導入）
+## クイックスタート
 
 **Node.js 22 以降**が必要です。
 
-```bash
-# 1. ホスト Agent を接続（antigravity | codex | kimi | grok | opencode | all；--dry-run で事前確認可）
-npx -y submux init --target all
+グローバルに一度インストールし、使うホストを個別に接続します。
 
-# 2. 環境診断とローカル Web コンソール起動
-npx -y submux doctor && npx -y submux ui
+```bash
+npm install -g submux
+# antigravity | codex | kimi | grok | opencode | all
+submux init --target codex
+submux doctor --hosts-only
+submux ui
 ```
 
-グローバル導入する場合は `npm i -g submux` を実行してください。
+MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を追加します。更新時は `npm install -g submux@latest`、`submux update` の順で実行します。`npx -y submux init --target codex` でも接続できます。
 
 詳細な多ホスト接続手順（汎用 stdio MCP クライアント含む）は [docs/host-setup.md](docs/host-setup.md)（英語）を参照してください。
 

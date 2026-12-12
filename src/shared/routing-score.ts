@@ -383,7 +383,7 @@ export function buildEmpiricalIndex(
   // Fallback for legacy summaries without per-tag aggregates
   if (!summaryHasTagCounts) {
     for (const rec of recentRecords ?? []) {
-      if (!rec.feedback) continue;
+      if (!rec.feedback || rec.executionStarted === false) continue;
       const key = `${rec.backend}\0${rec.model}\0${rec.reasoningEffort}`;
       const entry = map.get(key) ?? {
         tooSlowCount: 0,

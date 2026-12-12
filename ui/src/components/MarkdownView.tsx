@@ -47,7 +47,7 @@ function renderInline(line: string, keyPrefix: string): ReactNode[] {
             </a>
           );
         } else {
-          // Local file reference like [src/foo.ts:42](/Users/.../src/foo.ts:42)
+          // Local references show a file label and expose the location on hover.
           nodes.push(
             <code key={key} className="smx-inline-code smx-file-ref" title={href}>
               {label}

@@ -2,11 +2,9 @@ import os from "node:os";
 import path from "node:path";
 import { antigravityHost } from "./antigravity.js";
 import { codexHost } from "./codex.js";
-import {
-  DEFAULT_MCP_COMMAND,
-  createLocalMcpCommand,
-  resolvePluginsRootDir
-} from "./fs-utils.js";
+import { classifyCommand, resolveLaunchMode, resolveMcpCommand } from "./binding.js";
+import { DEFAULT_MCP_COMMAND, resolvePluginsRootDir } from "./fs-utils.js";
+import { manageTemplates } from "./managed.js";
 import { grokHost } from "./grok.js";
 import { kimiHost } from "./kimi.js";
 import { opencodeHost } from "./opencode.js";
@@ -45,20 +43,42 @@ export function installHostTargets(options: InitTargetOptions): InitTargetResult
   const homeDir = path.resolve(options.homeDir ?? os.homedir());
   const pluginsRootDir = path.resolve(options.pluginTemplateDir ?? resolvePluginsRootDir());
   const mcpCommand =
-    options.mcpCommand ?? (options.local ? createLocalMcpCommand() : DEFAULT_MCP_COMMAND);
+    options.mcpCommand ?? resolveMcpCommand(options.local ? "local" : resolveLaunchMode());
   const dryRun = options.dryRun ?? false;
 
   const targets: HostId[] =
     options.target === "all" ? [...HOST_IDS] : [options.target];
 
-  return targets.map((targetId) =>
-    getHostIntegration(targetId).install({
-      homeDir,
-      pluginsRootDir,
-      mcpCommand,
-      dryRun
-    })
-  );
+  return targets.map((target) => {
+    const host = getHostIntegration(target);
+    const status = host.inspect(homeDir);
+    const skip = (reason: string): InitTargetResult => ({
+      target, files: [{ path: status.configPath, action: "skipped", reason }]
+    });
+    const unsafe = status.drift.find((reason) =>
+      ["invalid", "custom", "linked", "unreadable-state"].includes(reason)
+    );
+    if (unsafe) return skip(unsafe);
+    if (status.pinnedVersion && (options.update || !options.migratePinned)) return skip("version-pinned");
+
+    let command = mcpCommand;
+    if (options.update) {
+      if (status.binding === "missing") return skip("not-installed");
+      if (status.binding === "local") return skip("local");
+      if (!status.managed) return skip("unmanaged");
+      if (status.binding === "npx") command = DEFAULT_MCP_COMMAND;
+      if (status.binding === "global" && classifyCommand(command) !== "global") {
+        return skip("global-required");
+      }
+    }
+    const templates = manageTemplates(homeDir, target, command, options);
+    const result = host.install({
+      homeDir, pluginsRootDir, mcpCommand: command, dryRun,
+      skill: templates.skill, writeTemplate: templates.writeTemplate
+    });
+    result.files.push(templates.save());
+    return result;
+  });
 }
 
 export function inspectAllHosts(homeDir = os.homedir()): HostInstallStatus[] {

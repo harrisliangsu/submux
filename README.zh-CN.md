@@ -45,19 +45,21 @@
 
 ---
 
-## 快速开始（一行命令开箱即用）
+## 快速开始
 
 需要 **Node.js 22 或更高版本**。
 
-```bash
-# 1. 一键接入宿主 Agent（antigravity | codex | kimi | grok | opencode | all；可加 --dry-run 预览）
-npx -y submux init --target all
+全局安装一次，再按需接入各宿主。
 
-# 2. 环境自检并打开本地 Web 控制台
-npx -y submux doctor && npx -y submux ui
+```bash
+npm install -g submux
+# antigravity | codex | kimi | grok | opencode | all
+submux init --target codex
+submux doctor --hosts-only
+submux ui
 ```
 
-也可全局安装：`npm i -g submux`，之后直接使用 `submux init --target all` 与 `submux ui`。
+只接入 MCP 可加 `--no-skill`，预览加 `--dry-run`。升级时依次运行 `npm install -g submux@latest` 和 `submux update`。也可直接用 `npx -y submux init --target codex` 接入。
 
 在 **Antigravity**（IDE 与 `agy` CLI）中，可直接在左侧边栏（`Plugins → Submux`）或右侧辅助栏（`aux_pane`）原生打开控制台，也可随时点击右上角 **Web 版 ↗** 在独立浏览器窗口中查看。
 

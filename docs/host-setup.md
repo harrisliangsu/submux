@@ -3,27 +3,65 @@
 Every supported host connects to the **same local `submuxd` daemon** (`~/.submux/`), sharing one concurrency pool, workspace write lock table, routing configuration, telemetry ledger, and run history.
 
 > [!NOTE]
-> **Visual Console Availability**: Antigravity (and any SEP-1865 MCP App host) renders the Console natively inside the sidebar and auxiliary pane. For terminal hosts (`agy` CLI, Codex CLI, Kimi Code CLI, Grok Build, OpenCode, or any stdio MCP client), run **`npx -y submux ui`** (or `node <abs>/dist/cli/index.js ui` from source) to open the exact same console in your browser.
+> **Visual Console Availability**: Antigravity (and any SEP-1865 MCP App host) renders the Console natively inside the sidebar and auxiliary pane. For terminal hosts (`agy` CLI, Codex CLI, Kimi Code CLI, Grok Build, OpenCode, or any stdio MCP client), run **`submux ui`** (or `node <abs>/dist/cli/index.js ui` from source) to open the exact same console in your browser.
 
 ---
 
-## Configure All 5 Phase 1 Hosts at Once
+## Install once and connect the hosts you use
 
 ```bash
-# Preview changes without modifying any file
-npx -y submux init --target all --dry-run
-
-# Idempotently connect Antigravity/agy, Codex, Kimi Code, Grok Build, and OpenCode
-npx -y submux init --target all
+npm install -g submux
+submux init --target codex --dry-run
+submux init --target codex
+submux init --target kimi --no-skill
+submux doctor --hosts-only
 ```
 
+Use `--target all` to connect Antigravity/agy, Codex, Kimi Code, Grok Build and OpenCode together. The default target for `init` is Antigravity. Restart the affected host or reload its MCP servers after changing the binding.
+
+| Launch mode | How to select it | What the host runs |
+|---|---|---|
+| Global | Run the npm global CLI, optionally with `--global` | Absolute Node executable and the installed package's absolute `dist/cli/index.js` path followed by `mcp`. The host can start without finding npm on its PATH. |
+| npx | `--npx` or the default outside a global installation | `npx -y submux mcp`. No npm exec cache path is stored. |
+| Local build | `node dist/cli/index.js init --target codex --local` | `node` and this build's absolute CLI path followed by `mcp`. Rebuild and rerun this command to refresh a checkout. |
+
+`--global` requires the globally installed CLI. The mode flags are mutually exclusive. `--no-skill` leaves existing guidance alone, omits the Skill and Grok command, and keeps the manifest and icon needed by the Antigravity plugin. Rerun `init` without it to enable bundled guidance. The manual examples below use the portable npx binding.
+
+## Check and refresh installations
+
+If you pinned `submux@x.y.z` using npx with the standard public registry, inspection reports `pinnedVersion`. A different version of the inspecting CLI adds `different-version` to drift. Normal initialization and updates preserve the pin. To replace it deliberately, preview `submux init --target codex --global --dry-run` and then run the same command without `--dry-run`. Custom registries remain untouched.
+
+```bash
+submux doctor --hosts-only
+npm install -g submux@latest
+submux update --dry-run
+submux update
+submux doctor --hosts-only
+```
+
+- `doctor --hosts-only` reads the five host registrations without contacting the daemon, probing backend CLIs or running host commands. Each host reports its actual `binding` (`global`, `local`, `npx`, `custom`, `missing` or `invalid`), `managed`, `skill` and `drift`. A registered binding can still be disabled or point to a missing executable or entry file. Inspection does not verify that the host loaded it.
+- `update` synchronizes from the package you are running. Choose a version through npm first. By default it checks all five hosts. Use `--target codex` to limit the operation. A managed global registration follows a moved global package or Node installation when you run the new global CLI. Explicit npx registrations stay on npx.
+- `init` records command and template hashes and the Skill selection in `~/.submux/hosts/<host>.json` (under `SUBMUX_HOME` when set). To migrate an older installation, preview and run `init` for that host once. It can recognize unchanged bundled files from 0.8.1. The installer preserves additional host settings and skips custom commands and locally edited templates.
+- `update` skips unregistered hosts, unmanaged or changed bindings, local builds, symlinks, user edits and deleted templates. Inspect the `skipped` reasons in the JSON report. Use `init` to restore missing templates or change modes. Neither operation removes existing guidance.
+- `--dry-run` previews file actions without writing. `--home <dir>` on `init`, `doctor` and `update` selects an alternate host home with its own `.submux/hosts` directory.
+
 ---
+
+## Concurrent edits in the console
+
+Two hosts share the same settings. If another window saved first, the console reloads the latest values and shows a warning. Review those values before repeating your edit. If the rule or model you are editing changed, copy any draft text you want to keep and reopen the editor.
+
+| Desktop settings | Narrow settings |
+|---|---|
+| ![Concurrent change warning in Settings](images/settings-conflict.png) | ![The same warning at 390 pixels](images/settings-conflict-mobile.png) |
+
+During a deferred upgrade, finish active work and close older clients to let their daemon exit. Until then the new MCP proxy can read status and wait for existing runs, but saving settings or submitting a `requestId` requires the upgraded daemon.
 
 ## 1. Antigravity & `agy` CLI (Native MCP App + Skill)
 
 ```bash
-# Published npm package (--target agy is accepted as an alias)
-npx -y submux init --target antigravity
+# Global npm package (--target agy is accepted as an alias)
+submux init --target antigravity
 
 # Local source checkout
 node dist/cli/index.js init --target antigravity --local
@@ -37,7 +75,7 @@ node dist/cli/index.js init --target antigravity --local
 ## 2. Codex / Codex CLI
 
 ```bash
-npx -y submux init --target codex
+submux init --target codex
 # Local source:
 node dist/cli/index.js init --target codex --local
 ```
@@ -55,7 +93,7 @@ node dist/cli/index.js init --target codex --local
 ## 3. Kimi Code / Kimi Code CLI
 
 ```bash
-npx -y submux init --target kimi
+submux init --target kimi
 # Local source:
 node dist/cli/index.js init --target kimi --local
 ```
@@ -79,7 +117,7 @@ node dist/cli/index.js init --target kimi --local
 ## 4. Grok Build
 
 ```bash
-npx -y submux init --target grok
+submux init --target grok
 # Local source:
 node dist/cli/index.js init --target grok --local
 ```
@@ -97,7 +135,7 @@ node dist/cli/index.js init --target grok --local
 ## 5. OpenCode
 
 ```bash
-npx -y submux init --target opencode
+submux init --target opencode
 # Local source:
 node dist/cli/index.js init --target opencode --local
 ```
@@ -121,8 +159,8 @@ node dist/cli/index.js init --target opencode --local
 
 ## 6. Any Other Standard stdio MCP Client
 
-Register a standard stdio MCP server with:
+For a global install, register `submux` with args `["mcp"]` if the host can find it on PATH. The npx alternative uses these settings.
 - **Command**: `npx`
 - **Args**: `["-y", "submux", "mcp"]` (or `node` with `["<abs-path>/dist/cli/index.js", "mcp"]` from source)
 - **Optional agent guidance**: Load [plugins/shared/skills/submux/SKILL.md](../plugins/shared/skills/submux/SKILL.md) as a project skill or system rule.
-- **Visual Console**: On standard MCP Apps GUI hosts (Antigravity IDE, Codex Desktop App, OpenCode Desktop/Web, VS Code), `submux_open_ui({})` renders the embedded panel directly inside the host. On terminal/CLI hosts (`codex`, `kimi`, `grok`, `opencode`, `agy`), call `submux_open_ui({ openBrowser: true })` or run `npx -y submux ui` to open `http://127.0.0.1:<port>/#token=<token>` (the `#token=` fragment is scrubbed from the browser address bar immediately on load).
+- **Visual Console**: On standard MCP Apps GUI hosts (Antigravity IDE, Codex Desktop App, OpenCode Desktop/Web, VS Code), `submux_open_ui({})` renders the embedded panel directly inside the host. On terminal/CLI hosts (`codex`, `kimi`, `grok`, `opencode`, `agy`), call `submux_open_ui({ openBrowser: true })` or run `submux ui` to open `http://127.0.0.1:<port>/#token=<token>` (the `#token=` fragment is scrubbed from the browser address bar immediately on load).

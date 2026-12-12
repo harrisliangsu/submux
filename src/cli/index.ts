@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import { parseArgs } from "node:util";
 import { createDefaultAdapterRegistry } from "../adapters/registry.js";
 import { previewAutoRoute } from "../daemon/auto-router.js";
 import { CapabilityCatalog } from "../daemon/capability-catalog.js";
@@ -27,6 +28,8 @@ import {
 import {
   INIT_TARGETS,
   inspectHostInstallations,
+  resolveLaunchMode,
+  resolveMcpCommand,
   runInit,
   type InitTarget
 } from "./init.js";
@@ -93,12 +96,30 @@ async function runUiCommand(args: string[]): Promise<void> {
   }
 }
 
-async function runInitCommand(args: string[]): Promise<void> {
-  const rawArg = parseFlagValue(args, "--target") ?? "antigravity";
+async function runInitCommand(args: string[], update = false): Promise<void> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      target: { type: "string" },
+      home: { type: "string" },
+      local: { type: "boolean" },
+      global: { type: "boolean" },
+      npx: { type: "boolean" },
+      "no-skill": { type: "boolean" },
+      "dry-run": { type: "boolean", default: false }
+    }
+  });
+  const rawArg = values.target ?? (update ? "all" : "antigravity");
   const targetRaw = rawArg === "agy" ? "antigravity" : rawArg;
-  const homeDir = parseFlagValue(args, "--home");
-  const dryRun = args.includes("--dry-run");
-  const local = args.includes("--local");
+  const homeDir = values.home;
+  if (homeDir === "") throw new Error("--home requires a directory.");
+  const dryRun = values["dry-run"];
+  const modes = (["global", "local", "npx"] as const).filter((mode) => values[mode]);
+  if (modes.length > 1) throw new Error("Choose only one of --global, --local and --npx.");
+  if (update && (modes.length || values["no-skill"])) {
+    throw new Error("Use init to change the launch mode or Skill selection.");
+  }
+  const mode = modes[0] ?? resolveLaunchMode();
 
   if (targetRaw !== "all" && !INIT_TARGETS.includes(targetRaw as InitTarget)) {
     throw new Error(
@@ -109,7 +130,10 @@ async function runInitCommand(args: string[]): Promise<void> {
   const results = runInit({
     target: targetRaw as InitTarget | "all",
     ...(homeDir ? { homeDir } : {}),
-    local,
+    mcpCommand: resolveMcpCommand(mode),
+    migratePinned: values.global === true,
+    skill: !values["no-skill"],
+    update,
     dryRun
   });
 
@@ -117,7 +141,7 @@ async function runInitCommand(args: string[]): Promise<void> {
     JSON.stringify(
       {
         dryRun,
-        local,
+        ...(update ? { sourceVersion: SUBMUX_VERSION } : { mode, local: mode === "local" }),
         results
       },
       null,
@@ -129,6 +153,12 @@ async function runInitCommand(args: string[]): Promise<void> {
 async function runDoctorCommand(args: string[]): Promise<void> {
   const dataDir = resolveSubmuxHome(parseFlagValue(args, "--data-dir"));
   const homeDir = parseFlagValue(args, "--home");
+  const hosts = inspectHostInstallations(homeDir);
+  const mode = resolveLaunchMode();
+  if (args.includes("--hosts-only")) {
+    console.log(JSON.stringify({ version: SUBMUX_VERSION, mode, hosts }, null, 2));
+    return;
+  }
   const uiPath = resolveDefaultUiHtmlPath();
   const uiExists = fs.existsSync(uiPath);
   const uiBytes = uiExists ? fs.statSync(uiPath).size : 0;
@@ -139,12 +169,11 @@ async function runDoctorCommand(args: string[]): Promise<void> {
   const adapters = createDefaultAdapterRegistry();
   const backends = await adapters.probeAll({ force: true });
 
-  const hosts = inspectHostInstallations(homeDir);
-
   console.log(
     JSON.stringify(
       {
         version: SUBMUX_VERSION,
+        mode,
         node: process.version,
         platform: process.platform,
         dataDir,
@@ -332,6 +361,9 @@ async function main(): Promise<void> {
     case "init":
       await runInitCommand(rest);
       return;
+    case "update":
+      await runInitCommand(rest, true);
+      return;
     case "status":
       await runStatusCommand(rest);
       return;
@@ -356,9 +388,10 @@ async function main(): Promise<void> {
           "  submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]",
           "  submux mcp [--data-dir <dir>]",
           "  submux ui [--data-dir <dir>] [--no-open]",
-          `  submux init --target <${INIT_TARGETS.join("|")}|all> [--local] [--dry-run]`,
+          `  submux init [--target <${INIT_TARGETS.join("|")}|agy|all>] [--global|--local|--npx] [--no-skill] [--dry-run] [--home <dir>]`,
+          "  submux update [--target <host|all>] [--dry-run] [--home <dir>]  Sync managed files from this package",
           "  submux status [--data-dir <dir>]",
-          "  submux doctor [--data-dir <dir>]",
+          "  submux doctor [--hosts-only] [--home <dir>] [--data-dir <dir>]",
           `  submux sync-benchmarks [--preset ${BENCHMARK_PRESETS.join("|")}] [--url <url>] [--file <path>] [--data-dir <dir>]`,
           "  submux preview \"<prompt>\" [--permission <level>] [--data-dir <dir>]",
           `  submux replay [--strategy ${AUTO_ROUTING_STRATEGIES.join("|")}] [--no-empirical] [--data-dir <dir>]`

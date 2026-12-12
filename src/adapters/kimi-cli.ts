@@ -1,3 +1,4 @@
+import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -7,6 +8,7 @@ import {
   type PermissionLevel,
   type RunUsage
 } from "../shared/types.js";
+import { validateModelEffort } from "./model-effort.js";
 import {
   canReuseLastReadyProbe,
   extractTextFromContentBlocks,
@@ -65,7 +67,8 @@ export function parseKimiProviderListJson(stdout: string): {
     models.push({
       slug,
       displayName,
-      supportedReasoningEfforts: ["low", "medium", "high"]
+      // Prompt mode accepts a model alias but has no per-run effort switch.
+      supportedReasoningEfforts: ["default"]
     });
   }
 
@@ -343,6 +346,7 @@ export class KimiCliAdapter implements BackendAdapter {
       throw new SubmuxError("CANCELLED", "Run aborted before starting kimi.", 499);
     }
     const probeResult = await this.probe();
+    checkBackendInstance(req.backendInstance, probeResult);
     if (!probeResult.available || !probeResult.binaryPath) {
       throw new SubmuxError(
         "BACKEND_UNAVAILABLE",
@@ -352,6 +356,7 @@ export class KimiCliAdapter implements BackendAdapter {
       );
     }
 
+    validateModelEffort(this.id, req, probeResult.models.find((entry) => entry.slug === req.model));
     const args: string[] = ["-p", req.prompt, "--output-format", "stream-json", "-m", req.model];
     if (req.backendThreadId) {
       args.push("--session", req.backendThreadId);

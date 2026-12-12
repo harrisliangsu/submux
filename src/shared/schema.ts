@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.8.1";
+export const SUBMUX_VERSION = "0.9.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -235,6 +235,7 @@ export const PLAN_REVISION_TRIGGERS = [
 export const PlanRevisionTriggerSchema = z.enum(PLAN_REVISION_TRIGGERS);
 
 export const SUBMUX_ERROR_CODES = [
+  "CONFIG_CONFLICT",
   "SUBMUX_DISABLED",
   "PROFILE_NOT_FOUND",
   "PROFILE_DISABLED",
@@ -804,6 +805,7 @@ export const SubmitFeedbackRequestSchema = z.strictObject({
 
 export const TelemetryRecordSchema = z.object({
   schemaVersion: z.literal(1).default(1),
+  executionStarted: z.boolean().optional(),
   recordedAt: z.string(),
   kind: z.enum(["run_outcome", "run_feedback"]),
   runId: NonEmptyTrimmedString,
@@ -846,6 +848,7 @@ export const ModelPerformanceStatsSchema = z.object({
 
 export const TelemetrySummarySchema = z.object({
   totalRuns: z.number().int().nonnegative(),
+  unstartedRuns: z.number().int().nonnegative().optional(),
   completedRuns: z.number().int().nonnegative(),
   successRate: z.number().min(0).max(1),
   medianRunningMs: z.number().int().nonnegative().optional(),
@@ -1030,6 +1033,8 @@ export const SyncPlanRequestSchema = z
 
 export const RunRecordSchema = z.object({
   runId: NonEmptyTrimmedString,
+  requestFingerprint: z.object({ key: z.string(), payload: z.string() }).optional(),
+  backendInstance: z.string().optional(),
   sessionId: NonEmptyTrimmedString,
   turnIndex: z.number().int().min(1),
   batchId: NonEmptyTrimmedString.optional(),
@@ -1105,7 +1110,9 @@ export const WaitMsSchema = z
     message: "waitMs must be 0 or between 50 and 150000 ms"
   });
 
+export const RequestIdSchema = NonEmptyTrimmedString.max(128);
 export const EnqueueRunRequestSchema = z.strictObject({
+  requestId: RequestIdSchema.optional(),
   op: z.literal("run").optional(),
   prompt: NonEmptyTrimmedString,
   cwd: NonEmptyTrimmedString,

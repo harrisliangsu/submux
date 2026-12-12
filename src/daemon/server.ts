@@ -295,6 +295,20 @@ async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   }
 }
 
+function configRevision(config: SubmuxConfig): string {
+  return crypto.createHash("sha256").update(JSON.stringify(config)).digest("hex");
+}
+
+function fingerprintSubmission(req: EnqueueRunRequest) {
+  const { requestId, waitMs, async, op, ...payload } = req;
+  if (!requestId) return undefined;
+  // Schema parsing fixes property order. Wait options never change the submitted work.
+  return {
+    key: crypto.createHash("sha256").update(requestId).digest("hex"),
+    payload: crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex")
+  };
+}
+
 function sendJson(res: http.ServerResponse, statusCode: number, payload: unknown): void {
   if (res.writableEnded) return;
   const body = JSON.stringify(payload);
@@ -314,10 +328,13 @@ function writeSseEvent(res: http.ServerResponse, eventName: string, data: unknow
 export class DaemonServer {
   public readonly dataDir: string;
   public readonly version: string;
-  public readonly store: RunStore;
-  public readonly telemetry: TelemetryLedger;
-  public readonly capabilities: CapabilityCatalog;
-  public readonly scheduler: RunScheduler;
+  private runtime?: ReturnType<DaemonServer["loadRuntime"]>;
+  private readonly executor: RunExecutor;
+
+  public get store(): RunStore { return this.runtime!.store; }
+  public get telemetry(): TelemetryLedger { return this.runtime!.telemetry; }
+  public get capabilities(): CapabilityCatalog { return this.runtime!.capabilities; }
+  public get scheduler(): RunScheduler { return this.runtime!.scheduler; }
   public readonly idleMonitor: IdleShutdownMonitor;
 
   private readonly host: string;
@@ -330,11 +347,12 @@ export class DaemonServer {
 
   private readonly server: http.Server;
   private readonly sseClients = new Set<http.ServerResponse>();
-  private readonly unsubscribeScheduler: () => void;
 
   private lock?: DaemonLock;
   private startedAtMs = 0;
   private stopPromise?: Promise<void>;
+  private closing = false;
+  private pendingRequests = 0;
 
   constructor(options: DaemonServerOptions = {}) {
     const host = options.host ?? LOOPBACK_HOST;
@@ -356,51 +374,25 @@ export class DaemonServer {
     this.idleExitMsOverride = options.idleExitMsOverride;
     this.onShutdown = options.onShutdown;
 
-    // On startup, RunStore automatically marks leftover queued/running records as stale (Invariant 5).
-    this.store = new RunStore({ dataDir: this.dataDir, recoverOnLoad: true });
-    this.telemetry = new TelemetryLedger(this.dataDir);
-    this.capabilities = new CapabilityCatalog(this.dataDir);
-    for (const staleRunId of this.store.getRecoveredStaleRunIds()) {
-      const staleRun = this.store.getRun(staleRunId);
-      if (staleRun) {
-        try {
-          this.telemetry.recordRunOutcome(staleRun);
-        } catch {
-          // Ignore telemetry write error during crash recovery.
-        }
-      }
-    }
-    const config = this.store.loadOrCreateConfig();
-
     this.idleMonitor = new IdleShutdownMonitor({
       getIdleExitMs: () =>
         this.idleExitMsOverride ?? this.scheduler.getConfig().daemon.idleExitMs,
       hasActiveWork: () =>
-        this.scheduler.getActiveCount() > 0 || this.getActiveConnectionCount() > 0,
+        this.pendingRequests > 0 || this.scheduler.getActiveCount() > 0 || this.getActiveConnectionCount() > 0,
       onIdleExit: async () => {
         await this.stop("idle");
       }
     });
 
-    const executor =
+    this.executor =
       options.executor ??
       (this.adapters ? this.adapters.createRunExecutor() : defaultUnconfiguredExecutor);
 
-    this.scheduler = new RunScheduler({
-      store: this.store,
-      config,
-      executor,
-      telemetry: this.telemetry,
-      onActivity: () => {
-        this.idleMonitor.touch();
-      }
-    });
-
-    this.unsubscribeScheduler = this.scheduler.subscribe((notification) => {
-      this.broadcastNotification(notification);
-    });
-
     this.server = http.createServer((req, res) => {
+      if (this.closing) {
+        sendJson(res, 503, { error: { code: "BACKEND_UNAVAILABLE", message: "Daemon is stopping." } });
+        return;
+      }
       void this.handleRequest(req, res).catch((err: unknown) => {
         const message = err instanceof Error ? err.message : "Unexpected daemon error.";
         sendJson(res, 500, {
@@ -411,6 +403,24 @@ export class DaemonServer {
         });
       });
     });
+  }
+
+  // Read persisted state only after obtaining exclusive ownership. A competing
+  // launcher can be constructed long before the previous owner's final write.
+  private loadRuntime() {
+    const store = new RunStore({ dataDir: this.dataDir, recoverOnLoad: false });
+    const telemetry = new TelemetryLedger(this.dataDir);
+    const capabilities = new CapabilityCatalog(this.dataDir);
+    const scheduler = new RunScheduler({
+      store,
+      config: store.loadOrCreateConfig(),
+      executor: this.executor,
+      getBackendProbe: this.getBackendProbe ?? (id => this.adapters?.getCachedProbe(id)),
+      telemetry,
+      onActivity: () => this.idleMonitor.touch()
+    });
+    const unsubscribe = scheduler.subscribe(notification => this.broadcastNotification(notification));
+    return { store, telemetry, capabilities, scheduler, unsubscribe };
   }
 
   public getLock(): DaemonLock | undefined {
@@ -453,7 +463,20 @@ export class DaemonServer {
       version: this.version,
       startedAt: new Date(this.startedAtMs).toISOString()
     };
-    this.lock = writeDaemonLock(this.dataDir, lock);
+    try {
+      this.lock = writeDaemonLock(this.dataDir, lock);
+      this.runtime = this.loadRuntime();
+      for (const stale of this.store.recoverStaleRuns()) {
+        try {
+          this.telemetry.recordRunOutcome(stale);
+        } catch {
+          // Recovery must not depend on telemetry availability.
+        }
+      }
+    } catch (err) {
+      await this.stop();
+      throw err;
+    }
     this.idleMonitor.evaluate();
 
     // Warm backend probes in the background so UI/MCP snapshot reads are immediate
@@ -472,9 +495,10 @@ export class DaemonServer {
       return this.stopPromise;
     }
 
+    this.closing = true;
     this.stopPromise = (async () => {
       this.idleMonitor.stop();
-      this.unsubscribeScheduler();
+      this.runtime?.unsubscribe();
 
       for (const client of this.sseClients) {
         try {
@@ -492,6 +516,9 @@ export class DaemonServer {
         });
       }
 
+      // Signals bypass the HTTP idle guard. Keep exclusive ownership through
+      // process-group termination and the final writes to the run ledger.
+      await this.runtime?.scheduler.cancelAllActive();
       if (this.lock) {
         removeDaemonLockIfOwned(this.dataDir, this.lock);
         this.lock = undefined;
@@ -504,6 +531,7 @@ export class DaemonServer {
   }
 
   private maybeSeedFreshConfig(probes: Record<string, BackendProbeResult>): void {
+    if (this.closing) return;
     if (!this.store.isFreshConfigPendingSeed()) return;
     const result = seedFreshConfigFromProbes(
       this.scheduler.getConfig(),
@@ -517,6 +545,25 @@ export class DaemonServer {
     } else {
       this.store.markFreshConfigSeeded();
     }
+  }
+
+  private returnPriorSubmission(
+    res: http.ServerResponse,
+    fingerprint: ReturnType<typeof fingerprintSubmission>
+  ): boolean {
+    if (!fingerprint) return false;
+    const prior = this.store.findSubmission(fingerprint.key);
+    if (!prior) return false;
+    if (prior.requestFingerprint?.payload !== fingerprint.payload) {
+      throw new SubmuxError("INVALID_REQUEST", "The requestId already identifies different work.", 409);
+    }
+    sendJson(res, 200, {
+      run: this.scheduler.getRun(prior.runId),
+      session: this.store.getSession(prior.sessionId),
+      ...(prior.planId ? { plan: this.scheduler.getPlan(prior.planId) } : {}),
+      deduplicated: true
+    });
+    return true;
   }
 
   private async ensureAllBackendsProbed(): Promise<Record<string, BackendProbeResult>> {
@@ -555,6 +602,7 @@ export class DaemonServer {
     res: http.ServerResponse
   ): Promise<void> {
     const method = (req.method ?? "GET").toUpperCase();
+    let admitted = false;
 
     try {
       let url: URL;
@@ -596,6 +644,8 @@ export class DaemonServer {
         throw new SubmuxError("UNAUTHORIZED", "Missing or invalid Bearer token.", 401);
       }
 
+      this.pendingRequests++;
+      admitted = true;
       this.idleMonitor.touch();
 
       if (method === "GET" && pathname === "/health") {
@@ -609,6 +659,7 @@ export class DaemonServer {
           activeRuns: this.scheduler.getActiveCount(),
           runningRuns: this.scheduler.getRunningCount(),
           queuedRuns: this.scheduler.getQueuedCount(),
+          guardedShutdown: true,
           activeConnections: this.getActiveConnectionCount(),
           recoveredStaleRunIds: this.store.getRecoveredStaleRunIds()
         };
@@ -619,6 +670,7 @@ export class DaemonServer {
       if (method === "GET" && pathname === "/api/snapshot") {
         const backends = this.adapters ? await this.ensureAllBackendsProbed() : undefined;
         const snapshot = this.scheduler.getSnapshot();
+        snapshot.configRevision = configRevision(snapshot.config);
         if (backends) {
           snapshot.backends = backends;
         }
@@ -735,17 +787,26 @@ export class DaemonServer {
         if (this.store.isFreshConfigPendingSeed() && this.adapters) {
           await this.ensureAllBackendsProbed();
         }
-        sendJson(res, 200, { config: this.scheduler.getConfig() });
+        const config = this.scheduler.getConfig();
+        const revision = configRevision(config);
+        res.setHeader("ETag", `"${revision}"`);
+        sendJson(res, 200, { config, configRevision: revision });
         return;
       }
 
       if (method === "PUT" && pathname === "/api/config") {
         const raw = await readJsonBody(req);
         const validated: SubmuxConfig = SubmuxConfigSchema.parse(migrateLegacySubmuxConfig(raw));
+        const expected = req.headers["if-match"];
+        if (expected && expected !== "*" && expected !== `"${configRevision(this.scheduler.getConfig())}"`) {
+          throw new SubmuxError("CONFIG_CONFLICT", "Settings changed in another client. Refresh and try again.", 412);
+        }
         const saved = this.store.saveConfig(validated);
         this.scheduler.updateConfig(saved);
         this.idleMonitor.touch();
-        sendJson(res, 200, { config: saved });
+        const revision = configRevision(saved);
+        res.setHeader("ETag", `"${revision}"`);
+        sendJson(res, 200, { config: saved, configRevision: revision });
         return;
       }
 
@@ -755,6 +816,13 @@ export class DaemonServer {
       }
 
       if (method === "POST" && pathname === "/api/shutdown") {
+        // Admission and this check share the same synchronous tick. Count requests
+        // still reading their body, probing or routing before they enter the queue.
+        if (this.scheduler.getActiveCount() > 0 || this.pendingRequests > 1) {
+          sendJson(res, 409, { error: { code: "INVALID_REQUEST", message: "Daemon has pending work." } });
+          return;
+        }
+        this.closing = true;
         sendJson(res, 200, { ok: true, shuttingDown: true });
         setImmediate(() => {
           void this.stop("manual");
@@ -800,6 +868,8 @@ export class DaemonServer {
           return;
         }
         const parsed = EnqueueRunRequestSchema.parse(raw);
+        const fingerprint = fingerprintSubmission(parsed);
+        if (this.returnPriorSubmission(res, fingerprint)) return;
 
         let currentConfig = this.scheduler.getConfig();
         if (!currentConfig.enabled) {
@@ -901,6 +971,10 @@ export class DaemonServer {
           ...(inheritedProfileId ? { inheritedProfileId } : {})
         });
 
+        // Another caller can commit the same request while probes or routing are pending.
+        // From this check through plan mutation and enqueue there must be no await.
+        if (this.closing) throw new SubmuxError("BACKEND_UNAVAILABLE", "Daemon is stopping.", 503);
+        if (this.returnPriorSubmission(res, fingerprint)) return;
         // Re-check live config (enabled, matched profile enabled/permission, and global ceiling)
         // after any async decision call so concurrent tightening cannot be bypassed.
         const latestConfig = this.scheduler.getConfig();
@@ -1013,6 +1087,7 @@ export class DaemonServer {
         }
 
         const enqueued = this.scheduler.enqueue({
+          requestFingerprint: fingerprint,
           prompt: parsed.prompt,
           cwd: parsed.cwd,
           ...(resolvedPolicy.profileId !== undefined
@@ -1219,6 +1294,11 @@ export class DaemonServer {
           message
         }
       });
+    } finally {
+      if (admitted) {
+        this.pendingRequests--;
+        this.idleMonitor.evaluate();
+      }
     }
   }
 

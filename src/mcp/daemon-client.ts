@@ -54,6 +54,7 @@ export class DaemonClient {
   private lock?: DaemonLock;
   private sseReq?: http.ClientRequest;
   private closed = false;
+  private deferred = false;
 
   constructor(options: DaemonClientOptions = {}) {
     this.dataDir = resolveSubmuxHome(options.dataDir);
@@ -63,16 +64,17 @@ export class DaemonClient {
       options.ensureDaemon ??
       (async () => {
         const res = await ensureDaemonRunning({ dataDir: this.dataDir });
+        this.deferred = res.upgradeDeferred === true;
         return res.lock;
       });
   }
 
+  public get upgradeDeferred(): boolean {
+    return this.deferred;
+  }
+
   public async connect(): Promise<DaemonLock> {
-    const lock = await this.getLock();
-    if (this.keepAliveSse && !this.sseReq && !this.closed) {
-      this.openKeepAliveStream(lock);
-    }
-    return lock;
+    return this.getLock();
   }
 
   public close(): void {
@@ -115,11 +117,11 @@ export class DaemonClient {
   }
 
   private async getLock(forceRefresh = false): Promise<DaemonLock> {
-    if (!forceRefresh && this.lock) {
-      return this.lock;
+    if (forceRefresh || !this.lock || this.deferred) {
+      this.lock = await this.ensureDaemonFn();
     }
-    this.lock = await this.ensureDaemonFn();
-    if (this.keepAliveSse && !this.sseReq && !this.closed) {
+    // A new client must let an older daemon drain and exit naturally.
+    if (!this.deferred && this.keepAliveSse && !this.sseReq && !this.closed) {
       this.openKeepAliveStream(this.lock);
     }
     return this.lock;
@@ -132,12 +134,18 @@ export class DaemonClient {
       body?: unknown;
       signal?: AbortSignal;
       retryOnConnectError?: boolean;
+      configRevision?: string;
     } = {}
   ): Promise<T> {
     const maxAttempts = options.retryOnConnectError === false ? 1 : 2;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const lock = await this.getLock(attempt > 0);
+      if (this.deferred && (pathname === "/api/config" && method === "PUT" ||
+          pathname === "/api/runs" && (options.body as EnqueueRunRequest | undefined)?.requestId)) {
+        throw new SubmuxError("BACKEND_UNAVAILABLE",
+          "Daemon upgrade pending. Let existing work finish and close older clients before saving settings or submitting a requestId.", 503);
+      }
       try {
         const headers: Record<string, string> = {
           Authorization: `Bearer ${lock.token}`
@@ -145,9 +153,11 @@ export class DaemonClient {
         if (options.body !== undefined) {
           headers["Content-Type"] = "application/json";
         }
+        if (options.configRevision) headers["If-Match"] = `"${options.configRevision}"`;
 
         const res = await fetch(`http://127.0.0.1:${lock.port}${pathname}`, {
           method,
+          redirect: "error",
           headers,
           ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
           ...(options.signal ? { signal: options.signal } : {})
@@ -222,9 +232,9 @@ export class DaemonClient {
     return res.config;
   }
 
-  public async saveConfig(config: SubmuxConfig): Promise<SubmuxConfig> {
+  public async saveConfig(config: SubmuxConfig, configRevision?: string): Promise<SubmuxConfig> {
     const res = await this.requestJson<{ config: SubmuxConfig }>("PUT", "/api/config", {
-      body: config
+      body: config, configRevision
     });
     return res.config;
   }
@@ -246,12 +256,14 @@ export class DaemonClient {
     opts?: { signal?: AbortSignal }
   ): Promise<{
     run: RunRecord;
+    deduplicated?: boolean;
     session: SessionRecord;
     plan?: PlanRecord;
     cancelledRunIds?: string[];
   }> {
     return this.requestJson<{
       run: RunRecord;
+      deduplicated?: boolean;
       session: SessionRecord;
       plan?: PlanRecord;
       cancelledRunIds?: string[];

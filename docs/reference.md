@@ -9,12 +9,13 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | Command | Description |
 |---|---|
 | `submux --version \| -v` | Print `submux v<version>` and exit `0` |
-| `submux init --target <antigravity\|codex\|kimi\|grok\|opencode\|all> [--local] [--dry-run] [--home <dir>]` | Idempotently merge MCP configuration and install `SKILL.md` without overwriting unrelated host entries (`--target agy` aliases `antigravity`) |
+| `submux init --target <antigravity\|codex\|kimi\|grok\|opencode\|all> [--global\|--local\|--npx] [--no-skill] [--dry-run] [--home <dir>]` | Connect a host. The npm global CLI registers absolute Node and package paths by default. Other installs use npx unless you choose a mode. `agy` aliases `antigravity`. |
+| `submux update [--target <host\|all>] [--dry-run] [--home <dir>]` | Refresh managed registrations and unchanged templates from the current package. Run `npm install -g submux@latest` first to upgrade the package. See [host setup](host-setup.md). |
 | `submux mcp [--data-dir <dir>]` | Start the thin stdio MCP server proxy (auto-spawns or reuses `submuxd`) |
 | `submux daemon [--data-dir <dir>] [--port <port>] [--idle-exit-ms <ms>]` | Run the local loopback control-plane daemon (`127.0.0.1` + `0600` Bearer lockfile) |
 | `submux ui [--data-dir <dir>] [--no-open]` | Ensure `submuxd` is running and open the Localhost Web Console |
 | `submux status [--data-dir <dir>]` | Print live daemon health JSON (`running`, `pid`, `port`, `version`, active counts) |
-| `submux doctor [--data-dir <dir>] [--home <dir>]` | Print full diagnostics: Node version, UI bundle, daemon health, all 7 backend probes, and 5 host installations |
+| `submux doctor [--hosts-only] [--data-dir <dir>] [--home <dir>]` | Print full diagnostics: Node version, UI bundle, daemon health, all 7 backend probes, and 5 host installations. `--hosts-only` inspects registrations and template drift without probing the daemon or backends. |
 | `submux sync-benchmarks [--preset artificial-analysis\|lmarena\|swe-bench\|livecodebench] [--url <url>] [--file <path>] [--data-dir <dir>]` | Sync public benchmark capability priors into `~/.submux/capabilities.json` |
 | `submux preview "<prompt>" [--permission <level>] [--data-dir <dir>]` | Dry-run Smart Routing classification and candidate scoring without spawning any CLI |
 | `submux replay [--strategy economy\|fast\|balanced\|quality\|flagship] [--no-empirical] [--data-dir <dir>]` | Run quantitative Before → After routing replay across 16 golden cases and local feedback |
@@ -28,10 +29,16 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | Tool | Purpose |
 |---|---|
 | `submux_status` | Read `enabled`, `triggerMode`, `routing` (mode, unmatchedPolicy, strategy, hostRole, topModelsPerProvider, pruneInferiorEfforts, disabledBackends, preferredDecisionSkill), enabled rules, probed models, concurrency pool, active runs, and empirical telemetry summary |
-| `submux_run` | Enqueue a new run or resume an existing `sessionId`; supports `profile`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
+| `submux_run` | Enqueue a new run or resume an existing `sessionId`; supports `profile`, `requestId`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
 | `submux_wait` | Wait for `runIds` or `batchId` (`until: "all" \| "any"`, `waitMs`: `0` or `50..150000`); never acquires concurrency slots and never kills runs on caller cancellation |
 | `submux_cancel` | Atomically cancel a `queued` run (0 execution starts) or terminate a `running` run via process-group `SIGTERM` → grace → `SIGKILL` |
 | `submux_open_ui` | Open the SEP-1865 MCP App (`ui://submux/app.html`) in `aux_pane` or `global` sidebar view (accepts `{}`) |
+
+### Delegation, retries and follow-ups
+
+- Use `submux_status({ includeModels: false })` to get policy and `delegationGuide` without the full catalog. If `upgradeDeferred` is true, the connected daemon is older. Let its work finish and close older clients so it can exit. The new proxy avoids keeping it alive and checks again on subsequent requests.
+- Assign a unique `requestId` (1–128 characters after trimming) to each logical single-run submission. Repeating the same parsed work with the same ID returns the original run with `deduplicated: true`, including after a daemon restart. You may change `async` and `waitMs`. A changed task with the same ID returns HTTP 409. The daemon stores hashes with the run. Clearing the run also clears its protection. A `batchId` groups runs for waiting and does not deduplicate them.
+- For a new turn use a new request ID and the existing `sessionId`. Reuse of the native thread requires the same backend, normalized workspace and observed installation (executable path and reported provider list). Account changes invisible to the CLI probe cannot be detected. A changed installation while queued requires a fresh submission.
 
 ### App-Only Tools (`visibility: ["app"]`, hidden from LLMs)
 
@@ -64,7 +71,7 @@ Validated strictly by `SubmuxConfigSchema` ([src/shared/schema.ts](../src/shared
 | `routing.benchmarkPreset` | `"artificial-analysis"` | Active leaderboard preset |
 | `routing.decisionProvider` | `{ mode: "rules" }` | Classifier mode: `"rules" \| "skill" \| "http" \| "command"` |
 | `routing.modelOverrides` | `{}` | Per-model overrides (`enabledForAuto`, `disabledForAuto`, `enabledEfforts`, custom scores; secret keys forbidden) |
-| `concurrency.maxConcurrent` | `4` | Global max concurrent subagent executions |
+| `concurrency.maxConcurrent` | `2` | Global max concurrent subagent executions |
 | `concurrency.serializeSameWorkspaceWrites` | `true` | Serialize writes per normalized `.git` / `realpath` workspace |
 | `defaults.permissionCeiling` | `"workspace-write"` | Hard permission ceiling across all runs |
 | `defaults.allowCallerOverride` | `false` | Whether callers may override `model` / `reasoningEffort` |
@@ -80,10 +87,10 @@ All `/api/*` endpoints require `Authorization: Bearer <token>` from `~/.submux/d
 - `GET /health` — Daemon version, PID, uptime, active run/connection counts
 - `GET /api/snapshot` — Full UI snapshot (`config`, `backends`, `concurrency`, `sessions`, `runs`, `capabilities`, `telemetry`, `decisionTools`)
 - `GET /api/events` — Server-Sent Events stream (`ready`, `queue_updated`, `run_started`, `run_event`, `run_finished`, `config_updated`)
-- `GET /api/config` · `PUT /api/config` — Read or save validated `SubmuxConfig`
+- `GET /api/config` · `PUT /api/config` — Read or save validated `SubmuxConfig`. Send the returned `ETag` as `If-Match` to avoid overwriting other edits. Snapshots include the same digest as `configRevision` for `app_save_config`. A stale revision returns HTTP 412 with `CONFIG_CONFLICT`. Reload and reapply your edit. Older clients that omit the precondition can still write unconditionally.
 - `POST /api/backends/probe` — Probe all or a single Agent CLI adapter
 - `POST /api/runs` · `POST /api/runs/wait` · `GET /api/runs/:runId` · `POST /api/runs/:runId/cancel` · `POST /api/runs/:runId/feedback` · `POST /api/runs/clear-finished`
 - `GET /api/telemetry` · `POST /api/telemetry/reset`
 - `GET /api/capabilities` · `POST /api/capabilities/sync`
 - `POST /api/routing/preview` · `POST /api/routing/replay`
-- `POST /api/daemon/shutdown` — Graceful daemon shutdown
+- `POST /api/shutdown` — Close an idle daemon. Returns HTTP 409 while requests or queued/running tasks are pending. Check `guardedShutdown` in authenticated health before requesting an upgrade.

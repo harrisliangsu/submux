@@ -62,7 +62,10 @@ flowchart TB
 ```
 
 ### Daemon 生命周期与安全边界
-- **按需自启、零空转消耗**：任意 `submux mcp` 或 `submux ui` 启动时检查 `~/.submux/daemon.lock`（记录 `pid`、`port`、随机 32 字节 `token`、版本号）并探测 `/health`；若未运行则以 detached 子进程拉起 `submuxd`；版本变更时平滑重启。
+- 多个宿主通过各自的 stdio 代理连接同一数据目录内的守护进程。启动方核对进程、端口、版本和启动时间。健康检查超时且原进程仍存活时保留锁。新进程取得独占锁后才加载配置、任务和遥测，避免用过期内存覆盖前任进程的最终写入。
+- 升级只在旧服务支持条件关闭且没有正在接收、排队或运行的任务时发起。否则新代理报告 `upgradeDeferred`，跳过常驻保活并在下次请求时重新检查。升级前请让任务完成并退出旧客户端。
+- 单次提交可带 `requestId`。异步路由前后各检查一次，第二次检查和计划更新、入队在同一同步区间完成。清理运行记录后，重试保护随之失效。
+- 派发前复核规则、权限上限、后端及模型禁用状态。原生会话按后端、工作区和可观测的 CLI 安装信息复用。执行适配器用实际启动探测结果再核对一次。
 - **空闲自动退出**：无 `queued`/`running` 任务且无活跃 SSE/MCP 连接持续超过 `idleExitMs`（默认 10 分钟）后自动优雅退出，杜绝后台空转吃 CPU。
 - **仅监听本机回环**：绑定 `127.0.0.1` 随机空闲端口，所有 API 强制校验 `Authorization: Bearer <token>`（`daemon.lock` 权限 `0600`），不暴露外网。
 - **崩溃自愈**：Daemon 重启扫描 Run Store 时，将历史残留的 `queued` / `running` 记录统一标记为 `stale`，**绝不自动重放写任务**。
@@ -283,10 +286,12 @@ export interface BackendAdapter {
 
 ---
 
-## 八、跨宿主一键接入（`npx submux init`）
+## 八、跨宿主接入
 
-- `--target antigravity`：在 `~/.gemini/config/plugins/submux/` 生成官方插件目录（`plugin.json`、`mcp_config.json`、`skills/submux/SKILL.md`、`assets/logo.svg`），零重启生效。
-- `--target codex` / `claude` / `cursor`：幂等合并 MCP 配置与 `SKILL.md`，绝不覆写用户已有配置；终端宿主可随时运行 `submux ui` 打开同款控制台。
+- `npm install -g submux` 全局安装一次。运行 `submux init --target codex` 或选择 `antigravity`、`kimi`、`grok`、`opencode`、`all`。全局模式记录 Node 与包入口的绝对路径。源码调试使用 `--local`，需要可移植配置时用 `--npx`。
+- MCP 提供工具和实时委派指引。Skill 提供触发与协作提示，`--no-skill` 可省略安装，保留已有文件。
+- `submux doctor --hosts-only` 检查启动方式、入口和模板状态。升级 npm 包后用 `submux update --dry-run` 预览要同步的受管文件。详见[宿主接入](host-setup.md)。
+- 多窗口保存使用配置摘要作为写入前提。旧版本写入返回 `CONFIG_CONFLICT`，编辑中的规则或模型有外部变更时保留草稿并提示重新打开。
 
 ---
 

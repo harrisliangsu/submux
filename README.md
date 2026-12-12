@@ -45,19 +45,21 @@
 
 ---
 
-## Quick Start (One Command)
+## Quick start
 
 Requires **Node.js 22 or newer**.
 
-```bash
-# 1. Connect your host agent (antigravity | codex | kimi | grok | opencode | all; add --dry-run to preview)
-npx -y submux init --target all
+Install once, then connect each host you use.
 
-# 2. Verify environment and launch the Localhost Web Console
-npx -y submux doctor && npx -y submux ui
+```bash
+npm install -g submux
+# antigravity | codex | kimi | grok | opencode | all
+submux init --target codex
+submux doctor --hosts-only
+submux ui
 ```
 
-Prefer a global install? Run `npm i -g submux` and invoke `submux init --target all` / `submux ui` directly.
+Add `--no-skill` for MCP alone or `--dry-run` to preview. To upgrade, run `npm install -g submux@latest` followed by `submux update`. For portable setup use `npx -y submux init --target codex`.
 
 In **Antigravity** (IDE & `agy` CLI), open **Submux** directly from the left sidebar (`Plugins → Submux`) or right auxiliary pane (`aux_pane`) without leaving your editor, or click **Web UI ↗** in the header to open the same console in a browser tab.
 

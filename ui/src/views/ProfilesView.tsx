@@ -313,6 +313,9 @@ export function ProfilesView({
   const pm = messages.profiles;
   const [editingProfile, setEditingProfile] = useState<ProfileConfig | null>(null);
   const [isNewProfile, setIsNewProfile] = useState(false);
+  const [profileBase, setProfileBase] = useState<ProfileConfig | null>(null);
+  const profileChanged = !isNewProfile && profileBase !== null &&
+    JSON.stringify(profileBase) !== JSON.stringify(config.profiles.find(p => p.id === profileBase.id));
 
   const routing = config.routing;
   const savedProviderKey = JSON.stringify(routing.decisionProvider);
@@ -886,11 +889,12 @@ export function ProfilesView({
 
   const openEditModal = (profile: ProfileConfig): void => {
     setIsNewProfile(false);
+    setProfileBase(profile);
     setEditingProfile({ ...profile });
   };
 
   const saveModalProfile = async (): Promise<void> => {
-    if (!editingProfile) return;
+    if (!editingProfile || profileChanged) return;
     const trimmedName = editingProfile.name.trim();
     if (!trimmedName) return;
 
@@ -2691,6 +2695,7 @@ export function ProfilesView({
             <h3 className="smx-section-title">
               {isNewProfile ? pm.modalCreateTitle : pm.modalEditTitle(editingProfile.name)}
             </h3>
+            {profileChanged && <div role="alert" className="smx-banner smx-banner-error">{messages.app.draftConflict}</div>}
 
             <label className="smx-label">
               {pm.modalNameLabel}
@@ -2853,7 +2858,7 @@ export function ProfilesView({
                 type="button"
                 id="btn-save-profile-modal"
                 className="smx-btn smx-btn-primary"
-                disabled={!editingProfile.name.trim() || saving}
+                disabled={!editingProfile.name.trim() || saving || profileChanged}
                 onClick={() => void saveModalProfile()}
               >
                 {saving ? pm.saving : pm.saveProfile}

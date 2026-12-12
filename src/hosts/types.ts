@@ -17,9 +17,12 @@ export interface McpCommandSpec {
   args: string[];
 }
 
+export type HostBinding = "global" | "local" | "npx" | "custom" | "missing" | "invalid";
+
 export interface InitFileAction {
   path: string;
-  action: "created" | "updated" | "unchanged";
+  action: "created" | "updated" | "unchanged" | "skipped";
+  reason?: string;
 }
 
 export interface InitTargetResult {
@@ -34,6 +37,11 @@ export interface HostInstallStatus {
   uiSummary: string;
   pluginDir: string;
   installed: boolean;
+  binding: HostBinding;
+  pinnedVersion?: string;
+  managed: boolean;
+  skill: "current" | "missing" | "omitted" | "linked" | "modified" | "outdated" | "unreadable";
+  drift: string[];
   configPath: string;
   skillPath: string;
 }
@@ -43,6 +51,8 @@ export interface HostInstallContext {
   pluginsRootDir: string;
   mcpCommand: McpCommandSpec;
   dryRun: boolean;
+  skill: boolean;
+  writeTemplate(file: string, content: string, options?: { dryRun?: boolean; mode?: number }): InitFileAction;
 }
 
 export interface HostIntegration {
@@ -62,5 +72,8 @@ export interface InitTargetOptions {
   pluginTemplateDir?: string;
   mcpCommand?: McpCommandSpec;
   local?: boolean;
+  migratePinned?: boolean;
+  skill?: boolean;
+  update?: boolean;
   dryRun?: boolean;
 }
