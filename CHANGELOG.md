@@ -4,6 +4,10 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.10.1
+
+- **Faster delegation checks.** Once profiles are initialized, task advice, plan checkpoints and status requests with `includeModels: false` skip backend discovery and finished run history. A request for models reuses the catalog from the same snapshot. The console retains full history.
+
 ## 0.10.0
 
 - **Plan before dispatching.** Pass a task to `submux_status` for local advice on direct work, one assignment or a draft plan. For existing plans, request the next step, verification or recovery by ID. No work starts during a preview. The optional Skill now reads the live policy.
