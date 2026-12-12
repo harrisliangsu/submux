@@ -4,6 +4,12 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.15.0
+
+- **保留主 Agent 的分工。** `submux_status` 可预览主 Agent 的计划，也可针对当前子任务给出技术分组建议。原来读取自动生成的 `recommendation.plan` 的调用方，请改为提交自己的 `plan`。并发容量只影响派发批量。
+- **识别需要复核的成果。** 计划检查点提示依赖失效的已验收结果和范围重叠的步骤。用 `submux bench planning` 离线回放。
+- **在同一轮引导 Codex。** 启动时传 `steerable: true`，通过 `submux_wait` 的 `watch: true` 定期检查进度，用 `op: "steer"` 向原任务传递修正。普通任务保留原执行方式。用 `submux bench supervision` 离线验证。
+
 ## 0.14.0
 
 - **等待出错后可找回已接收的任务。** 单任务内联等待失败时保留原任务 ID 和会话 ID。用 `submux bench recovery` 离线模拟 8 次故障，保留原 ID 的回执从 0 份增至 8 份，没有重复启动。

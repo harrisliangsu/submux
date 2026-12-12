@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.14.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.15.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -12,6 +12,8 @@ With Node.js 22 or later, run `npx -y submux@0.14.0 bench` or `submux bench` aft
 | Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |
 | Did the host call a worker? | `submux bench delegation` | Recompute three-arm trials and check worker, timing and test evidence |
 | Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
+| Can the host keep a change and its tests together? | `submux bench planning --json` | Technical scope hints, host plans and changed dependencies |
+| Can the host follow and guide a live worker? | `submux bench supervision --json` | Real local adapter with a simulated Codex protocol peer |
 | Can a host submit and verify the suggested work? | `submux bench delivery --json` | Local MCP, scheduler and Git workspaces with a scripted worker |
 | How much does discovery cost? | `submux bench probes --json` | Local daemon with synthetic probe delays and no real agents |
 | Which agents and programs are needed? | `submux bench --help` | Show live run and regrading options |
@@ -21,6 +23,24 @@ With Node.js 22 or later, run `npx -y submux@0.14.0 bench` or `submux bench` aft
 **Usage.** Observed estimates require nonzero host and worker token records on both sides of a pair. They can include partial streams. Complete estimates additionally require final usage, host success and no timeout or retry. Unknown prices remove both arms from that dollar comparison. Equal-rate units still use the recorded tokens. Each metric reports its denominator. [Fixed rates](lib/isolated-sandbox.mjs) are analysis assumptions. Wall time excludes the initial cooldown, setup and grading. Worker timings, when available, show time to first submission, the union of active intervals, per-worker queue and first-event times, and time from last worker completion to host return. A missing interval leaves these phases unknown.
 
 **Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public formats `submux.bench.v1` (pairs) and `submux.bench.v2` (three arms) support re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
+
+### Check technical advice and plan revisions
+
+Run `submux bench planning` offline. The [driver](lib/planning-trial.mjs) sends real MCP requests against a simulated snapshot. To reproduce the baseline, build a checkout of v0.14.0, copy this driver into its `benchmarks/lib/` directory and run `node benchmarks/lib/planning-trial.mjs` there. No model or network is involved.
+
+| Fixed observations | 0.14.0 | 0.15.0 |
+|---|---:|---:|
+| Same flat input, all four source and test pairs grouped exactly | 1/10 | 10/10 |
+| Registered host plan returns the expected batch | 10/10 | 10/10 |
+| Correct number of groups on eight boundary cases | 5/8 | 8/8 |
+| Chain downstream incorrectly suggested after invalidation | 4/4 | 0/4 |
+| Independent step still available in the five chain cases | 5/5 | 5/5 |
+
+The flat task explicitly identifies separable paths. Each layout (paired or all sources first) is tested with zero through four free slots. The comparison uses the old generated groups and the new **optional candidates** with identical task input. A separate preview passes the named host steps on builds that support it. Registered plans serve as the control. The eight scope cases include aliases, nesting, ambiguous tests, a shared directory alongside independent work and exclusive permissions. The chain cases cover an accepted root, supersession, skipping, a missing parent and a cycle. This measures structural behavior on these cases. It cannot measure semantic quality, model speed or savings.
+
+### Check progress and live input
+
+Run `submux bench supervision` offline. The [driver](lib/supervision-trial.mjs) starts a temporary daemon, a real Codex adapter and a scripted local Node child. Five started turns expose the expected progress message. The sixth deliberately returns the wrong sandbox and starts zero turns. The accepted, rejected, mismatched and lost acknowledgments each correspond to one attempted send. Only the accepted case changes the scripted result. An ordinary launch keeps its original behavior. Matching retries, conflicting keys, attempted permission changes and late messages are checked separately. This trial tests protocol handling. A real worker's adoption of a correction requires inspecting the result.
 
 ### Recover an accepted run after a wait fails
 
@@ -84,7 +104,9 @@ A separate [direct C2 diagnostic](results/worker-c2-v0.14.0.json) registered one
 
 ### Reproduce delivery decisions offline
 
-Run `npx -y submux@0.13.0 bench delivery` or `submux bench delivery --json` with Git available. Each capacity setting uses an isolated loopback daemon, an in-memory MCP connection and a temporary Git repository. The adapter simulates a single backend and actually writes the assigned files. No provider account is used. [Results and build fingerprints](results/delivery-v0.13.0.json) include every setting and receipt.
+For 0.15.0, run `submux bench delivery --json` with Git available. The current [driver](lib/delivery-trial.mjs) assigns 32 paths to 12 fixed host steps and rechecks each batch after verification. At 2, 4 and 8 slots they take 6, 3 and 2 batches. At 12 or more slots they take one batch. Each capacity starts exactly 12 assignments and writes all 32 files once, including after identical retries.
+
+For the historical table below use `npx -y submux@0.13.0 bench delivery`. Each capacity setting uses an isolated loopback daemon, an in-memory MCP connection and a temporary Git repository. The adapter simulates a single backend and actually writes the assigned files. No provider account is used. [Results and build fingerprints](results/delivery-v0.13.0.json) include every setting and receipt.
 
 | Fixed sample | 0.12.0 | 0.13.0 |
 |---|---:|---:|
@@ -95,7 +117,7 @@ Run `npx -y submux@0.13.0 bench delivery` or `submux bench delivery --json` with
 | Scenario classification on a targeted bilingual set | 9/12 | 12/12 |
 | Existing golden scenarios | 16/16 | 16/16 |
 
-The [driver](lib/delivery-trial.mjs) supplies 32 independent paths and 2, 4, 8, 12, 13, 16, 24 or 32 slots. In 0.12.0 the last four plans exceeded the 12-item MCP schema. The trial submits the draft as given, checks exact file contents and resubmits accepted waves using the original request ID. It checks run IDs and start counts for duplicates. Receipt cases cover an in-scope edit, a worker reporting success without editing and a change outside the scope. The observer uses `nextAction` or the original scope audit when available. Large prompts force compaction. The intent set includes C1–C3 and nine targeted prompts. These are regression cases. They do not measure general model accuracy or speed.
+The 0.13.0 driver supplies 32 independent paths and 2, 4, 8, 12, 13, 16, 24 or 32 slots. In 0.12.0 the last four plans exceeded the 12-item MCP schema. The historical trial submits the draft as given, checks exact file contents and resubmits accepted waves using the original request ID. It checks run IDs and start counts for duplicates. Receipt cases cover an in-scope edit, a worker reporting success without editing and a change outside the scope. The observer uses `nextAction` or the original scope audit when available. Large prompts force compaction. The intent set includes C1–C3 and nine targeted prompts. These are regression cases. They do not measure general model accuracy or speed.
 
 To run the identical offline driver on 0.12.0, copy [delivery-trial.mjs](lib/delivery-trial.mjs) into `benchmarks/lib/` in a fresh checkout of that tag. Run `npm ci && npm run build`, then run the following from that checkout.
 

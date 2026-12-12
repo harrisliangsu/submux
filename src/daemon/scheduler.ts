@@ -13,6 +13,7 @@ import {
   resolveWriteLockClaim,
   type WriteLockClaim
 } from "./workspace-lock.js";
+import { RunControl } from "./run-control.js";
 import { WriteSetLedger } from "./write-set-ledger.js";
 import {
   SubmuxError,
@@ -42,6 +43,7 @@ import {
 } from "../shared/types.js";
 
 export interface EnqueueSchedulerInput {
+  steerable?: boolean;
   requestFingerprint?: RunRecord["requestFingerprint"];
   prompt: string;
   cwd: string;
@@ -66,6 +68,7 @@ export interface EnqueueSchedulerInput {
 }
 
 export interface WaitOptions {
+  watch?: boolean;
   runIds?: string[];
   batchId?: string;
   planId?: string;
@@ -74,11 +77,13 @@ export interface WaitOptions {
   signal?: AbortSignal;
 }
 
+type ObservedRun = RunRecord & { progress?: ReturnType<RunControl["snapshot"]> };
+
 export interface WaitResult {
   done: boolean;
   timedOut: boolean;
   aborted: boolean;
-  runs: RunRecord[];
+  runs: ObservedRun[];
   plans?: PlanRecord[];
 }
 
@@ -99,6 +104,7 @@ export interface RunSchedulerOptions {
 }
 
 interface QueuedEntry {
+  steerable?: boolean;
   backendInstance?: string;
   runId: string;
   sessionId: string;
@@ -131,6 +137,7 @@ interface TerminationReason {
 }
 
 interface ActiveRun {
+  control: RunControl;
   entry: QueuedEntry;
   startedAtMs: number;
   firstEventAtMs?: number;
@@ -334,6 +341,7 @@ export class RunScheduler {
     });
 
     const entry: QueuedEntry = {
+      steerable: input.steerable,
       ...(instance ? { backendInstance: instance } : {}),
       runId,
       sessionId,
@@ -578,12 +586,15 @@ export class RunScheduler {
     const waitMs = options.waitMs ?? 0;
     const signal = options.signal;
 
-    const readCurrentRuns = (): RunRecord[] => {
-      const result: RunRecord[] = [];
+    const readCurrentRuns = (): ObservedRun[] => {
+      const result: ObservedRun[] = [];
       for (const id of targetRunIds) {
         const run = this.getRun(id);
         if (run) {
-          result.push(run);
+          const active = options.watch && this.running.get(id);
+          result.push(active ? {
+            ...run, activity: { ...active.activity }, progress: active.control.snapshot(active.startedAtMs)
+          } : run);
         }
       }
       return result;
@@ -760,6 +771,15 @@ export class RunScheduler {
     }
 
     return { run: updated, cancelled: !opts?.failure, alreadyTerminal: false };
+  }
+
+  public async steer(runId: string, requestId: string, prompt: string) {
+    const active = this.running.get(runId);
+    if (!active || active.finished || active.terminationReason) {
+      throw new SubmuxError("INVALID_REQUEST", "Steering requires the original running runId.", 409);
+    }
+    if (!this.config.enabled) throw new SubmuxError("SUBMUX_DISABLED", "Submux is disabled.", 403);
+    return { runId, ...await active.control.steer(requestId, prompt) };
   }
 
   /**
@@ -1106,6 +1126,7 @@ export class RunScheduler {
     const queuedMs = Math.max(0, startedAtMs - entry.enqueuedAtMs);
 
     const activeRun: ActiveRun = {
+      control: new RunControl(!!entry.steerable),
       entry,
       startedAtMs,
       activity: {
@@ -1206,9 +1227,11 @@ export class RunScheduler {
       ...(threadId ? { backendThreadId: threadId } : {}),
       ...(entry.profileId !== undefined ? { profileId: entry.profileId } : {}),
       signal: abortController.signal,
+      registerSteer: entry.steerable ? handler => activeRun.control.register(handler) : undefined,
       emitEvent: (ev) => {
         if (activeRun.finished) return;
         resetIdleTimer();
+        activeRun.control.observe(ev, entry.cwd, entry.writeLockClaim);
         if (activeRun.firstEventAtMs === undefined) {
           activeRun.firstEventAtMs = Date.now();
         }

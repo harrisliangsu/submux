@@ -1,3 +1,4 @@
+import { runCodexLive } from "./codex-live.js";
 import { checkBackendInstance } from "../shared/backend-instance.js";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -690,8 +691,14 @@ export class CodexCliAdapter implements BackendAdapter {
       );
     }
 
-    const args = buildCodexExecArgs(req);
     const binaryPath = probeResult.binaryPath;
+    if (req.registerSteer) {
+      const sandbox = req.permission === "read-only" ? "read-only" :
+        req.permission === "full-access" ? "danger-full-access" : "workspace-write";
+      return runCodexLive(req, resolveSpawnCommand(binaryPath, ["app-server", "--listen", "stdio://"]),
+        this.env, sandbox, onEvent, signal);
+    }
+    const args = buildCodexExecArgs(req);
     const invocation = resolveSpawnCommand(binaryPath, args);
 
     return new Promise<AdapterRunResult>((resolve, reject) => {

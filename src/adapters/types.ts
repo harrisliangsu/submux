@@ -6,6 +6,7 @@ import {
   type LockIsolationMode,
   type PermissionLevel,
   type RunExecutor,
+  type RunExecutionContext,
   type RunStreamEventType,
   type RunUsage,
   type ScopeEnforcementLevel
@@ -18,6 +19,7 @@ export interface AdapterStreamEvent {
 }
 
 export interface AdapterRunRequest {
+  registerSteer?: RunExecutionContext["registerSteer"];
   backendInstance?: string;
   runId: string;
   sessionId: string;
@@ -224,6 +226,7 @@ export class AdapterRegistry {
           ...(ctx.backendThreadId !== undefined
             ? { backendThreadId: ctx.backendThreadId }
             : {}),
+          ...(ctx.registerSteer ? { registerSteer: ctx.registerSteer } : {}),
           registerChildPid: (pid) => ctx.registerChildPid(pid)
         },
         (ev) => ctx.emitEvent(ev),

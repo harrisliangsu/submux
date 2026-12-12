@@ -65,6 +65,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 `submux bench` で[ペア比較の結果](benchmarks/README.md)をオフラインで再集計し、期限内の完了数、タイムアウト、実際の委任、トークン記録の範囲を確認できます。`submux bench probes` は低速なバックエンドを模擬してローカルでの振り分け時間を測ります。`submux bench delivery` はスクリプトでワーカーを模擬し、計画、ファイルの変更、簡略化された実行結果をオフラインで検証します。 実際の複合タスク評価に `--with-explicit` を追加すると、ホスト単独・自動委任・明示的な委任依頼でワーカーが起動したかを確認できます。 実測結果は `submux bench delegation` でオフライン集計できます。
 
+`submux bench planning` は作業のグループ分けと依存関係を検証します。`submux bench supervision` は模擬ワーカーで進捗確認と実行中の指示変更を検証します。
+
 ### 再現可能な同系モデルベンチマーク（`3×` 反復・`N = 36` ペア / `72` 回実測）
 
 <p align="center">

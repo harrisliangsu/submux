@@ -325,6 +325,13 @@ export class DaemonClient {
     });
   }
 
+  public async steerRun(runId: string, requestId: string, prompt: string) {
+    return this.requestJson<{ runId: string; delivery: "accepted" | "rejected" | "uncertain"; deduplicated: boolean }>(
+      "POST", `/api/runs/${encodeURIComponent(runId)}/steer`,
+      { body: { requestId, prompt }, retryOnConnectError: false }
+    );
+  }
+
   public async cancelRun(runId: string): Promise<CancelResult> {
     return this.requestJson<CancelResult>(
       "POST",

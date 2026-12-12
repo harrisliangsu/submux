@@ -64,6 +64,69 @@ afterEach(() => {
 });
 
 describe("RunScheduler invariants", () => {
+  it("observes progress and targets only the live turn without consuming another slot", async () => {
+    const cwd = makeTempDir();
+    const gate = createDeferred();
+    const ready = createDeferred<RunExecutionContext>();
+    const delivery = createDeferred<"accepted">();
+    let sends = 0, starts = 0;
+    const scheduler = new RunScheduler({
+      config: makeConfig({ maxConcurrent: 1 }), store: new RunStore({ dataDir: makeTempDir() }),
+      executor: async ctx => {
+        starts++;
+        ctx.registerSteer?.(async text => {
+          sends++;
+          if (text === "timeout") throw new Error("response lost");
+          return delivery.promise;
+        });
+        ctx.emitEvent({ type: "thinking", message: "private reasoning" });
+        ctx.emitEvent({ type: "usage", data: { inputTokens: 10 } });
+        ready.resolve(ctx);
+        await gate.promise;
+        return { resultText: "final" };
+      }
+    });
+    const request = { prompt: "review", cwd, backend: "codex", model: "gpt-6.2-sol", reasoningEffort: "low",
+      permission: "workspace-write" as const, writePaths: ["src"], steerable: true };
+    const { run } = scheduler.enqueue(request);
+    const ctx = await ready.promise;
+    const queued = scheduler.enqueue({ ...request, sessionId: run.sessionId }).run;
+    const watch = () => scheduler.wait({ runIds: [run.runId], watch: true, waitMs: 0 });
+    try {
+      expect((await watch()).runs[0]?.progress).toMatchObject({ observedProgress: false, steering: "ready" });
+      await expect(scheduler.steer(queued.runId, "q", "later")).rejects.toThrow(/running/);
+      ctx.emitEvent({ type: "tool_start", message: "private command" });
+      ctx.emitEvent({ type: "delta", message: "x".repeat(512) + " milestone" });
+      ctx.emitEvent({ type: "diff_summary", data: { changes: [{ path: "src/lib.ts" }] } });
+      const current = (await watch()).runs[0]!;
+      expect(current.activity).toMatchObject({ toolCalls: 1, fileChanges: 1 });
+      expect(current.progress?.untrustedWorkerText).toHaveLength(480);
+      expect(current.progress?.untrustedWorkerText).toMatch(/milestone$/);
+      expect(current.progress?.outsideScope).toBeUndefined();
+      expect(JSON.stringify(current)).not.toContain("private command");
+      expect(JSON.stringify(current)).not.toContain("private reasoning");
+      ctx.emitEvent({ type: "diff_summary", data: { changes: [{ path: "src2/lib.ts" }] } });
+      expect((await watch()).runs[0]?.progress?.outsideScope).toBe(true);
+      expect((await scheduler.wait({ runIds: [run.runId] })).runs[0]).not.toHaveProperty("progress");
+      const first = scheduler.steer(run.runId, "one", "focus");
+      const second = scheduler.steer(run.runId, "one", "focus");
+      await expect(scheduler.steer(run.runId, "one", "different")).rejects.toThrow(/Conflicting/);
+      delivery.resolve("accepted");
+      expect(await first).toMatchObject({ delivery: "accepted", deduplicated: false });
+      expect(await second).toMatchObject({ delivery: "accepted", deduplicated: true });
+      for (const deduplicated of [false, true]) {
+        expect(await scheduler.steer(run.runId, "two", "timeout")).toMatchObject({ delivery: "uncertain", deduplicated });
+      }
+      expect([starts, sends, scheduler.getRunningCount()]).toEqual([1, 2, 1]);
+    } finally {
+      await scheduler.cancel(queued.runId);
+      gate.resolve();
+      await scheduler.wait({ runIds: [run.runId], waitMs: 2000 });
+    }
+    await expect(scheduler.steer(run.runId, "late", "next")).rejects.toThrow(/running/);
+    expect(scheduler.getRunningCount()).toBe(0);
+  });
+
   it("keeps (sessionId, runId) immutable on enqueue and ignores spoofed ids in progress events (Invariant 1)", async () => {
     const dataDir = makeTempDir();
     const store = new RunStore({ dataDir });

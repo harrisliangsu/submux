@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.15.0
+
+- **Keep related changes together.** The host owns the plan. `submux_status` previews host steps and can suggest technical groupings for one subtask. Migrate from generated `recommendation.plan` to your own `plan`. Available slots affect batch size only.
+- **Recheck affected evidence.** Checkpoints identify accepted results with invalid dependencies and flag overlapping scopes. Replay the cases with `submux bench planning`.
+- **Guide a live Codex turn.** Launch with `steerable: true`, check progress with `submux_wait` and `watch: true`, then direct a correction to the original run with `op: "steer"`. Ordinary runs keep their current transport. Try `submux bench supervision` offline.
+
 ## 0.14.0
 
 - **Recover an accepted job after a wait error.** A failed inline wait now includes the original run and session IDs. Run `submux bench recovery` to reproduce the test. In eight offline failure cases all eight receipts retained their IDs, up from zero, with no duplicate starts.

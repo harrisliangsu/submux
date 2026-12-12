@@ -211,7 +211,10 @@ export class SubmuxError extends Error {
   }
 }
 
+export type SteerHandler = (prompt: string) => Promise<"accepted" | "rejected" | "uncertain">;
+
 export interface RunExecutionContext {
+  readonly registerSteer?: (handler: SteerHandler | undefined) => void;
   readonly backendInstance?: string;
   readonly runId: string;
   readonly sessionId: string;

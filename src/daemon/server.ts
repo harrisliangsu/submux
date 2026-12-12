@@ -13,6 +13,7 @@ import {
   SubmuxConfigSchema,
   SyncBenchmarksRequestSchema,
   SyncPlanRequestSchema,
+  SteerRequestSchema,
   WaitRunsRequestSchema,
   migrateLegacySubmuxConfig
 } from "../shared/schema.js";
@@ -1032,6 +1033,10 @@ export class DaemonServer {
           resolvedPolicy.permission = finalPermission;
         }
 
+        if (parsed.steerable && resolvedPolicy.backend !== "codex") {
+          throw new SubmuxError("INVALID_REQUEST", "Live steering requires a Codex route. No run was started.", 409);
+        }
+
         // Re-verify session and target step non-obsolescence right before committing any
         // piggybacked plan/planPatch so failed requests never mutate plans or kill active runs.
         if (parsed.sessionId && !this.store.getSession(parsed.sessionId)) {
@@ -1103,6 +1108,7 @@ export class DaemonServer {
 
         const enqueued = this.scheduler.enqueue({
           requestFingerprint: fingerprint,
+          steerable: parsed.steerable,
           prompt: parsed.prompt,
           cwd: parsed.cwd,
           ...(resolvedPolicy.profileId !== undefined
@@ -1198,6 +1204,7 @@ export class DaemonServer {
         });
 
         const result = await this.scheduler.wait({
+          watch: parsed.watch,
           ...(parsed.runIds ? { runIds: parsed.runIds } : {}),
           ...(parsed.batchId ? { batchId: parsed.batchId } : {}),
           ...(parsed.planId ? { planId: parsed.planId } : {}),
@@ -1251,6 +1258,14 @@ export class DaemonServer {
           run,
           telemetry: this.telemetry.getSummary()
         });
+        return;
+      }
+
+      const steerMatch = /^\/api\/runs\/([^/]+)\/steer$/.exec(pathname);
+      if (method === "POST" && steerMatch) {
+        const { requestId, prompt } = SteerRequestSchema.parse(await readJsonBody(req));
+        const result = await this.scheduler.steer(decodeURIComponent(steerMatch[1]!), requestId, prompt);
+        sendJson(res, 200, result);
         return;
       }
 
