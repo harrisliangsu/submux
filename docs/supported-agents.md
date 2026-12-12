@@ -29,6 +29,12 @@
 
 ---
 
+## Live Codex turns
+
+The normal Codex adapter uses `codex exec --json`. For a long assignment, the host can request [live guidance](reference.md#monitor-and-guide-long-work) at launch. This starts a dedicated local `codex app-server --listen stdio://` process. The adapter checks the returned thread, working directory, approval policy, sandbox, model and effort before starting work. It grants no interactive requests. There is no fallback to an ordinary run on setup failure.
+
+Each [turn/steer](https://developers.openai.com/codex/app-server/) message targets the active thread and expected turn. Only its matching acknowledgment counts. Cancellation still targets the worker process group. Live turn usage is omitted on resumed threads where totals can include previous turns. Tested locally with Codex CLI 0.177.3. Other adapters can report progress through `watch` but currently lack live input.
+
 ## OpenCode and Kimi reasoning effort
 
 `reasoningEffort: "default"` keeps the CLI's own settings for the selected model or session. It makes no claim about the amount of reasoning performed. If an older profile specifies an unsupported effort, choose `default` or an effort listed by the current probe. Unsupported choices return `INVALID_REASONING_EFFORT` before the prompt is sent.

@@ -67,6 +67,8 @@ submux ui
 
 用 `submux bench` 离线核算[配对评测](benchmarks/README.md)，一起看按时交付、超时、实际委派和用量覆盖。用 `submux bench probes` 在本地模拟慢后端，测量派发开销。`submux bench delivery` 用脚本模拟执行器，离线验证分工计划、文件改动和压缩回执。 真实复合任务评测加 `--with-explicit`，可对照宿主独立完成、自主委派和明确要求委派三种情形，核实子进程是否启动。 `submux bench delegation` 可离线重算三组实测结果。
 
+`submux bench planning` 验证技术分组与依赖变化。`submux bench supervision` 用模拟执行器验证进度检查与实时引导。
+
 ### 可复现同族模型基准评测（`3×` 独立复测 · `N = 36` 配对 / `72` 次真机执行）
 
 <p align="center">

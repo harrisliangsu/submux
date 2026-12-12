@@ -9,6 +9,8 @@ const usage = [
   "submux bench export FILE --out PUBLIC.json  Strip free text, patches, paths and run identifiers",
   "submux bench delegation [--json]            Recompute real host and worker observations offline",
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
+  "submux bench supervision [--json]           Exercise progress checks and live message receipts",
+  "submux bench planning [--json]              Replay host plans and changing dependencies offline",
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
   "submux bench run composite [--tasks C1,C2,C3] [--with-explicit] [--allow-submux-tools] [--dry-run] [--out FILE]",
@@ -52,6 +54,22 @@ export async function runBench(argv) {
     if (json) return console.log(JSON.stringify(trial, null, 2));
     console.log("Offline wait recovery trial with scripted workers. Three status responses measured in bytes.");
     return console.table(trial);
+  }
+  if (cmd === "supervision" && !args.length) {
+    const { supervisionTrial } = await import("./lib/supervision-trial.mjs");
+    const trial = await supervisionTrial();
+    if (json) return console.log(JSON.stringify(trial, null, 2));
+    console.log("Offline supervision trial for submux " + trial.version + " with a simulated Codex peer.");
+    return console.table(trial.cases);
+  }
+  if (cmd === "planning" && !args.length) {
+    const { planningTrial } = await import("./lib/planning-trial.mjs");
+    const trial = await planningTrial();
+    if (json) return console.log(JSON.stringify(trial, null, 2));
+    console.log("Offline planning trial for submux " + trial.version + " with simulated daemon snapshots.");
+    console.table(trial.previews);
+    console.table(trial.scopes);
+    return console.table(trial.dependencies);
   }
   if (cmd === "delivery" && !args.length) {
     const { deliveryTrial } = await import("./lib/delivery-trial.mjs");

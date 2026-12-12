@@ -415,6 +415,55 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(probe).toHaveBeenCalledTimes(2);
   });
 
+  it("previews host steps without persistence or probes and follows the live graph after a revision", async () => {
+    const { client, daemonClient, adapters, dataDir: cwd } = await setupMcpHarness();
+    await daemonClient.getConfig();
+    const probe = vi.spyOn(adapters, "probeAll");
+    const call = async (name: string, args: Record<string, unknown>) =>
+      parseToolJson(await client.callTool({ name, arguments: { cwd, ...args } }));
+    const planId = "owned";
+    const task = { prompt: "private request", independentPaths: true, explicit: true };
+    const plan = {
+      planId, title: "private title", source: "workflow", externalRef: "private reference", horizon: "rolling",
+      steps: [
+        { stepId: "a", title: "Input", status: "accepted", stage: "discovery", executor: "host" },
+        { stepId: "b", title: "Change", status: "accepted", dependsOnSteps: ["a"], outcomeSummary: "private finding" },
+        { stepId: "c", title: "Combine", dependsOnSteps: ["b"], writePaths: ["private.ts"] }
+      ]
+    };
+    const status = (args: Record<string, unknown>) => call("submux_status", { task, brief: true, ...args });
+    const draft = await status({ plan });
+    expect(draft).toMatchObject({ activeRuns: [], checkpoint: {
+      preview: true, stepIds: ["a", "b", "c"], action: "dispatch", dispatch: [{ stepId: "c" }]
+    } });
+    expect(draft).not.toHaveProperty("recommendation");
+    expect(JSON.stringify(draft)).not.toContain("private");
+    expect(await status({ planId, plan })).toHaveProperty("checkpoint.action", "not_found");
+    expect(await call("submux_status", { plan })).not.toHaveProperty("backends");
+    expect(probe).not.toHaveBeenCalled();
+    const sync = (args: Record<string, unknown>) => call("submux_run", { op: "sync_plan", ...args });
+    await sync({ plan });
+    await sync({ planId, planPatch: { supersedeStepIds: ["a"] } });
+    for (const query of [{ plan }, { planId }, { planId, plan }]) {
+      const live = await status(query);
+      expect(live).not.toHaveProperty("recommendation");
+      expect(live).toMatchObject({ checkpoint: {
+        revision: 2, action: "revalidate", dispatch: [], handoff: [],
+        revalidate: [{ stepId: "b", status: "accepted", unmet: ["a"] }], blocked: [{ stepId: "c", unmet: ["b"] }]
+      } });
+    }
+    await sync({ planId, planPatch: {
+      appendSteps: [{ stepId: "replacement", title: "New input", executor: "host", status: "accepted" }],
+      updateSteps: [{ stepId: "b", dependsOnSteps: ["replacement"], status: "completed" }]
+    } });
+    expect(await status({ planId })).toHaveProperty("checkpoint.action", "verify");
+    await sync({ planId, planPatch: { updateSteps: [{ stepId: "b", status: "accepted" }] } });
+    expect(await status({ planId })).toMatchObject({ activeRuns: [], checkpoint: {
+      revision: 4, action: "dispatch", revalidate: [], dispatch: [{ stepId: "c" }], handoff: [{ stepId: "b" }]
+    } });
+    expect((await daemonClient.getSnapshot()).runs).toHaveLength(0);
+  });
+
   it("returns the same decisions without prompts, catalogs or redundant history in brief mode", async () => {
     const { client, daemonClient, dataDir, gates } = await setupMcpHarness();
     const status = async (args: Record<string, unknown>) => parseToolJson(await client.callTool({

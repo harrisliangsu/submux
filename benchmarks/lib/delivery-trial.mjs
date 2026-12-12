@@ -94,33 +94,47 @@ async function exercise(root, slots, receipts) {
       if (r.isError) throw new Error(r.content[0].text.slice(0, 180));
       return JSON.parse(r.content[0].text);
     };
-    const prompt = "Implement independent edits";
-    const task = { prompt, writePaths: scopes, explicit: true, independentPaths: true };
-    const { recommendation } = await call("submux_status", { task });
-    const { plan, permission } = recommendation;
-    const items = plan.steps.filter(s => s.executor !== "host");
-    const runs = items.map(({ stepId, writePaths }) => ({ stepId, prompt, writePaths }));
-    assert.deepEqual(runs.flatMap(r => r.writePaths).sort(), [...scopes].sort());
-    const wave = { runs, plan, permission, profile: "coding", requestId: "one-wave", waitMs: 30000 };
-    const { tools } = await client.listTools();
-    const limit = tools.find(t => t.name === "submux_run").inputSchema.properties.runs.maxItems;
-    const result = await client.callTool({ name: "submux_run", arguments: { cwd, ...wave } });
-    const filesOnce = scopes.filter(n => fs.readFileSync(file(n), "utf8") === "x").length;
-    const row = { slots, width: runs.length, starts, filesOnce };
-    if (result.isError) {
-      assert(runs.length > limit && starts === 0 && filesOnce === 0, result.content[0].text.slice(0, 180));
-      return { ...row, outcome: "over_limit" };
+    // Fixed host assignments across every capacity. The worker inherits each scope by stepId.
+    const steps = Array.from({ length: 12 }, (_, i) => {
+      const start = i < 8 ? i * 3 : 24 + (i - 8) * 2;
+      return { stepId: "edit-" + i, title: "Edit group " + i, writePaths: scopes.slice(start, start + (i < 8 ? 3 : 2)) };
+    });
+    const plan = { planId: "delivery", title: "Independent edits", steps };
+    let { checkpoint } = await call("submux_status", { plan });
+    const width = checkpoint.dispatch.length;
+    const submitted = [];
+    let batches = 0;
+    while (checkpoint.action === "dispatch") {
+      const runs = checkpoint.dispatch.map(({ stepId }) => ({ stepId, prompt: "Edit group " + stepId }));
+      assert(runs.length > 0 && submitted.length + runs.length <= steps.length);
+      const wave = {
+        runs, ...(batches ? { planId: plan.planId } : { plan }),
+        permission: "workspace-write", profile: "coding", requestId: "batch-" + batches++, waitMs: 30000
+      };
+      const response = await call("submux_run", wave);
+      assert(response.waited.done && response.runs.every(r => r.status === "completed"));
+      for (const run of response.runs) {
+        const step = steps.find(s => s.stepId === run.stepId);
+        assert.deepEqual(run.writePaths, step.writePaths);
+        submitted.push(run.stepId);
+      }
+      const retry = await call("submux_run", wave);
+      assert.deepEqual(retry.runs.map(r => r.runId), response.runs.map(r => r.runId));
+      assert.equal(starts, submitted.length);
+      for (const run of response.runs) {
+        for (const name of run.writePaths) assert.equal(fs.readFileSync(file(name), "utf8"), "x");
+      }
+      const updateSteps = runs.map(({ stepId }) => ({ stepId, status: "accepted" }));
+      await call("submux_run", { op: "sync_plan", planId: plan.planId, planPatch: { updateSteps } });
+      ({ checkpoint } = await call("submux_status", { planId: plan.planId }));
     }
-    const response = JSON.parse(result.content[0].text);
-    assert(response.waited.done && response.runs.every(r => r.status === "completed"));
-    assert.equal(row.filesOnce, scopes.length);
-    assert.equal(starts, runs.length);
-    const retry = await call("submux_run", wave);
-    assert.deepEqual(retry.runs.map(r => r.runId), response.runs.map(r => r.runId));
-    assert.equal(starts, runs.length);
-
+    assert.equal(checkpoint.action, "done");
+    assert.deepEqual(submitted, steps.map(s => s.stepId));
+    const filesOnce = scopes.filter(n => fs.readFileSync(file(n), "utf8") === "x").length;
+    assert.equal(filesOnce, scopes.length);
+    const row = { slots, width, batches, starts, filesOnce, outcome: "completed" };
     if (slots === 2) receipts.push(...await checkReceipts(call, file, scopes));
-    return { ...row, outcome: "completed" };
+    return row;
   } finally {
     await client.close();
     await server?.close();

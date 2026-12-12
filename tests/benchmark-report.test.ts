@@ -144,6 +144,37 @@ describe("paired evaluation", () => {
 });
 
 describe("packaged benchmark entry points", () => {
+  it("distinguishes accepted, rejected and uncertain live input without starting replacement work", () => {
+    const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "supervision", "--json"],
+      { encoding: "utf8", timeout: 60000 });
+    expect(run.status, run.stderr).toBe(0);
+    const observed = JSON.parse(run.stdout).cases;
+    expect(observed).toEqual([
+      { scenario: "accepted", starts: 1, sends: 1, seen: true, delivery: "accepted", followed: true, status: "completed" },
+      { scenario: "rejected", starts: 1, sends: 1, seen: true, delivery: "rejected", followed: false, status: "completed" },
+      { scenario: "wrong_ack", starts: 1, sends: 1, seen: true, delivery: "uncertain", followed: false, status: "completed" },
+      { scenario: "lost", starts: 1, sends: 1, seen: true, delivery: "uncertain", followed: false, status: "failed" },
+      { scenario: "mismatch", starts: 0, sends: 0, seen: false, delivery: "unsupported", followed: false, status: "failed" },
+      { scenario: "ordinary", starts: 1, sends: 0, seen: true, delivery: "unsupported", followed: false, status: "completed" }
+    ]);
+  }, 70000);
+
+  it("replays draft and registered host steps without misusing invalid evidence", () => {
+    const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "planning", "--json"],
+      { encoding: "utf8", timeout: 20000 });
+    expect(run.status, run.stderr).toBe(0);
+    const result = JSON.parse(run.stdout);
+    expect(result.previews).toHaveLength(10);
+    expect(result.dependencies).toHaveLength(5);
+    for (const row of result.previews) expect(row).toMatchObject({ paired: true, exact: true, registered: true });
+    expect(result.scopes).toHaveLength(8);
+    for (const row of result.scopes) expect(row.correct).toBe(true);
+    for (const row of result.dependencies) {
+      expect(row).toMatchObject({ correct: true, independentReady: true });
+      expect(row.revalidate.includes("b")).toBe(row.state !== "accepted");
+    }
+  }, 30000);
+
   it("executes every recommended wave and distinguishes compact write outcomes offline", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "submux-bench-delivery-"));
     try {
@@ -157,7 +188,7 @@ describe("packaged benchmark entry points", () => {
       expect(result.waves).toHaveLength(8);
       for (const row of result.waves) {
         const width = Math.min(row.slots, 12);
-        expect(row).toMatchObject({ width, starts: width, outcome: "completed", filesOnce: 32 });
+        expect(row).toMatchObject({ width, starts: 12, batches: Math.ceil(12 / width), outcome: "completed", filesOnce: 32 });
       }
       expect(result.receipts).toHaveLength(6);
       for (const r of result.receipts) expect(r.correct).toBe(true);

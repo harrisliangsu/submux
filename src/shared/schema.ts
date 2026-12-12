@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.14.0";
+export const SUBMUX_VERSION = "0.15.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -1115,7 +1115,13 @@ export const WaitMsSchema = z
   });
 
 export const RequestIdSchema = NonEmptyTrimmedString.max(128);
+export const SteerRequestSchema = z.strictObject({
+  requestId: RequestIdSchema,
+  prompt: NonEmptyTrimmedString
+});
+
 export const EnqueueRunRequestSchema = z.strictObject({
+  steerable: z.boolean().optional(),
   requestId: RequestIdSchema.optional(),
   op: z.literal("run").optional(),
   prompt: NonEmptyTrimmedString,
@@ -1147,6 +1153,7 @@ export const EnqueueRunRequestSchema = z.strictObject({
 
 export const WaitRunsRequestSchema = z
   .strictObject({
+    watch: z.boolean().optional(),
     runIds: z.array(NonEmptyTrimmedString).min(1).optional(),
     batchId: NonEmptyTrimmedString.optional(),
     planId: NonEmptyTrimmedString.optional(),

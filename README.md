@@ -67,6 +67,8 @@ Full multi-host setup (including generic stdio MCP clients): [docs/host-setup.md
 
 Run `submux bench` to recompute [paired measurements](benchmarks/README.md) offline. Check delivery, timeouts, worker activity and token coverage together. `submux bench probes` measures local dispatch using simulated adapters. `submux bench delivery` exercises plans, file changes and compact receipts offline with a scripted worker. Add `--with-explicit` to a live composite trial to see when an explicit request actually starts a worker. Use `submux bench delegation` to inspect the recorded trials offline.
 
+`submux bench planning` checks technical grouping and dependencies. `submux bench supervision` tests live steering with a scripted worker.
+
 ### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)
 
 <p align="center">
