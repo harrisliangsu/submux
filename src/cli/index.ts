@@ -301,7 +301,7 @@ async function runPreviewCommand(args: string[]): Promise<void> {
   const catalog = new CapabilityCatalog(dataDir);
   const telemetry = new TelemetryLedger(dataDir);
   const adapters = createDefaultAdapterRegistry();
-  const allProbes = await adapters.probeAll({ force: false });
+  const allProbes = await adapters.probeAll({ force: false, exclude: config.routing.disabledBackends });
 
   const preview = await previewAutoRoute({
     config,

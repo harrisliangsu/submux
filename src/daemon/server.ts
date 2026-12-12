@@ -479,10 +479,9 @@ export class DaemonServer {
     }
     this.idleMonitor.evaluate();
 
-    // Warm backend probes in the background so UI/MCP snapshot reads are immediate
-    // and brand-new installs automatically seed defaults from ready local CLIs.
+    // Warm only eligible routing adapters. First-run seeding still needs the full inventory.
     if (this.adapters) {
-      void this.ensureAllBackendsProbed().catch(() => {
+      void this.probeRoutingBackends(this.scheduler.getConfig()).catch(() => {
         // Probe failures are captured inside each BackendProbeResult.
       });
     }
@@ -564,6 +563,13 @@ export class DaemonServer {
       deduplicated: true
     });
     return true;
+  }
+
+  private async probeRoutingBackends(config: SubmuxConfig): Promise<Record<string, BackendProbeResult>> {
+    if (!this.adapters) return {};
+    const exclude = config.routing.disabledBackends;
+    if (!exclude.length || this.store.isFreshConfigPendingSeed()) return this.ensureAllBackendsProbed();
+    return this.adapters.probeAll({ force: false, exclude });
   }
 
   private async ensureAllBackendsProbed(): Promise<Record<string, BackendProbeResult>> {
@@ -718,7 +724,7 @@ export class DaemonServer {
         let probeLookup = this.getBackendProbe;
         let allProbes: Record<string, BackendProbeResult> | undefined;
         if (!probeLookup && this.adapters) {
-          allProbes = await this.ensureAllBackendsProbed();
+          allProbes = await this.probeRoutingBackends(cfg);
           probeLookup = (id) => allProbes?.[id];
         }
         const preview = await previewAutoRoute({
@@ -932,8 +938,16 @@ export class DaemonServer {
           const isSmartRun = isSmartDispatchRequest(currentConfig, routingRequest, inheritedProfileId);
 
           if (isSmartRun) {
-            allProbes = allProbes ?? (await this.ensureAllBackendsProbed());
+            allProbes ??= await this.probeRoutingBackends(currentConfig);
             currentConfig = this.scheduler.getConfig();
+            // A concurrent edit can enable a skipped backend or switch to a static rule.
+            // Fall back to a complete read on that race, never to stale cached credentials.
+            const disabled = currentConfig.routing.disabledBackends;
+            if (!isSmartDispatchRequest(currentConfig, routingRequest, inheritedProfileId) ||
+                this.adapters.listIds().some(id => !disabled.includes(id) && !allProbes![id])) {
+              allProbes = await this.ensureAllBackendsProbed();
+              currentConfig = this.scheduler.getConfig();
+            }
             probeLookup = (id) => allProbes?.[id] ?? this.adapters?.getCachedProbe(id);
           } else {
             const probedByBackend = new Map<string, BackendProbeResult>();

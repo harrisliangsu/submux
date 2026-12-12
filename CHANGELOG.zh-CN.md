@@ -4,6 +4,12 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.12.0
+
+- **安装后即可离线核算。** `submux bench` 用随包样本逐题计算通过数、按时交付数、用时和用量覆盖。新收录的三对复合任务里，接入组通过 1 道，独立宿主通过 3 道。样本中没有观察到子任务执行。
+- **复跑并比较两个版本。** `bench run` 支持复合任务和 SWE-bench Verified，`bench grade` 可用保存的补丁单独复评。用 `bench export` 导出不含代码和自由文本的记录，用 `bench compare` 查看同协议下的逐题变化和对照组波动。
+- **减少智能路由的等待。** 已配置的守护进程预热、智能派发和预览会跳过已禁用的后端。保留手动规则和完整诊断。用 `submux bench probes` 在本地模拟慢后端并验证派发结果。
+
 ## 0.11.0
 
 - **一次派发多个任务。** `submux_run({ runs, requestId })` 支持一组独立任务共用一次等待。部分失败时保留已接单回执，记录留存期间可以按原顺序重试同一请求。
