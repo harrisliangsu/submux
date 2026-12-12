@@ -1880,6 +1880,31 @@ body {
   opacity: 0.65;
 }
 
+#panel-settings-supervision .smx-setting-info {
+  flex: 1 1 180px;
+}
+
+#panel-settings-supervision .smx-select {
+  width: 180px;
+  max-width: 100%;
+}
+
+.smx-agent-methods {
+  display: grid;
+  grid-template-columns: minmax(7em, max-content) 1fr;
+  align-items: baseline;
+  gap: 6px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+
+.smx-agent-methods > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
 .smx-setting-row {
   display: flex;
   flex-wrap: wrap;

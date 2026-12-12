@@ -1,3 +1,4 @@
+import { runAcpLive } from "./acp-live.js";
 import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
@@ -167,6 +168,7 @@ export function parseKimiJsonLine(line: string): ParsedKimiEvent | undefined {
 
 export class KimiCliAdapter implements BackendAdapter {
   public readonly id = "kimi";
+  public steeringMethod() { return "interrupt_resume" as const; }
   // Kimi CLI forbids combining `-p/--prompt` with `--plan`, so strict CLI-enforced
   // read-only isolation is not advertised for non-interactive headless runs.
   public readonly supportedPermissions: readonly PermissionLevel[] = [
@@ -357,6 +359,10 @@ export class KimiCliAdapter implements BackendAdapter {
     }
 
     validateModelEffort(this.id, req, probeResult.models.find((entry) => entry.slug === req.model));
+    // Print mode only gives us a resume hint at the end. ACP binds the session up front.
+    if (req.registerSteer) return runAcpLive(req, probeResult.binaryPath, this.env, onEvent, signal, {
+      args: ["acp"], settings: { model: req.model }, concurrentPrompt: false
+    });
     const args: string[] = ["-p", req.prompt, "--output-format", "stream-json", "-m", req.model];
     if (req.backendThreadId) {
       args.push("--session", req.backendThreadId);

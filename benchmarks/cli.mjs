@@ -59,7 +59,8 @@ export async function runBench(argv) {
     const { supervisionTrial } = await import("./lib/supervision-trial.mjs");
     const trial = await supervisionTrial();
     if (json) return console.log(JSON.stringify(trial, null, 2));
-    console.log("Offline supervision trial for submux " + trial.version + " with a simulated Codex peer.");
+    console.log("Offline supervision trial for submux " + trial.version + " with scripted CLI peers.");
+    console.table(trial.agents);
     return console.table(trial.cases);
   }
   if (cmd === "planning" && !args.length) {

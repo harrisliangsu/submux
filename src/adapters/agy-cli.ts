@@ -1,3 +1,4 @@
+import { runAcpLive } from "./acp-live.js";
 import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
@@ -358,6 +359,7 @@ export function parseAgyStreamJsonLine(line: string): ParsedAgyEvent | null {
 
 export class AgyCliAdapter implements BackendAdapter {
   public readonly id = "agy";
+  public steeringMethod() { return "native" as const; }
   public readonly supportedPermissions: readonly PermissionLevel[] = [
     "read-only",
     "workspace-write",
@@ -550,6 +552,15 @@ export class AgyCliAdapter implements BackendAdapter {
     }
 
     const requestedEffort = req.reasoningEffort.trim().toLowerCase();
+    if (req.registerSteer) {
+      const mode = req.permission === "read-only" ? "plan" : req.permission === "workspace-write" ? "accept-edits" : "auto";
+      return runAcpLive(req, probeResult.binaryPath, this.env, onEvent, signal, {
+        args: ["acp", "--stdio", ...(mode === "accept-edits" ? ["--sandbox"] : []),
+          ...(req.permission === "full-access" ? ["--dangerously-skip-permissions"] : [])],
+        settings: { model: req.model, thought_level: requestedEffort, mode },
+        concurrentPrompt: true
+      });
+    }
     const baseKey = req.model.trim().toLowerCase();
     const knownSuffixes = this.suffixedEfforts.get(baseKey);
     const useSuffixedModel = Boolean(knownSuffixes?.has(requestedEffort));

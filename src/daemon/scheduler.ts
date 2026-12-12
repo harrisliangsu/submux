@@ -1,3 +1,4 @@
+import { steeringAllowed } from "../shared/supervision.js";
 import { backendInstance } from "../shared/backend-instance.js";
 import crypto from "node:crypto";
 import { lookupModelOverride } from "../shared/candidate-pool.js";
@@ -37,6 +38,7 @@ import {
   type SchedulerNotification,
   type SessionRecord,
   type SubmitFeedbackRequest,
+  type SteeringMethod,
   type SubmuxConfig,
   type SubmuxErrorCode,
   type SyncPlanRequest
@@ -44,6 +46,7 @@ import {
 
 export interface EnqueueSchedulerInput {
   steerable?: boolean;
+  steeringMethod?: SteeringMethod;
   requestFingerprint?: RunRecord["requestFingerprint"];
   prompt: string;
   cwd: string;
@@ -80,6 +83,7 @@ export interface WaitOptions {
 type ObservedRun = RunRecord & { progress?: ReturnType<RunControl["snapshot"]> };
 
 export interface WaitResult {
+  watchIntervalMs?: number;
   done: boolean;
   timedOut: boolean;
   aborted: boolean;
@@ -104,7 +108,7 @@ export interface RunSchedulerOptions {
 }
 
 interface QueuedEntry {
-  steerable?: boolean;
+  steeringMethod?: SteeringMethod;
   backendInstance?: string;
   runId: string;
   sessionId: string;
@@ -341,7 +345,7 @@ export class RunScheduler {
     });
 
     const entry: QueuedEntry = {
-      steerable: input.steerable,
+      steeringMethod: input.steerable ? input.steeringMethod ?? "native" : undefined,
       ...(instance ? { backendInstance: instance } : {}),
       runId,
       sessionId,
@@ -593,7 +597,11 @@ export class RunScheduler {
         if (run) {
           const active = options.watch && this.running.get(id);
           result.push(active ? {
-            ...run, activity: { ...active.activity }, progress: active.control.snapshot(active.startedAtMs)
+            ...run, activity: { ...active.activity }, progress: active.control.snapshot(
+              active.startedAtMs, this.config.enabled && !active.terminationReason &&
+                steeringAllowed(this.config.supervision, active.entry.steeringMethod),
+              this.config.supervision.includeWorkerText
+            )
           } : run);
         }
       }
@@ -779,7 +787,8 @@ export class RunScheduler {
       throw new SubmuxError("INVALID_REQUEST", "Steering requires the original running runId.", 409);
     }
     if (!this.config.enabled) throw new SubmuxError("SUBMUX_DISABLED", "Submux is disabled.", 403);
-    return { runId, ...await active.control.steer(requestId, prompt) };
+    this.checkSteering(active);
+    return { runId, steeringMethod: active.entry.steeringMethod, ...await active.control.steer(requestId, prompt) };
   }
 
   /**
@@ -830,8 +839,19 @@ export class RunScheduler {
     await Promise.all(runningIds.map((runId) => this.cancel(runId)));
   }
 
+  private checkSteering(active: ActiveRun) {
+    if (active.finished || active.terminationReason || !this.config.enabled ||
+        !steeringAllowed(this.config.supervision, active.entry.steeringMethod)) {
+      throw new SubmuxError("INVALID_REQUEST", "Steering is no longer enabled for this run.", 409);
+    }
+    this.revalidateQueuedTurn(active.entry, true);
+  }
+
   /** Recheck restrictions only. A queued turn may never gain permission or change target. */
-  private revalidateQueuedTurn(entry: QueuedEntry): void {
+  private revalidateQueuedTurn(entry: QueuedEntry, running = false): void {
+    if (entry.steeringMethod && !steeringAllowed(this.config.supervision, entry.steeringMethod)) {
+      throw new SubmuxError("INVALID_REQUEST", "Steering settings changed before launch.", 409);
+    }
     const profile = this.config.profiles.find(p => p.id === entry.profileId);
     if (entry.profileId && (!profile?.enabled || profile.backend !== entry.backend)) {
       throw new SubmuxError("PROFILE_DISABLED", `Rule '${entry.profileId}' was disabled, removed or reassigned while queued.`, 403);
@@ -863,6 +883,7 @@ export class RunScheduler {
       supportedPermissions: probe?.supportedPermissions ?? PERMISSION_LEVELS
     });
     if (permission === entry.permission) return;
+    if (running) throw new SubmuxError("INVALID_REQUEST", "Permission changed during execution.", 409);
     if (decision) {
       entry.routingDecision = {
         ...decision,
@@ -1126,7 +1147,7 @@ export class RunScheduler {
     const queuedMs = Math.max(0, startedAtMs - entry.enqueuedAtMs);
 
     const activeRun: ActiveRun = {
-      control: new RunControl(!!entry.steerable),
+      control: new RunControl(entry.steeringMethod),
       entry,
       startedAtMs,
       activity: {
@@ -1227,7 +1248,11 @@ export class RunScheduler {
       ...(threadId ? { backendThreadId: threadId } : {}),
       ...(entry.profileId !== undefined ? { profileId: entry.profileId } : {}),
       signal: abortController.signal,
-      registerSteer: entry.steerable ? handler => activeRun.control.register(handler) : undefined,
+      steeringMethod: entry.steeringMethod,
+      checkSteering: () => this.checkSteering(activeRun),
+      cancelGraceMs: this.config.daemon.cancelGraceMs,
+      releaseChildPid: pid => { activeRun.childPids.delete(pid); },
+      registerSteer: entry.steeringMethod ? handler => activeRun.control.register(handler) : undefined,
       emitEvent: (ev) => {
         if (activeRun.finished) return;
         resetIdleTimer();

@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.16.0
+
+- **Redirect work across all seven agents.** Use the same steering request for native input or an interruption followed by a continuation in the original session. The receipt tells you how the change was sent. Check the final answer to verify adoption.
+- **Control long tasks in Settings.** Choose when to enable steering, whether to allow interruption, how long to wait for progress and whether to include output excerpts. Ordinary tasks remain unchanged by default.
+- **Reproduce the protocol checks.** Run `submux bench supervision` offline. The same scripted correction reached the final output on seven adapters, up from one in 0.15.0.
+
 ## 0.15.0
 
 - **Keep related changes together.** The host owns the plan. `submux_status` previews host steps and can suggest technical groupings for one subtask. Migrate from generated `recommendation.plan` to your own `plan`. Available slots affect batch size only.

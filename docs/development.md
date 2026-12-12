@@ -59,6 +59,8 @@ node dist/cli/index.js ui
 
 ---
 
+Run `submux bench supervision --json` for adapter protocol coverage. [Steering tests](../tests/steering.test.ts) exercise live settings, cancellation, permission checks, session mismatch and termination races. Verify a new adapter's delivery method with its own peer before advertising support.
+
 ## UI Localization (`ui/src/i18n.ts`)
 
 - The Console UI supports **English (`en`)** and **Simplified Chinese (`zh-CN`)**, plus `auto` (follows host locale).

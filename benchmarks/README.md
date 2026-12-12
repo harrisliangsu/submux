@@ -13,7 +13,7 @@ With Node.js 22 or later, run `npx -y submux@0.15.0 bench` or `submux bench` aft
 | Did the host call a worker? | `submux bench delegation` | Recompute three-arm trials and check worker, timing and test evidence |
 | Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
 | Can the host keep a change and its tests together? | `submux bench planning --json` | Technical scope hints, host plans and changed dependencies |
-| Can the host follow and guide a live worker? | `submux bench supervision --json` | Real local adapter with a simulated Codex protocol peer |
+| Can the host follow and guide a live worker? | `submux bench supervision --json` |  MCP and seven real adapters with scripted CLI peers |
 | Can a host submit and verify the suggested work? | `submux bench delivery --json` | Local MCP, scheduler and Git workspaces with a scripted worker |
 | How much does discovery cost? | `submux bench probes --json` | Local daemon with synthetic probe delays and no real agents |
 | Which agents and programs are needed? | `submux bench --help` | Show live run and regrading options |
@@ -40,7 +40,9 @@ The flat task explicitly identifies separable paths. Each layout (paired or all 
 
 ### Check progress and live input
 
-Run `submux bench supervision` offline. The [driver](lib/supervision-trial.mjs) starts a temporary daemon, a real Codex adapter and a scripted local Node child. Five started turns expose the expected progress message. The sixth deliberately returns the wrong sandbox and starts zero turns. The accepted, rejected, mismatched and lost acknowledgments each correspond to one attempted send. Only the accepted case changes the scripted result. An ordinary launch keeps its original behavior. Matching retries, conflicting keys, attempted permission changes and late messages are checked separately. This trial tests protocol handling. A real worker's adoption of a correction requires inspecting the result.
+Run `submux bench supervision` offline. The [driver](lib/supervision-trial.mjs) runs an MCP client, a temporary daemon and the shipped adapters with [scripted peers](lib/guidance-peer.mjs). The `agents` section tests one correction per backend with one slot. It checks which final answers changed, send and process counts, stable session identity and single-run ownership. The process replacement cases check that the old PID is gone and observed usage carries over. The `cases` section retains the six Codex controls for acknowledgments, a sandbox mismatch and ordinary execution.
+
+The same seven scripted corrections changed **1 of 7** final answers on 0.15.0 and **7 of 7** on 0.16.0. The six unsupported routes on 0.15.0 rejected the request at admission. These figures measure protocol coverage only. For a live check, keep the task, permissions and input files fixed, introduce a fresh target after the first observable activity and verify that target in the final result.
 
 ### Recover an accepted run after a wait fails
 

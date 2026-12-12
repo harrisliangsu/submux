@@ -1,3 +1,4 @@
+import { runInterruptible } from "./interrupt-resume.js";
 import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
@@ -246,6 +247,7 @@ export function parseQoderListModelsOutput(stdout: string): BackendModelInfo[] {
 
 export class QoderCliAdapter implements BackendAdapter {
   public readonly id = "qoder";
+  public steeringMethod() { return "interrupt_resume" as const; }
   public readonly supportedPermissions: readonly PermissionLevel[] = [
     "read-only",
     "workspace-write",
@@ -489,6 +491,9 @@ export class QoderCliAdapter implements BackendAdapter {
     onEvent: (ev: AdapterStreamEvent) => void,
     signal: AbortSignal
   ): Promise<AdapterRunResult> {
+    if (req.registerSteer) {
+      return runInterruptible(req, onEvent, signal, this.run.bind(this));
+    }
     if (signal.aborted) {
       throw new SubmuxError("CANCELLED", "Run aborted before starting qoder.", 499);
     }
@@ -533,6 +538,7 @@ export class QoderCliAdapter implements BackendAdapter {
     let usage: RunUsage | undefined;
     let streamError: string | undefined;
 
+    req.checkSteering?.();
     const outcome = await runStreamingCliProcess({
       binaryPath: probeResult.binaryPath,
       args,
@@ -545,9 +551,16 @@ export class QoderCliAdapter implements BackendAdapter {
         const parsed = parseQoderStreamJsonLine(line);
         if (!parsed) return;
         if (parsed.threadId) threadId = parsed.threadId;
+        // system.init precedes the first saved message. Interrupting that early
+        // leaves no conversation for --resume to open.
+        const saved = parsed.events.some(ev => ["tool_start", "tool_end", "delta"].includes(ev.type));
+        if (threadId && !parsed.errorMessage && (parsed.threadId || saved)) req.observeSession?.(threadId, saved);
         if (parsed.resultText !== undefined) finalResultText = parsed.resultText;
         if (parsed.deltaText !== undefined) deltaParts.push(parsed.deltaText);
-        if (parsed.usage) usage = parsed.usage;
+        if (parsed.usage) {
+          usage = parsed.usage;
+          if (req.observeSession) onEvent({ type: "usage", data: usage });
+        }
         if (parsed.errorMessage) streamError = parsed.errorMessage;
         for (const ev of parsed.events) {
           onEvent(ev);

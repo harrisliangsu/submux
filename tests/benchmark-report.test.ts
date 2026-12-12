@@ -148,7 +148,13 @@ describe("packaged benchmark entry points", () => {
     const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "supervision", "--json"],
       { encoding: "utf8", timeout: 60000 });
     expect(run.status, run.stderr).toBe(0);
-    const observed = JSON.parse(run.stdout).cases;
+    const { cases: observed, agents } = JSON.parse(run.stdout);
+    expect(agents.map((row: {backend: string}) => row.backend).sort()).toEqual(
+      ["agy", "codex", "grok", "kimi", "opencode", "pi", "qoder"]);
+    for (const row of agents) {
+      expect(row).toMatchObject({ status: "completed", delivery: "accepted", sends: 1, followed: true,
+        starts: ["grok", "qoder"].includes(row.backend) ? 2 : 1 });
+    }
     expect(observed).toEqual([
       { scenario: "accepted", starts: 1, sends: 1, seen: true, delivery: "accepted", followed: true, status: "completed" },
       { scenario: "rejected", starts: 1, sends: 1, seen: true, delivery: "rejected", followed: false, status: "completed" },

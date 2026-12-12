@@ -24,8 +24,10 @@ authorized task yourself. Report blocked explicit requests. If a submission
 may have started, check existing work before editing. Never replay writes
 on timeout.
 
-For long tasks, start asynchronously and repeat `submux_wait` with `watch: true`.
-Check the latest progress against the assignment. For Codex, opt in to
-`steerable: true` at launch if redirection may be needed. Forward relevant
-corrections only to the affected ready run via `submux_run` with `op: "steer"`,
-`runId`, a stable `requestId` and `prompt`. Verify the effect separately.
+Start long tasks asynchronously. Check `submux_status.supervision` and opt in
+with `steerable: true` when allowed if direction may change. Unless checks are
+manual, repeat `submux_wait` with `watch: true`. Compare progress to the goal.
+Check the method before sending a correction to a ready run. Use `submux_run`
+with `op: "steer"`, the original `runId`, a stable `requestId` and `prompt`.
+Check partial effects after interruption. Verify the result separately.
+Never replay uncertain input.

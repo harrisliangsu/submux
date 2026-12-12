@@ -1,3 +1,4 @@
+import { runInterruptible } from "./interrupt-resume.js";
 import { checkBackendInstance } from "../shared/backend-instance.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -336,6 +337,7 @@ export function parseGrokStreamJsonLine(line: string): ParsedGrokEvent | null {
 
 export class GrokCliAdapter implements BackendAdapter {
   public readonly id = "grok";
+  public steeringMethod() { return "interrupt_resume" as const; }
   public readonly supportedPermissions: readonly PermissionLevel[] = [
     "read-only",
     "workspace-write",
@@ -518,6 +520,9 @@ export class GrokCliAdapter implements BackendAdapter {
     onEvent: (ev: AdapterStreamEvent) => void,
     signal: AbortSignal
   ): Promise<AdapterRunResult> {
+    if (req.registerSteer) {
+      return runInterruptible(req, onEvent, signal, this.run.bind(this));
+    }
     if (signal.aborted) {
       throw new SubmuxError("CANCELLED", "Run aborted before starting grok.", 499);
     }
@@ -573,6 +578,7 @@ export class GrokCliAdapter implements BackendAdapter {
     let usage: RunUsage | undefined;
     let streamError: string | undefined;
 
+    req.checkSteering?.();
     const outcome = await runStreamingCliProcess({
       binaryPath: probeResult.binaryPath,
       args,
@@ -585,8 +591,13 @@ export class GrokCliAdapter implements BackendAdapter {
         const parsed = parseGrokStreamJsonLine(line);
         if (!parsed) return;
         if (parsed.threadId) threadId = parsed.threadId;
+        const saved = parsed.events.some(ev => ["tool_start", "tool_end", "delta"].includes(ev.type));
+        if (threadId && !parsed.errorMessage && (parsed.threadId || saved)) req.observeSession?.(threadId, saved);
         if (parsed.assistantText !== undefined) finalText = parsed.assistantText;
-        if (parsed.usage) usage = parsed.usage;
+        if (parsed.usage) {
+          usage = parsed.usage;
+          if (req.observeSession) onEvent({ type: "usage", data: usage });
+        }
         if (parsed.errorMessage) streamError = parsed.errorMessage;
         for (const ev of parsed.events) {
           if (ev.type === "delta" && ev.message) {
