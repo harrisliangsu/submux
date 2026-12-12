@@ -21,3 +21,8 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local benchmark outputs can contain generated source and machine paths
+benchmarks/results/local/
+benchmarks/results/*.partial.json
+benchmarks/results/*.jsonl
