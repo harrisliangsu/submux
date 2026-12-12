@@ -18,6 +18,7 @@ export interface AdapterStreamEvent {
 }
 
 export interface AdapterRunRequest {
+  backendInstance?: string;
   runId: string;
   sessionId: string;
   turnIndex: number;
@@ -205,6 +206,7 @@ export class AdapterRegistry {
 
       return adapter.run(
         {
+          ...(ctx.backendInstance ? { backendInstance: ctx.backendInstance } : {}),
           runId: ctx.runId,
           sessionId: ctx.sessionId,
           turnIndex: ctx.turnIndex,

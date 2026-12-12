@@ -38,6 +38,7 @@ const ALL_SCENARIOS: TaskScenario[] = ["coding", "review", "research", "testing"
 const AGENT_MODELS_PAGE_SIZE = 10;
 
 interface ModelTuneDraft {
+  base?: ModelCapabilityOverride;
   model: string;
   coding: number;
   review: number;
@@ -70,6 +71,8 @@ export function AgentsView({
   const [expandedBackends, setExpandedBackends] = useState<Record<string, boolean>>({});
   const [modelPages, setModelPages] = useState<Record<string, number>>({});
   const [tuneDraft, setTuneDraft] = useState<ModelTuneDraft | null>(null);
+  const tuneChanged = tuneDraft !== null &&
+    JSON.stringify(tuneDraft.base) !== JSON.stringify(config.routing.modelOverrides[tuneDraft.model]);
   const a = messages.agents;
   const pm = messages.profiles;
 
@@ -191,6 +194,7 @@ export function AgentsView({
   const openTuneModal = (modelSlug: string, cap?: ModelCapabilityEntry): void => {
     const existingOverride = config.routing.modelOverrides[modelSlug];
     setTuneDraft({
+      base: existingOverride,
       model: modelSlug,
       coding: Math.round(cap?.scores.coding ?? 85),
       review: Math.round(cap?.scores.review ?? 85),
@@ -204,7 +208,7 @@ export function AgentsView({
   };
 
   const saveTuneModal = async (): Promise<void> => {
-    if (!tuneDraft) return;
+    if (!tuneDraft || tuneChanged) return;
     const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
     // Preserve untouched existing override fields (e.g. costEfficiency, note).
     const existing = config.routing.modelOverrides[tuneDraft.model];
@@ -239,7 +243,7 @@ export function AgentsView({
   };
 
   const resetTuneOverride = async (): Promise<void> => {
-    if (!tuneDraft) return;
+    if (!tuneDraft || tuneChanged) return;
     const nextOverrides = { ...config.routing.modelOverrides };
     delete nextOverrides[tuneDraft.model];
     const ok = await onSaveConfig({
@@ -864,6 +868,7 @@ export function AgentsView({
         <div className="smx-modal-backdrop" role="dialog" aria-modal="true">
           <div className="smx-modal" id="modal-tune-model">
             <h3 className="smx-section-title">{a.tuneModalTitle(tuneDraft.model)}</h3>
+            {tuneChanged && <div role="alert" className="smx-banner smx-banner-error">{messages.app.draftConflict}</div>}
 
             <label className="smx-switch">
               <input
@@ -946,7 +951,7 @@ export function AgentsView({
                     type="button"
                     id="btn-reset-model-override"
                     className="smx-btn smx-btn-danger"
-                    disabled={saving}
+                    disabled={saving || tuneChanged}
                     onClick={() => void resetTuneOverride()}
                   >
                     {a.tuneResetDefault}
@@ -965,7 +970,7 @@ export function AgentsView({
                   type="button"
                   id="btn-save-model-override"
                   className="smx-btn smx-btn-primary"
-                  disabled={saving}
+                  disabled={saving || tuneChanged}
                   onClick={() => void saveTuneModal()}
                 >
                   {a.tuneSave}

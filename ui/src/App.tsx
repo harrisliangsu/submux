@@ -38,6 +38,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const transportRef = useRef<TransportAdapter | null>(null);
@@ -181,14 +182,21 @@ export function App() {
     async (nextConfig: SubmuxConfig): Promise<boolean> => {
       const transport = transportRef.current;
       if (!transport) return false;
+      const revision = snapshot?.configRevision;
+      if (revision === "partial") {
+        setSaveError(t.app.partialConfig);
+        return false;
+      }
 
       const task = saveChainRef.current.then(async (): Promise<boolean> => {
         // Invalidate any in-flight poll snapshot started prior to this save.
         snapshotSeqRef.current++;
         setSaving(true);
+        setNotice(null);
+        setSaveError(null);
         setError(null);
         try {
-          const saved = await transport.saveConfig(nextConfig);
+          const saved = await transport.saveConfig(nextConfig, revision);
           snapshotSeqRef.current++;
           setSnapshot((prev) => (prev ? { ...prev, config: saved } : prev));
           const nextMessages = getUiMessages(resolveUiLocale(saved.ui?.locale, hostLocale));
@@ -196,7 +204,13 @@ export function App() {
           await refreshSnapshot();
           return true;
         } catch (err) {
-          setError(err instanceof Error ? err.message : String(err));
+          const message = err instanceof Error ? err.message : String(err);
+          if (message.includes("[CONFIG_CONFLICT]")) {
+            await refreshSnapshot();
+            setSaveError(t.app.configConflict);
+          } else {
+            setSaveError(message);
+          }
           return false;
         } finally {
           setSaving(false);
@@ -206,7 +220,7 @@ export function App() {
       saveChainRef.current = task.catch(() => false);
       return task;
     },
-    [hostLocale, refreshSnapshot, showNotice]
+    [hostLocale, refreshSnapshot, showNotice, snapshot?.configRevision, t.app]
   );
 
   const handleProbeBackends = useCallback(
@@ -528,13 +542,13 @@ export function App() {
         </button>
       </nav>
 
-      {error && (
+      {(saveError || error) && (
         <div className="smx-banner smx-banner-error" role="alert">
-          <span>{error}</span>
+          <span>{saveError ?? error}</span>
           <button
             type="button"
             className="smx-btn smx-btn-ghost"
-            onClick={() => setError(null)}
+            onClick={() => saveError ? setSaveError(null) : setError(null)}
           >
             {t.app.dismiss}
           </button>

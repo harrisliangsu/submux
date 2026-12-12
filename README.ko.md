@@ -45,19 +45,21 @@
 
 ---
 
-## 빠른 시작 (원라인 실행)
+## 빠른 시작
 
 **Node.js 22 이상**이 필요합니다.
 
-```bash
-# 1. 호스트 에이전트 연결 (antigravity | codex | kimi | grok | opencode | all; --dry-run 미리보기 가능)
-npx -y submux init --target all
+한 번 전역 설치한 뒤 필요한 호스트를 연결하세요.
 
-# 2. 환경 진단 및 로컬 Web 콘솔 열기
-npx -y submux doctor && npx -y submux ui
+```bash
+npm install -g submux
+# antigravity | codex | kimi | grok | opencode | all
+submux init --target codex
+submux doctor --hosts-only
+submux ui
 ```
 
-전역 설치를 원하면 `npm i -g submux`를 실행하세요.
+MCP만 연결하려면 `--no-skill`을, 변경 사항을 미리 보려면 `--dry-run`을 추가하세요. 업그레이드할 때는 `npm install -g submux@latest`와 `submux update`를 차례로 실행하세요. `npx -y submux init --target codex`로도 연결할 수 있습니다.
 
 전체 호스트 및 일반 stdio MCP 클라이언트 연동 가이드는 [docs/host-setup.md](docs/host-setup.md)(영문)를 참고하세요.
 

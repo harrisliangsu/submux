@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { inspectHost } from "./managed.js";
 import {
   mergeCodexTomlMcpServer,
   readPluginTemplateFile,
@@ -25,15 +26,15 @@ export const grokHost: HostIntegration = {
       ? fs.readFileSync(configTomlPath, "utf8")
       : "";
     const mergedToml = mergeCodexTomlMcpServer(existingToml, ctx.mcpCommand);
-    const skillMd = readSharedSkillMd(ctx.pluginsRootDir);
-    const submuxUiCmd = readPluginTemplateFile(ctx.pluginsRootDir, "grok", "commands", "submux-ui.md");
 
     return {
       target: this.id,
       files: [
         writeFileIdempotent(configTomlPath, mergedToml, { dryRun: ctx.dryRun, mode: 0o600 }),
-        writeFileIdempotent(skillPath, skillMd, { dryRun: ctx.dryRun }),
-        writeFileIdempotent(commandPath, submuxUiCmd, { dryRun: ctx.dryRun })
+        ...(ctx.skill ? [
+          ctx.writeTemplate(skillPath, readSharedSkillMd(ctx.pluginsRootDir)),
+          ctx.writeTemplate(commandPath, readPluginTemplateFile(ctx.pluginsRootDir, "grok", "commands", "submux-ui.md"))
+        ] : [])
       ]
     };
   },
@@ -41,18 +42,6 @@ export const grokHost: HostIntegration = {
   inspect(homeDir: string): HostInstallStatus {
     const configPath = path.join(homeDir, ".grok", "config.toml");
     const skillPath = path.join(homeDir, ".grok", "skills", "submux", "SKILL.md");
-    const installed =
-      fs.existsSync(configPath) &&
-      /^\s*\[mcp_servers\.submux\]/m.test(fs.readFileSync(configPath, "utf8"));
-    return {
-      target: this.id,
-      displayName: this.displayName,
-      uiCapability: this.uiCapability,
-      uiSummary: this.uiSummary,
-      pluginDir: this.pluginDir,
-      installed,
-      configPath,
-      skillPath
-    };
+    return inspectHost(this, homeDir, configPath, skillPath);
   }
 };
