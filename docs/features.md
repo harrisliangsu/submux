@@ -127,7 +127,7 @@ Use one unique `taskId` per original task. Run the same task from the same start
 
 ### Paired evaluations
 
-Run `submux bench` to audit bundled measurements offline. [Paired evaluations](../benchmarks/README.md) record what the host and its workers actually delivered. A passing patch can survive a host timeout. A successful host exit can leave a failing workspace. The report counts each case separately and shows paired usage coverage. `submux bench probes` measures cold dispatch with simulated adapters. The 16-case `submux replay` command above tests routing decisions without executing the tasks.
+Run `submux bench` to audit bundled measurements offline. [Paired evaluations](../benchmarks/README.md) record what the host and its workers actually delivered. A passing patch can survive a host timeout. A successful host exit can leave a failing workspace. The report counts each case separately and shows paired usage coverage. Add `--with-explicit` to `bench run composite` to compare the host alone, optional delegation and an explicit request on the same tasks. Check the observed stages and independent tests before attributing a pass to a worker. An opt-in [session grant](host-setup.md#noninteractive-antigravity-trials) lets a noninteractive trial call three named MCP tools. `submux bench probes` measures cold dispatch with simulated adapters. The 16-case `submux replay` command above tests routing decisions without executing the tasks.
 
 ## 5. Concurrency Pool, Workspace Locks & Process Safety
 

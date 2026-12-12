@@ -310,6 +310,36 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(parseToolJson(await run(args))).toMatchObject({ waited: { aborted: true } });
   });
 
+  it("keeps an accepted single receipt on a wait failure, including a compact retry", async () => {
+    let executions = 0;
+    const { client, daemonClient, dataDir } = await setupMcpHarness({
+      executor: async () => {
+        executions++;
+        return { resultText: "done" };
+      }
+    });
+    const wait = vi.spyOn(daemonClient, "waitRuns");
+    const args = { cwd: dataDir, requestId: "lost-wait", prompt: "read" + " x".repeat(270000), waitMs: 5000 };
+    let id: string | undefined;
+    for (const retry of [false, true]) {
+      wait.mockRejectedValueOnce(new Error("transport unavailable"));
+      const result = await client.callTool({ name: "submux_run", arguments: args });
+      const data = parseToolJson<{ run: { runId: string } }>(result);
+      expect(result.isError).toBe(true);
+      expect(data).toMatchObject({ phase: "wait", truncated: true,
+        error: { code: "INTERNAL_ERROR", message: "transport unavailable" },
+        run: { runId: expect.any(String), sessionId: expect.any(String) }
+      });
+      if (retry) expect(data).toMatchObject({ deduplicated: true, run: { runId: id } });
+      id = data.run.runId;
+      const recovered = await client.callTool({ name: "submux_wait", arguments: { runIds: [id], waitMs: 5000 } });
+      expect(parseToolJson(recovered)).toMatchObject({
+        done: true, runs: [{ runId: id, status: "completed", timing: { processStartMs: null } }]
+      });
+    }
+    expect(executions).toBe(1);
+  });
+
   it("keeps receipts for large waves and reads complete Unicode output through model-visible pages", async () => {
     const output = "测".repeat(32767) + "🌐" + "z".repeat(40000);
     const { client, dataDir } = await setupMcpHarness({ executor: async () => ({ resultText: output }) });
@@ -383,6 +413,35 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(probe).toHaveBeenCalledTimes(1);
     expect(await status({ task, includeModels: true })).toHaveProperty("backends.codex.available", true);
     expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns the same decisions without prompts, catalogs or redundant history in brief mode", async () => {
+    const { client, daemonClient, dataDir, gates } = await setupMcpHarness();
+    const status = async (args: Record<string, unknown>) => parseToolJson(await client.callTool({
+      name: "submux_status", arguments: { cwd: dataDir, ...args }
+    }));
+    const gate = createDeferred<RunExecutionResult>();
+    gates.set("unrelated task body", gate);
+    try {
+      const accepted = parseToolJson<{ run: { runId: string } }>(await client.callTool({
+        name: "submux_run", arguments: { prompt: "unrelated task body", async: true, cwd: dataDir, profile: "research" }
+      }));
+      const probe = vi.spyOn(daemonClient, "probeBackends");
+      const task = { prompt: "Find the entry point", permission: "read-only" };
+      const full = await status({ task });
+      const brief = await status({ task, brief: true, planId: "absent" });
+      expect(brief).toMatchObject({
+        recommendation: full.recommendation, permissionCeiling: full.permissionCeiling,
+        checkpoint: { action: "not_found" }, activeRuns: [{ runId: accepted.run.runId }]
+      });
+      expect(brief).not.toHaveProperty("enabledProfiles");
+      expect(JSON.stringify(brief)).not.toContain("unrelated task body");
+      expect(await status({ brief: true })).not.toHaveProperty("backends");
+      expect(probe).not.toHaveBeenCalled();
+      expect(await status({ brief: true, includeModels: true })).toHaveProperty("backends.codex.available", true);
+    } finally {
+      gate.resolve({ resultText: "done" });
+    }
   });
 
   it("keeps queued and running work in status while leaving finished history in the UI", async () => {

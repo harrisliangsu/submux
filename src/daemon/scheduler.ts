@@ -134,6 +134,7 @@ interface ActiveRun {
   entry: QueuedEntry;
   startedAtMs: number;
   firstEventAtMs?: number;
+  processStartMs?: number;
   activity: RunActivitySummary;
   observedUsage?: RunRecord["usage"];
   abortController: AbortController;
@@ -1256,6 +1257,7 @@ export class RunScheduler {
       },
       registerChildPid: (pid: number) => {
         if (!Number.isInteger(pid) || pid <= 0) return;
+        activeRun.processStartMs ??= Math.max(0, Date.now() - activeRun.startedAtMs);
         activeRun.childPids.add(pid);
         if (activeRun.terminationReason || activeRun.finished) {
           void terminateProcessGroup(pid, this.config.daemon.cancelGraceMs);
@@ -1362,6 +1364,7 @@ export class RunScheduler {
         ? { decisionMs: activeRun.entry.routingDecision.decisionMs }
         : {}),
       queuedMs: Math.max(0, activeRun.startedAtMs - activeRun.entry.enqueuedAtMs),
+      processStartMs: activeRun.processStartMs ?? null,
       ...(activeRun.firstEventAtMs !== undefined
         ? { firstEventMs: Math.max(0, activeRun.firstEventAtMs - activeRun.startedAtMs) }
         : {}),

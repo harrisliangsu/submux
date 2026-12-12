@@ -75,10 +75,50 @@ describe("paired evaluation", () => {
     const evidence = normalize(s);
     expect(JSON.stringify(evidence)).not.toContain("private text");
     const result = report(evidence);
+    expect(result.right).toMatchObject({
+      unknownProcessRuns: 2, tasksWithProcess: null, tasksWithCompletedWorker: null, deliveredWithWorker: null
+    });
     expect(result.pairs[0].right.phases).toMatchObject({ firstDispatchMs: 10, workerActiveMs: 90 });
     expect(result.complete).toMatchObject({ estimatedUsd: { n: 2 }, equalRateUnits: { n: 3 } });
     arm.childTokens.pop();
     expect(() => normalize(s)).toThrow(/Inconsistent/);
+  });
+
+  it("distinguishes an accepted run, worker start, and verified edits in three arms", () => {
+    const s = sample();
+    s.format = "submux.bench.v2";
+    const row = s.pairs[1];
+    s.pairs = [row];
+    s.config.protocol.ids = [row.id];
+    s.config.protocol.allowSubmuxTools = true;
+    row.order = ["control", "treatment", "explicit"];
+    row.control.hostOutcome = "answered";
+    row.control.writes = { sourceFiles: 1, testFiles: 0, testsOk: true, testsPassed: 1 };
+    row.treatment.hostOutcome = "empty";
+    const child = { model: "unknown", tokens: null, enqueuedMs: 10, startedMs: 20,
+      finishedMs: 60, firstEventMs: 1, processStartMs: null, status: "failed" };
+    row.treatment.delegatedRunCount = 1;
+    row.treatment.childTokens = [child];
+    row.explicit = structuredClone(row.control);
+    row.explicit.writes.testFiles = 1;
+    row.explicit.delegatedRunCount = 1;
+    row.explicit.childTokens = [{ ...child, processStartMs: 0, status: "completed", error: "private text" }];
+    const data = normalize(s);
+    expect(JSON.stringify(data)).not.toContain("private text");
+    expect(report(data)).toMatchObject({
+      left: { verifiedWrites: 0, writesChecked: 1 },
+      right: { childRuns: 1, tasksWithProcess: 0, verifiedWrites: null },
+      autoVsExplicit: { right: { deliveredWithWorker: 1, verifiedWrites: 1 } },
+      pairs: [{ right: { delegation: { state: "no_process_observed" } },
+        explicit: { delegation: { state: "worker_completed", firstProcessMs: 20 } } }]
+    });
+    s.config.protocol.allowSubmuxTools = false;
+    expect(() => compare(data, normalize(s))).toThrow(/matching protocol/);
+    row.explicit.retries = 1;
+    expect(() => normalize(s)).toThrow(/three-arm/);
+    row.explicit.retries = 0;
+    row.order.pop();
+    expect(() => normalize(s)).toThrow(/arm order/);
   });
 
   it("recomputes private grades and removes paths, summaries and run identifiers", () => {
@@ -126,6 +166,37 @@ describe("packaged benchmark entry points", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }, 100000);
+
+  it("preserves accepted IDs through wait errors before and after a real child starts", () => {
+    const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "recovery", "--json"],
+      { encoding: "utf8", timeout: 50000 });
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      attempts: 8, visibleErrors: 8, recoveredById: 8, knownProcessOutcomes: 8,
+      incorrectProcessOutcomes: 0, repeatedStarts: 0, executions: 8, processes: 4
+    });
+  }, 55000);
+
+  it("shows every bundled delegation arm offline, including interrupted hosts", () => {
+    const output = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "delegation", "--json"], {
+      encoding: "utf8", timeout: 15000
+    });
+    expect(output.status, output.stderr).toBe(0);
+    const trials = JSON.parse(output.stdout);
+    expect(trials.map((r: any) => [r.trial, r.n, !!r.config.protocol.allowSubmuxTools])).toEqual([
+      ["default", 2, false], ["granted", 2, true], ["repeat", 1, true]
+    ]);
+    expect(trials[0].pairs[0].right.delegation.state).toBe("connected_no_call");
+    expect(trials[1].pairs[0]).toMatchObject({
+      right: { verifiedWrite: true, delegation: { processes: 4, completed: 4 } },
+      explicit: { hostOutcome: "no_activity", delivered: false, equalRateUnits: null }
+    });
+    const table = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "delegation"], {
+      encoding: "utf8", timeout: 15000
+    });
+    expect(table.status, table.stderr).toBe(0);
+    expect(table.stdout.match(/^(?:default|granted|repeat)\s+C[23]\s+/gm)).toHaveLength(15);
+  }, 35000);
 
   it("previews without credentials and does not accept duplicate task IDs or missing values", () => {
     const run = (...args: string[]) => spawnSync(process.execPath, ["dist/cli/index.js", "bench",

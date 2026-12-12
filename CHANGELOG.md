@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.14.0
+
+- **Recover an accepted job after a wait error.** A failed inline wait now includes the original run and session IDs. Run `submux bench recovery` to reproduce the test. In eight offline failure cases all eight receipts retained their IDs, up from zero, with no duplicate starts.
+- **Ask for focused guidance.** `submux_status` accepts `brief: true`. Three fixed examples returned the same recommendations in 51% fewer bytes. Run timing now distinguishes process registration from preparation.
+- **Check whether delegation happened.** Review real trials offline with `submux bench delegation`. `submux bench run composite --with-explicit` compares a standalone host, optional delegation and explicit requests. It tracks MCP calls, worker processes, edits and tests. `--allow-submux-tools` grants three named tools for isolated plugin sessions only. Default permissions stay unchanged.
+
 ## 0.13.0
 
 - **Dispatch the suggested plan in one call.** Hosts with more than 12 free slots now get at most 12 assignments per wave. Grouping preserves every independent path. Checkpoints keep later steps available.

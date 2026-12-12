@@ -1,17 +1,21 @@
 import fs from "node:fs";
 import { historical, normalize } from "./lib/evidence.mjs";
-import { compare, formatReport, report } from "./lib/report.mjs";
+import { compare, formatDelegationReport, formatReport, report } from "./lib/report.mjs";
 import { writeReport } from "./lib/protocol.mjs";
 
 const usage = [
   "submux bench [report [FILE]] [--json]      Recompute bundled samples or a saved run offline",
   "submux bench compare BEFORE AFTER [--json]  Paired build comparison with control drift",
   "submux bench export FILE --out PUBLIC.json  Strip free text, patches, paths and run identifiers",
+  "submux bench delegation [--json]            Recompute real host and worker observations offline",
+  "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
-  "submux bench run composite [--tasks C1,C2,C3] [--dry-run] [--out FILE]",
+  "submux bench run composite [--tasks C1,C2,C3] [--with-explicit] [--allow-submux-tools] [--dry-run] [--out FILE]",
   "submux bench run swebench [--count 12] [--seed 20261212] [--python PATH] [--dry-run] [--out FILE]",
   "submux bench grade --out FILE [--dry-run] [--python PATH]  Validate or regrade saved SWE-bench patches",
+  "--with-explicit adds a third host run per task requesting delegation. Disables retries and checks generated tests.",
+  "--allow-submux-tools grants this composite trial's plugin arms status, run and wait only, for this session.",
   "Live run options include --host-model, --strategy, --host-role, --max-concurrent, --timeout-ms and --macos-keychain.",
   "Live runs consume model quota and execute generated code locally. Use a disposable account.",
   "On macOS --macos-keychain links the account's Keychains directory into each temporary HOME."
@@ -35,6 +39,19 @@ export async function runBench(argv) {
     if (fs.existsSync(args[2])) throw new Error("Choose a new export path.");
     writeReport(args[2], load(args[0]));
     return;
+  }
+  if (cmd === "delegation" && !args.length) {
+    const trials = ["default", "granted", "repeat"].map(trial => ({
+      trial, ...report(load(new URL("./results/delegation-" + trial + "-v0.14.0.json", import.meta.url)))
+    }));
+    return console.log(json ? JSON.stringify(trials, null, 2) : formatDelegationReport(trials));
+  }
+  if (cmd === "recovery" && !args.length) {
+    const { recoveryTrial } = await import("./recovery-trial.mjs");
+    const trial = await recoveryTrial();
+    if (json) return console.log(JSON.stringify(trial, null, 2));
+    console.log("Offline wait recovery trial with scripted workers. Three status responses measured in bytes.");
+    return console.table(trial);
   }
   if (cmd === "delivery" && !args.length) {
     const { deliveryTrial } = await import("./lib/delivery-trial.mjs");

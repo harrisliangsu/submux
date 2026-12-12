@@ -1,3 +1,4 @@
+import { channel } from "node:diagnostics_channel";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +45,8 @@ import { DaemonClient } from "./daemon-client.js";
 export const SUBMUX_APP_RESOURCE_URI = "ui://submux/app.html";
 export const MAX_TOOL_RESULT_BYTES = 512 * 1024; // Well below 1 MiB MCP App ceiling (Invariant 9)
 
+// The opt-in benchmark subscribes locally. Only fixed stage names, never tool inputs.
+const progress = channel("submux.delegation");
 const MAX_INLINE_TEXT_CHARS = 32_768;
 
 export interface SubmuxMcpServerOptions {
@@ -122,7 +125,8 @@ function formatRunResult(payload: Record<string, unknown> & { runs?: RunPage[]; 
   if (Buffer.byteLength(JSON.stringify(payload)) <= MAX_TOOL_RESULT_BYTES) return formatSuccess(payload);
   const { runs, run, plan, plans, session: _session, sessions: _sessions, ...status } = payload;
   const receipt = (r: RunPage) => ({
-    runId: r.runId, sessionId: r.sessionId, status: r.status, nextAction: r.nextAction, stepId: r.stepId, planId: r.planId
+    runId: r.runId, sessionId: r.sessionId, status: r.status, nextAction: r.nextAction, stepId: r.stepId, planId: r.planId,
+    ...(r.timing?.processStartMs !== undefined ? { timing: { processStartMs: r.timing.processStartMs } } : {})
   });
   const compact = {
     ...status, truncated: true,
@@ -696,6 +700,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
   // 5 Model-Visible Tools (ARCHITECTURE.md §7.1)
   // =========================================================================
 
+  server.server.oninitialized = () => progress.publish("initialized");
+
   // 1. submux_status
   server.registerTool(
     "submux_status",
@@ -704,12 +710,13 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       description:
         "Get delegation advice with cwd and task, or the next checkpoint with planId. Inspect enabled state, triggerMode, routing, concurrency, runs and optional backend catalogs. Does not launch work.",
       inputSchema: {
+        brief: z.boolean().optional().describe("Return focused advice and active IDs. Explicit includeModels: true requests full status."),
         task: DelegationTaskSchema.optional().describe("Get a local recommendation for direct work, one assignment or a plan. Include cwd for scope checks."),
         planId: z.string().trim().min(1).max(96).optional().describe("Inspect next steps, dependencies and result references for this plan."),
         includeModels: z
           .boolean()
           .optional()
-          .describe("Include probed model catalogs (default: false for task or plan advice, true otherwise)."),
+          .describe("Include probed model catalogs (default: false for brief, task or plan advice, true otherwise)."),
         cwd: z
           .string()
           .trim()
@@ -723,7 +730,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args) => {
       try {
-        const includeModels = args.includeModels ?? !(args.task || args.planId);
+        progress.publish("status");
+        const includeModels = args.includeModels ?? !(args.brief || args.task || args.planId);
         const snapshot = await daemonClient.getSnapshot({ view: "status", includeModels });
         const backends = includeModels
           ? snapshot.backends ?? (await daemonClient.probeBackends({ force: false }))
@@ -745,8 +753,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         const inScope = (entry: { workspaceKey?: string }) =>
           !workspace || entry.workspaceKey === workspace.workspaceKey;
         const activeRuns = snapshot.runs
-          .filter((r) => inScope(r) && isActiveRunStatus(r.status))
-          .map(summarizeRunForCompactPayload);
+          .filter((r) => inScope(r) && isActiveRunStatus(r.status));
 
         const decisionProvider = snapshot.config.routing.decisionProvider;
         const preferredDecisionSkill =
@@ -758,6 +765,34 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             : undefined;
 
         const scopedPlans = (snapshot.plans ?? []).filter(inScope);
+        const plan = args.planId ? scopedPlans.find(p => p.planId === args.planId) : undefined;
+        const recommendation = args.task ? await recommendDelegation(snapshot, args.cwd, args.task) : undefined;
+        if (recommendation) progress.publish(recommendation.action);
+        const advice = {
+          enabled: snapshot.config.enabled,
+          triggerMode: snapshot.config.triggerMode,
+          permissionCeiling: snapshot.config.defaults.permissionCeiling,
+          ...(recommendation ? { recommendation } : {}),
+          ...(args.planId ? { checkpoint: plan ? planCheckpoint(snapshot, plan) :
+            { planId: args.planId, action: "not_found" } } : {}),
+          ...(daemonClient.upgradeDeferred ? {
+            upgradeDeferred: true,
+            upgradeHint: "Let work finish and close older clients. Config saves and requestId need the upgraded daemon."
+          } : {})
+        };
+        const guide = delegationGuide(snapshot);
+        if (args.brief && !includeModels) {
+          const { mode, unmatchedPolicy, hostRole, strategy } = snapshot.config.routing;
+          return formatSuccess({
+            ...advice,
+            routing: { mode, unmatchedPolicy, hostRole, strategy, decisionProviderMode: decisionProvider.mode,
+              ...(preferredDecisionSkill ? { preferredDecisionSkill } : {}) },
+            delegationGuide: { availableSlots: guide.availableSlots, maxWaveRuns: guide.maxWaveRuns, routing: guide.routing },
+            ...(mode === "rules" ? { enabledProfiles } : {}),
+            activeRuns: activeRuns.map(({ runId, sessionId, status, planId, stepId }) =>
+              ({ runId, sessionId, status, planId, stepId }))
+          });
+        }
         const activePlans = scopedPlans
           .filter((p) => p.status === "active" || p.horizon === "rolling")
           .map((p) => ({
@@ -778,11 +813,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             }))
           }));
 
-        const plan = args.planId ? scopedPlans.find(p => p.planId === args.planId) : undefined;
-        const recommendation = args.task ? await recommendDelegation(snapshot, args.cwd, args.task) : undefined;
         return formatSuccess({
-          enabled: snapshot.config.enabled,
-          triggerMode: snapshot.config.triggerMode,
+          ...advice,
           routing: {
             mode: snapshot.config.routing.mode,
             unmatchedPolicy: snapshot.config.routing.unmatchedPolicy,
@@ -796,26 +828,18 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             decisionProviderMode: decisionProvider.mode,
             ...(preferredDecisionSkill ? { preferredDecisionSkill } : {})
           },
-          delegationGuide: delegationGuide(snapshot),
-          ...(recommendation ? { recommendation } : {}),
-          ...(args.planId ? { checkpoint: plan ? planCheckpoint(snapshot, plan) :
-            { planId: args.planId, action: "not_found" } } : {}),
-          ...(daemonClient.upgradeDeferred ? {
-            upgradeDeferred: true,
-            upgradeHint: "Let work finish and close older clients. Config saves and requestId need the upgraded daemon."
-          } : {}),
+          delegationGuide: guide,
           defaults: {
             backend: snapshot.config.defaults.backend,
             model: snapshot.config.defaults.model,
             reasoningEffort: snapshot.config.defaults.reasoningEffort
           },
-          permissionCeiling: snapshot.config.defaults.permissionCeiling,
           allowCallerOverride: snapshot.config.defaults.allowCallerOverride,
           concurrency: {
             ...snapshot.concurrency, activeLocks: snapshot.concurrency.activeLocks.filter(inScope)
           },
           enabledProfiles,
-          activeRuns,
+          activeRuns: activeRuns.map(summarizeRunForCompactPayload),
           ...(activePlans.length > 0 ? { activePlans } : {}),
           ...(snapshot.telemetry && snapshot.telemetry.totalRuns > 0
             ? { telemetry: snapshot.telemetry }
@@ -983,6 +1007,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args, extra) => {
       try {
+        if (args.op !== "sync_plan") progress.publish("submit");
         if (args.runs) {
           if (args.op === "sync_plan") {
             throw new SubmuxError("INVALID_REQUEST", "sync_plan cannot dispatch runs.");
@@ -990,6 +1015,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           const { op: _op, ...wave } = args;
           const result = await dispatchWave(daemonClient, { ...wave, runs: args.runs }, extra.signal);
           const response = formatRunResult({ ...result, runs: result.runs.map(summarizeRunForCompactPayload) });
+          if ("error" in result) progress.publish(result.phase === "wait" ? "wait_error" : "submit_error");
           return "error" in result ? { ...response, isError: true } : response;
         }
         if (args.op === "sync_plan") {
@@ -1112,9 +1138,18 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
               }
             });
           }
-          throw waitErr;
+          // Enqueue succeeded. Keep its receipt even if the subsequent HTTP wait failed.
+          progress.publish("wait_error");
+          const error = waitErr instanceof SubmuxError ? waitErr.toJSON().error :
+            { code: "INTERNAL_ERROR", message: waitErr instanceof Error ? waitErr.message : String(waitErr) };
+          return { ...formatRunResult({
+            phase: "wait", error: { code: error.code, message: error.message.slice(0, 2048) },
+            run: resultPage(enqueued.run), ...(enqueued.deduplicated ? { deduplicated: true } : {}),
+            ...(enqueued.cancelledRunIds?.length ? { cancelledRunIds: enqueued.cancelledRunIds } : {})
+          }), isError: true };
         }
       } catch (err) {
+        if (args.op !== "sync_plan") progress.publish("submit_error");
         return formatError(err);
       }
     }
@@ -1174,6 +1209,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         if (args.resultOffset !== undefined && (args.runIds?.length !== 1 || args.batchId || args.planId)) {
           throw new SubmuxError("INVALID_REQUEST", "Read result pages with exactly one run ID.");
         }
+        progress.publish("wait");
         const until = args.until ?? "all";
         const waitMs = args.waitMs ?? 0;
 

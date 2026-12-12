@@ -1,6 +1,6 @@
 {
   "name": "submux",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Cross-host MCP Subagent Router & Concurrency Control Plane for Grok Build.",
   "author": {
     "name": "Harris Su",

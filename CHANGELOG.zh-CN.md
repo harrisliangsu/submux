@@ -4,6 +4,12 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.14.0
+
+- **等待出错后可找回已接收的任务。** 单任务内联等待失败时保留原任务 ID 和会话 ID。用 `submux bench recovery` 离线模拟 8 次故障，保留原 ID 的回执从 0 份增至 8 份，没有重复启动。
+- **按需获取精简建议。** `submux_status` 支持 `brief: true`。3 个固定样本的建议一致，返回字节数减少 51%。运行记录可区分准备阶段与实际登记子进程的时间。
+- **核实委派是否发生。** 用 `submux bench delegation` 离线核算实测数据。`submux bench run composite --with-explicit` 对比宿主独立执行、自主委派和明确要求委派，记录 MCP 调用、进程、文件改动和测试。可选的 `--allow-submux-tools` 仅在隔离插件会话中授权三个指定工具，默认权限保持不变。
+
 ## 0.13.0
 
 - **分工建议可一次提交。** 空闲槽位超过 12 时，每批最多推荐 12 项任务，分组保留全部独立路径。已有计划可分批推进，后续步骤仍留在计划中。

@@ -36,9 +36,12 @@ const installed = !!process.env.SUBMUX_HOME;
 if (process.argv[2] === "--version") { console.log("1.0.0"); process.exit(0); }
 if (process.argv[2] === "plugin") {
   if (installed && !fs.existsSync(__dirname + "/resume")) process.exit(1);
+  if (installed && fs.existsSync(__dirname + "/auto") && !fs.existsSync(__dirname + "/third")) process.exit(1);
   emit(installed ? [{name:"submux",enabled:true}] : []); process.exit(0);
 }
 (async () => {
+  const settings = process.argv.indexOf("--settings");
+  if (settings !== -1 && !installed) throw Error("control permissions");
   if (installed) {
     const load = require("node:module").createRequire(${JSON.stringify(path.resolve("package.json"))});
     const {Client} = load("@modelcontextprotocol/sdk/client/index.js");
@@ -48,6 +51,22 @@ if (process.argv[2] === "plugin") {
     const client = new Client({name:"bench",version:"1.0.0"});
     await client.connect(new StdioClientTransport({command,args,env:process.env}));
     try {
+      const explicit = process.argv.at(-1).includes("explicitly request delegation");
+      if (args.includes("--import")) {
+        const allow = ["status", "run", "wait"].map(name => "mcp(submux_submux/submux_" + name + ")");
+        if (settings < 0 || process.argv[settings+1] !== JSON.stringify({permissions:{allow}})) throw Error("unexpected grant");
+        const advice = await client.callTool({name:"submux_status",arguments:{
+          cwd:process.cwd(),brief:true,task:{prompt:"Find the entry point",explicit,permission:"read-only"}
+        }});
+        if (advice.isError) throw Error("advice failed");
+        emit({event:"step_update",step_update:{step_type:"tool",state:"DONE",tool_name:"call_mcp_tool",
+          tool_info:{parameters:{ServerName:"submux_submux",ToolName:"submux_status",Arguments:"private text"}}}});
+        if (!explicit) {
+          fs.appendFileSync(__dirname + "/auto", "1");
+          emit({event:"result",result:{response:"[]",status:"SUCCESS",usage:{input_tokens:30,output_tokens:5}}});
+          return;
+        }
+      }
       const r = await client.callTool({name:"submux_run",arguments:{
         prompt:"Read the project",cwd:process.cwd(),permission:"read-only",waitMs:12000
       }});
@@ -72,6 +91,52 @@ if (process.argv[2] === "plugin") {
     });
     expect(fs.existsSync(out + ".partial.json")).toBe(false);
 
+    const triple = path.join(dir, "three.json");
+    const startThree = () => spawnSync(process.execPath, ["dist/cli/index.js", "bench", "run", "composite",
+      "--tasks", "C2", "--with-explicit", "--allow-submux-tools", "--timeout-ms", "40000", "--out", triple],
+      { encoding: "utf8", timeout: 50000, env });
+    expect(startThree().status).not.toBe(0);
+    expect(JSON.parse(fs.readFileSync(triple + ".partial.json", "utf8"))).toMatchObject({
+      first: { arm: "control" }, second: { arm: "treatment" }
+    });
+    fs.writeFileSync(path.join(dir, "third"), "");
+    const three = startThree();
+    expect(three.status, three.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(dir, "auto"), "utf8")).toBe("1");
+    const task = JSON.parse(fs.readFileSync(triple, "utf8")).tasks[0];
+    expect(task.executionOrder).toEqual(["control", "treatment", "explicit"]);
+    expect(task.control).toMatchObject({ mcpStages: null, delegatedRunCount: 0 });
+    expect(task.treatment).toMatchObject({
+      toolEvents: { status: 1, deniedActions: 0 }, mcpStages: { initialized: 1, status: 1, direct: 1, submit: 0 }, delegatedRunCount: 0
+    });
+    expect(task.explicit).toMatchObject({
+      mcpStages: { initialized: 1, status: 1, single: 1, submit: 1 }, delegatedRunCount: 1,
+      writes: { sourceFiles: 0, testFiles: 0, testsOk: true, testsPassed: 1 },
+      subagentRuns: [{ status: "completed", timing: { processStartMs: expect.any(Number) } }]
+    });
+    expect(fs.readFileSync(path.join(dir, "controls"), "utf8")).toBe("11");
+
+    const exported = path.join(dir, "public.json");
+    const bench = (...args: string[]) => spawnSync(process.execPath, ["dist/cli/index.js", "bench", ...args],
+      { encoding: "utf8", timeout: 15000, env });
+    const sanitized = bench("export", triple, "--out", exported);
+    expect(sanitized.status, sanitized.stderr).toBe(0);
+    const publicData = fs.readFileSync(exported, "utf8");
+    expect(publicData).not.toContain(dir);
+    expect(publicData).not.toContain("private text");
+    expect(publicData).not.toContain(task.explicit.subagentRuns[0].runId);
+    const display = bench("report", exported, "--json");
+    expect(display.status, display.stderr).toBe(0);
+    expect(JSON.parse(display.stdout)[0]).toMatchObject({
+      arms: ["control", "treatment", "explicit"],
+      pairs: [{ right: { delegation: { state: "direct_advice" } },
+        explicit: { delegation: { state: "worker_completed" } } }],
+      autoVsExplicit: { right: { tasksWithProcess: 1, tasksWithCompletedWorker: 1, deliveredWithWorker: 0 } }
+    });
+    const comparison = bench("compare", triple, exported, "--json");
+    expect(comparison.status, comparison.stderr).toBe(0);
+    expect(JSON.parse(comparison.stdout)[0].explicit.delta.tasksWithProcess).toBe(0);
+
     const trial = spawnSync(process.execPath, ["benchmarks/write-trial.mjs", "C2"], {
       encoding: "utf8", timeout: 30000, env
     });
@@ -80,6 +145,14 @@ if (process.argv[2] === "plugin") {
       id: "C2", checks: [0, 13], sourceFiles: 0, testFiles: 0, tests: { ok: true, passed: 1 },
       hostCompleted: true, hasAnswer: true, toolCalls: 1, delegatedRuns: 1, maxZeroTokenRetries: 0
     });
-    expect(fs.readFileSync(path.join(dir, "controls"), "utf8")).toBe("1");
+    expect(fs.readFileSync(path.join(dir, "controls"), "utf8")).toBe("11");
+    const worker = spawnSync(process.execPath, ["benchmarks/write-trial.mjs", "C2", "--worker"], {
+      encoding: "utf8", timeout: 30000, env
+    });
+    expect(worker.status, worker.stderr).toBe(0);
+    expect(JSON.parse(worker.stdout)).toMatchObject({
+      id: "C2", mode: "worker", backend: "codex", delegatedRuns: 1, workerStatus: "completed",
+      processStartMs: expect.any(Number), sourceFiles: 0, testFiles: 0, checks: [0, 13]
+    });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-}, 80000);
+}, 140000);

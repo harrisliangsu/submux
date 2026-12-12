@@ -23,18 +23,54 @@ function phases(row) {
   };
 }
 
+// A daemon receipt, a registered worker process and a passing workspace
+// answer different questions. Older reports may have only the receipt.
+function delegation(row) {
+  const children = row.childTokens;
+  const stages = row.mcpStages;
+  const registered = children.filter(c => c.processStartMs != null);
+  const known = children.every(c => c.processStartMs !== undefined);
+  const completed = registered.filter(c => c.status === "completed");
+  const state = completed.length ? "worker_completed" :
+    registered.length ? "process_observed" :
+    children.length ? (known ? "no_process_observed" : "accepted_only") :
+    stages?.submit_error ? "submission_error" :
+    stages?.submit ? "submitted_no_record" :
+    stages?.direct ? "direct_advice" :
+    stages?.single || stages?.plan ? "advice_only" :
+    stages?.status ? "status_only" :
+    row.toolEvents?.submuxDenied ? "permission_denied" :
+    stages?.initialized ? "connected_no_call" :
+    stages?.loaded ? "no_handshake_observed" :
+    stages ? "no_load_observed" : "unobserved";
+  const startTimes = registered.filter(c => c.startedMs != null).map(c => c.startedMs + c.processStartMs);
+  return {
+    state, accepted: children.length, processes: registered.length,
+    missingProcessEvidence: children.filter(c => c.processStartMs === undefined).length,
+    completed: completed.length,
+    missingWorkerOutcome: registered.some(c => c.status === undefined),
+    firstProcessMs: startTimes.length ? row.retryMs + Math.min(...startTimes) : null
+  };
+}
+
 function measure(row, config) {
   const error = !!(row.graderError || row.gradeError);
   const passed = !error && (row.resolved ?? (row.checks[0] === row.checks[1]));
+  const delivered = row.hostCompleted == null ? null : passed && row.hostCompleted &&
+    !row.timedOut && row.wallMs <= config.timeoutMs;
+  const writes = row.writes;
+  const verifiedWrite = !writes || delivered == null ? null : delivered &&
+    writes.sourceFiles > 0 && writes.testFiles > 0 && writes.testsOk && writes.testsPassed > 0;
   const workers = [{ model: config.host, tokens: row.hostTokens }, ...row.childTokens];
   const observed = workers.every(r => r.tokens?.some(Boolean));
   const usage = observed ? sumCanonicalUsages(workers.map(({ model, tokens }) => computeCanonicalUsage({
     model, uncachedInputTokens: tokens[0], cachedInputTokens: tokens[1], outputTokens: tokens[2]
   }))) : null;
   return {
+    delegation: delegation(row), hostOutcome: row.hostOutcome, mcpStages: row.mcpStages, writes: row.writes,
     passed, error, checks: row.checks, nonempty: row.patchBytes == null ? null : row.patchBytes > 0,
     passedWithoutTimeout: passed && !row.timedOut,
-    delivered: row.hostCompleted == null ? null : passed && row.hostCompleted && !row.timedOut && row.wallMs <= config.timeoutMs,
+    delivered, verifiedWrite,
     agentTurns: row.agentTurns, hostToolCalls: row.hostToolCalls, toolEvents: row.toolEvents,
     workspaceChanged: row.workspaceChanged, hostCompleted: row.hostCompleted,
     wallMs: row.wallMs, timedOut: row.timedOut, runs: row.delegatedRunCount, retries: row.retries,
@@ -46,6 +82,9 @@ function measure(row, config) {
 function totals(rows) {
   const count = key => rows.filter(r => r[key]).length;
   const total = key => sum(rows.map(r => r[key]));
+  const writesChecked = rows.filter(r => r.verifiedWrite != null).length;
+  const processKnown = rows.every(r => !r.delegation.missingProcessEvidence);
+  const outcomeKnown = processKnown && rows.every(r => !r.delegation.missingWorkerOutcome);
   return {
     passed: count("passed"), passedWithoutTimeout: count("passedWithoutTimeout"),
     delivered: rows.some(r => r.delivered === null) ? null : count("delivered"),
@@ -54,7 +93,13 @@ function totals(rows) {
     hostSuccessWithoutPass: rows.some(r => r.hostCompleted === null) ? null : rows.filter(r => r.hostCompleted && !r.passed).length,
     gradeErrors: count("error"), timeouts: count("timedOut"), retries: total("retries"),
     wallMs: total("wallMs"), medianWallMs: median(rows.map(r => r.wallMs)),
-    delegatedTasks: count("runs"), childRuns: total("runs"), timedWorkerGroups: count("phases")
+    delegatedTasks: count("runs"), childRuns: total("runs"), timedWorkerGroups: count("phases"),
+    writesChecked, verifiedWrites: writesChecked ? count("verifiedWrite") : null,
+    tasksWithProcess: processKnown ? rows.filter(r => r.delegation.processes).length : null,
+    tasksWithCompletedWorker: outcomeKnown ? rows.filter(r => r.delegation.completed).length : null,
+    deliveredWithWorker: outcomeKnown && rows.every(r => r.delivered != null)
+      ? rows.filter(r => r.delivered && r.delegation.completed).length : null,
+    unknownProcessRuns: sum(rows.map(r => r.delegation.missingProcessEvidence))
   };
 }
 
@@ -72,7 +117,7 @@ function compareRows(pairs) {
   return {
     n: pairs.length, left, right,
     delta: Object.fromEntries(["passed", "passedWithoutTimeout", "delivered", "timeouts", "gradeErrors", "wallMs",
-      "medianWallMs", "childRuns"].map(k => [k, diff(left[k], right[k])])),
+      "medianWallMs", "childRuns", "tasksWithProcess", "tasksWithCompletedWorker", "deliveredWithWorker"].map(k => [k, diff(left[k], right[k])])),
     wins, ties: pairs.length - changed.length, losses: changed.length - wins,
     observed: { estimatedUsd: usage("estimatedUsd", false), equalRateUnits: usage("equalRateUnits", false) },
     complete: { estimatedUsd: usage("estimatedUsd", true), equalRateUnits: usage("equalRateUnits", true) },
@@ -82,10 +127,20 @@ function compareRows(pairs) {
 
 export function report(sample) {
   const { suite, source, version, buildSha256, stage, config } = sample;
-  return { suite, source, version, buildSha256, stage, config, arms: ["control", "treatment"],
-    ...compareRows(sample.pairs.map(p => ({
-      id: p.id, order: p.order, left: measure(p.control, config), right: measure(p.treatment, config)
-    }))) };
+  const arms = sample.pairs[0].explicit ? ["control", "treatment", "explicit"] : ["control", "treatment"];
+  const rows = sample.pairs.map(p => ({
+    id: p.id, order: p.order, left: measure(p.control, config), right: measure(p.treatment, config),
+    ...(p.explicit ? { explicit: measure(p.explicit, config) } : {})
+  }));
+  const result = { suite, source, version, buildSha256, stage, config, arms, ...compareRows(rows) };
+  if (arms.length === 3) {
+    // Report all contrasts on the same assigned tasks, including non-triggers.
+    for (const [key, left] of [["controlVsExplicit", "left"], ["autoVsExplicit", "right"]]) {
+      const { pairs, ...stats } = compareRows(rows.map(row => ({ left: row[left], right: row.explicit })));
+      result[key] = stats;
+    }
+  }
+  return result;
 }
 
 export function compare(before, after) {
@@ -97,7 +152,8 @@ export function compare(before, after) {
   }
   return { suite: before.suite, arms: ["before", "after"], config: before.config,
     versions: [before.version, after.version], builds: [before.buildSha256, after.buildSha256],
-    treatment: changes("treatment"), control: changes("control") };
+    treatment: changes("treatment"), control: changes("control"),
+    ...(before.pairs[0].explicit ? { explicit: changes("explicit") } : {}) };
 }
 
 const show = v => v ?? "n/a";
@@ -109,8 +165,13 @@ function display(label, result) {
     label + "  n=" + n + "  wins/ties/losses " + [wins, ties, losses].join("/"),
     "  passed " + trend("passed") + " | passed without timeout " + trend("passedWithoutTimeout") + " | delivered on time " + trend("delivered"),
     left.checks ? "  checks " + left.checks.join("/") + " -> " + right.checks.join("/") : "  nonempty patches " + trend("nonemptyPatches"),
-    "  timeouts " + trend("timeouts") + " | grading errors " + trend("gradeErrors") + " | workers " + trend("childRuns") + " | retries " + trend("retries"),
-    "  host success without a pass " + trend("hostSuccessWithoutPass") + " | tasks with workers " + trend("delegatedTasks"),
+    "  timeouts " + trend("timeouts") + " | grading errors " + trend("gradeErrors") + " | accepted runs " + trend("childRuns") + " | retries " + trend("retries"),
+    "  host success without a pass " + trend("hostSuccessWithoutPass") + " | tasks with receipts " + trend("delegatedTasks"),
+    "  tasks with observed processes " + trend("tasksWithProcess") + " | with a completed worker " + trend("tasksWithCompletedWorker") +
+      " | delivered with a completed worker " + trend("deliveredWithWorker") + " | runs missing process evidence " + trend("unknownProcessRuns"),
+    ...(left.writesChecked || right.writesChecked ? [
+      "  verified writes " + trend("verifiedWrites") + " | write tasks checked " + trend("writesChecked")
+    ] : []),
     "  total ms " + trend("wallMs") + " | median ms " + trend("medianWallMs"),
     "  observed estimates (may be partial) USD " + cost(result.observed.estimatedUsd) + " | units " + cost(result.observed.equalRateUnits),
     "  complete pairs only              USD " + cost(result.complete.estimatedUsd) + " | units " + cost(result.complete.equalRateUnits)
@@ -120,8 +181,49 @@ function display(label, result) {
 export function formatReport(result) {
   if (result.versions) return [
     result.suite + " " + result.versions.join(" -> "),
-    display("treatment, before -> after", result.treatment), display("control drift, before -> after", result.control)
+    display("treatment, before -> after", result.treatment), display("control drift, before -> after", result.control),
+    ...(result.explicit ? [display("explicit, before -> after", result.explicit)] : [])
   ].join("\n");
   const name = [result.suite, result.source, result.stage, result.version, result.config.protocol?.revision].filter(Boolean);
-  return display(name.join(" ") + "  control -> treatment", result);
+  if (result.config.protocol?.allowSubmuxTools != null) {
+    name.push(result.config.protocol.allowSubmuxTools ? "MCP grants: status/run/wait" : "host default permissions");
+  }
+  if (!result.controlVsExplicit) return display(name.join(" ") + "  control -> treatment", result);
+  return [
+    display(name.join(" ") + "  control -> auto", result),
+    display("control -> explicit", result.controlVsExplicit),
+    display("auto -> explicit", result.autoVsExplicit),
+    ...result.pairs.map(p => p.id + "  " + [["control", p.left], ["auto", p.right], ["explicit", p.explicit]]
+      .map(([arm, r]) => arm + " " + r.hostOutcome + (arm === "control" ? "" : "/" + r.delegation.state) +
+        " " + r.checks.join("/") + (r.writes ? " src/tests " + r.writes.sourceFiles + "/" + r.writes.testFiles +
+          " tests passed " + (r.writes.testsOk ? show(r.writes.testsPassed) : "failed") : "")).join(" | "))
+  ].join("\n");
+}
+
+
+// One row per assigned arm, including host failures and auto runs that stayed local.
+export function formatDelegationReport(results) {
+  const seconds = ms => ms == null ? "-" : (ms / 1000).toFixed(1);
+  const rows = [["Trial", "Task", "Arm", "Host", "Checks", "Runs/PIDs/done", "Verified", "Wall", "Dispatch", "Tail", "Units"]];
+  for (const result of results) {
+    for (const task of result.pairs) {
+      for (const [label, item] of [["host", task.left], ["auto", task.right], ["explicit", task.explicit]]) {
+        const d = item.delegation;
+        const observed = d.missingProcessEvidence === 0;
+        rows.push([result.trial, task.id, label, item.hostOutcome, item.checks.join("/"),
+          [d.accepted, observed ? d.processes : "?", observed && !d.missingWorkerOutcome ? d.completed : "?"].join("/"),
+          item.verifiedWrite == null ? "?" : item.verifiedWrite ? "yes" : "no",
+          seconds(item.wallMs), seconds(item.phases?.firstDispatchMs), seconds(item.phases?.hostTailMs),
+          item.complete && item.equalRateUnits != null ? item.equalRateUnits.toFixed(1) : "-"]);
+      }
+    }
+  }
+  const widths = rows[0].map((_, i) => Math.max(...rows.map(row => row[i].length)));
+  return [
+    "Composite tasks with default host permissions and two trials with session grants.",
+    ...rows.map(row => row.map((v, i) => v.padEnd(widths[i])).join("  ").trimEnd()),
+    "Counts show receipts, registered processes and completed workers. Verified requires delivery, edits and tests.",
+    "Seconds to first dispatch and after last finish are parts of wall time. Units use complete token records only.",
+    "A dash indicates missing or inapplicable data. These samples do not establish a general speed or cost advantage."
+  ].join("\n");
 }

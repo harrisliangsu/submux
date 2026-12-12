@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.13.0";
+export const SUBMUX_VERSION = "0.14.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -768,6 +768,8 @@ export const RoutingDecisionSchema = z.object({
 export const RunTimingSchema = z.object({
   decisionMs: z.number().int().nonnegative().optional(),
   queuedMs: z.number().int().nonnegative().optional(),
+  // From running to first adapter PID registration. Null means none observed on finalization.
+  processStartMs: z.number().int().nonnegative().nullable().optional(),
   firstEventMs: z.number().int().nonnegative().optional(),
   runningMs: z.number().int().nonnegative().optional(),
   totalMs: z.number().int().nonnegative().optional()

@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.13.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.14.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -10,6 +10,8 @@ With Node.js 22 or later, run `npx -y submux@0.13.0 bench` or `submux bench` aft
 | Does a local report agree? | `submux bench report run.json` | Recompute from task rows, ignoring aggregate claims |
 | Can I share my measurements? | `submux bench export run.json --out public.json` | Keep public task IDs, numeric observations, known model labels, versions and fingerprints. Inspect before sharing. |
 | Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |
+| Did the host call a worker? | `submux bench delegation` | Recompute three-arm trials and check worker, timing and test evidence |
+| Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
 | Can a host submit and verify the suggested work? | `submux bench delivery --json` | Local MCP, scheduler and Git workspaces with a scripted worker |
 | How much does discovery cost? | `submux bench probes --json` | Local daemon with synthetic probe delays and no real agents |
 | Which agents and programs are needed? | `submux bench --help` | Show live run and regrading options |
@@ -18,7 +20,67 @@ With Node.js 22 or later, run `npx -y submux@0.13.0 bench` or `submux bench` aft
 
 **Usage.** Observed estimates require nonzero host and worker token records on both sides of a pair. They can include partial streams. Complete estimates additionally require final usage, host success and no timeout or retry. Unknown prices remove both arms from that dollar comparison. Equal-rate units still use the recorded tokens. Each metric reports its denominator. [Fixed rates](lib/isolated-sandbox.mjs) are analysis assumptions. Wall time excludes the initial cooldown, setup and grading. Worker timings, when available, show time to first submission, the union of active intervals, per-worker queue and first-event times, and time from last worker completion to host return. A missing interval leaves these phases unknown.
 
-**Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public format `submux.bench.v1` supports re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
+**Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public formats `submux.bench.v1` (pairs) and `submux.bench.v2` (three arms) support re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
+
+### Recover an accepted run after a wait fails
+
+Run `submux bench recovery --json` offline. The [driver](recovery-trial.mjs) uses an in-memory MCP client and a real local daemon. It injects a wait error immediately or after a reply, with ordinary or oversized receipts and with a scripted backend that either fails in preparation or registers a real Node child. Each combination is tried once. A duplicate request with the same key independently checks identity and start count. The test then reads the original run by ID.
+
+| Fixed observation | 0.13.0 | 0.14.0 |
+|---|---:|---:|
+| Errors containing both accepted IDs | 0/8 | 8/8 |
+| Wait errors visible to the caller | 8/8 | 8/8 |
+| Extra execution starts | 0 | 0 |
+| Terminal records distinguishing process registration from preparation | 0/8 | 8/8 |
+| Total bytes of three serialized advice payloads | 9,372 | 4,566 |
+
+The advice cases cover a lookup, an independent review and explicit edits. The script uses `brief` when advertised and checks each result against full status on that build. Enabled state, trigger mode, permission ceiling and recommendation must match. Byte counts measure JSON payload size. They do not estimate tokens, latency or charges.
+
+For the original build, from a checkout of this version, use a fresh worktree and the same driver.
+
+```sh
+git worktree add --detach ../submux-recovery-base v0.13.0
+cp benchmarks/recovery-trial.mjs ../submux-recovery-base/benchmarks/
+(cd ../submux-recovery-base && npm ci && npm run build && node benchmarks/recovery-trial.mjs)
+npm ci && npm run build && node benchmarks/recovery-trial.mjs
+```
+
+### Check a host's actual use of delegation
+
+Use a disposable account and review the [live run requirements](#reproduce-with-live-clis) before running either trial. Preview by adding `--dry-run`. Each command below requests six real Antigravity calls. Add `--macos-keychain` on macOS only if the temporary homes may access that account's Keychains directory.
+
+```sh
+submux bench run composite --tasks C2,C3 --with-explicit --timeout-ms 480000 --out default.json
+submux bench run composite --tasks C2,C3 --with-explicit --timeout-ms 480000 --allow-submux-tools --out granted.json
+submux bench report granted.json
+submux bench export granted.json --out public.json
+```
+
+- **Control** runs without a plugin. **Auto** installs only submux and leaves delegation to the host. **Explicit** adds a request for one Codex worker and verification. The prompt, grader, host model and worker configuration otherwise match. Each arm uses a fresh workspace and HOME. The starting arm rotates by task. There is no automatic host retry in this mode. Completed arms survive interruption in the private checkpoint.
+- **Permissions** default to the host's own settings in the temporary HOME. The optional [session grants](../docs/host-setup.md#noninteractive-antigravity-trials) let the plugin arms query, submit and wait. They allow real worker writes. Neither installation nor a successful handshake shows that these calls were permitted. Different grants are different experiments. Use `bench compare` only between matching runs.
+- **Execution** is recorded at several points. An isolated MCP observer stores fixed event names only. `initialized` is a handshake, `status` a validated request, `submit` a dispatch attempt and `wait` a separate wait request. `wait_error` marks a failed inline wait. A daemon receipt establishes acceptance. A numeric `processStartMs` records the adapter's first PID registration, even at zero milliseconds. Null means no registration observed at finalization. Missing evidence remains unknown. A completed worker and a passing workspace can coincide without proving who made the fix.
+- **Quality** is graded after stopping background writers. A verified write requires on-time delivery, changed files in both `src/` and `tests/`, and a successful independent `node --test` with at least one passing test. The initial fixture already has a passing test. A test count alone cannot demonstrate delivery. The original behavior score and any missing evidence remain visible.
+- **Reports** preserve all arms including failures and unused tools. The main comparison is control versus auto. JSON also supplies `controlVsExplicit`, `autoVsExplicit` and each task's `explicit` observations. A direct diagnostic is available from a built source checkout via `node benchmarks/write-trial.mjs C2 --worker`. It calls the installed MCP binding directly, runs one real Codex assignment and grades the workspace without an Antigravity model call. Keep it separate from the host trials.
+
+### Observed runs on 0.14.0
+
+Run `npx -y submux@0.14.0 bench delegation` or use the installed CLI offline. Add `--json` for all observations. These are 15 Antigravity calls on two tasks, including failures. All three sets used the same submux build, `agy` 1.5.30, `gemini-4-neon-high`, Codex 0.177.3, macOS arm64, four available slots and an eight-minute host budget. The first set preceded the addition of the session grant and wrapper-event counts. Its instrumentation fingerprint differs. The later C2 replication ran the whole three-arm sequence with the grants, retaining the original failures.
+
+| Trial | Task | Host alone | Auto | Explicit |
+|---|---|---|---|---|
+| [default](results/delegation-default-v0.14.0.json) | C2 | 13/13, 129.2 s, 0 | 0/13, 38.9 s, 0 | 0/13, 32.6 s, 0 |
+| [default](results/delegation-default-v0.14.0.json) | C3 | 2/6, 12.9 s, 0 | 6/6, 203.9 s, 0 | 2/6, 28.6 s, 0 |
+| [granted](results/delegation-granted-v0.14.0.json) | C2 | 13/13, 143.6 s, 0 | 13/13, 269.0 s, 4 | 0/13, 13.6 s, 0 |
+| [granted](results/delegation-granted-v0.14.0.json) | C3 | 6/6, 206.4 s, 0 | 6/6, 234.3 s, 0 | 2/6, 14.7 s, 0 |
+| [repeat](results/delegation-repeat-v0.14.0.json) | C2 | 13/13, 190.7 s, 0 | 0/13, 14.8 s, 0 | 13/13, 321.9 s, 1 |
+
+Cells show behavior checks, wall seconds and completed workers with observed process registration. The task starts with 0/13 checks on C2 and 2/6 on C3. Results without host activity stay in the table. Reproduce the last row with `--tasks C2` and a fresh output file.
+
+All four default plugin sessions initialized MCP, with no observed status or submission handler call. Three ended with an empty response and one tool error each. In separate read-only probes, the CLI denied the default tool call and a grant for the unqualified server. Granting the exact plugin status resource allowed one call. The earlier task records lack denial details, so their individual causes remain uncertain.
+
+In the two-task granted trial, both control and auto delivered 2/2. Control took 350.1 s and auto 503.2 s. Equal-rate units were 419.2 and 639.4 over two complete pairs. Auto delegated only C2. Its first submission took 77.5 s, workers were active for 128.2 s in total after merging overlaps, and the host returned another 63.3 s later. All four queue delays were 1–3 ms. Both explicit calls recorded no model or tool activity. On the C2 repeat, auto recorded no activity. Explicit delegation started one worker and delivered in 321.9 s, versus 190.7 s for control. Equal-rate units rose from 158.5 to 199.6 while the fixed model-specific dollar estimate fell from 0.3171 to 0.2652. Neither estimate is an invoice.
+
+A separate [direct C2 diagnostic](results/worker-c2-v0.14.0.json) registered one worker, observed a timeout after 426.0 s and left four test files with zero source changes. It scored 0/13. These observations distinguish a working dispatch path from reliable delivery. Network variation, model behavior and the small sample preclude general quality, latency or cost claims.
 
 ### Reproduce delivery decisions offline
 

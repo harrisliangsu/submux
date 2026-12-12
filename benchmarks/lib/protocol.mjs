@@ -49,6 +49,7 @@ export function protocol(suite, opts, ids) {
   const fixture = suite === "composite" ? "fixtures/order-engine-builder.mjs" : "lib/saved-pairs.mjs";
   const files = [fixture, "lib/isolated-sandbox.mjs", "lib/protocol.mjs", "run-isolated-" + suite + ".mjs"];
   if (suite === "composite") files.push("lib/grade-composite.mjs");
+  files.push("lib/mcp-observer.mjs");
   const cache = path.join(os.homedir(), ".codex", "models_cache.json");
   return {
     revision: suite === "composite" ? "composite-api-v2" : "swebench-verified-v1",
@@ -56,6 +57,7 @@ export function protocol(suite, opts, ids) {
     platform: process.platform, arch: process.arch, node: process.versions.node,
     agy: cliVersion("agy"), codex: cliVersion("codex"),
     catalogSha256: catalogHash(cache),
+    ...(suite === "composite" ? { allowSubmuxTools: !!opts.allowSubmuxTools } : {}),
     macosKeychain: !!opts.macosKeychain, empiricalCalibration: false,
     ids
   };
@@ -65,7 +67,7 @@ export function observations(run) {
   return {
     wallMs: run.wallMs, timedOut: run.timedOut, resultStatus: run.resultStatus,
     hostCompleted: run.hostCompleted, agentTurns: run.agentTurns, hostToolCalls: run.hostToolCalls,
-    toolEvents: run.toolEvents,
+    toolEvents: run.toolEvents, hostOutcome: run.hostOutcome, mcpStages: run.mcpStages,
     delegatedRunCount: run.delegatedRunCount, usageIncomplete: run.usageIncomplete,
     zeroTokenRetries: run.zeroTokenRetries, retryMs: run.retryMs,
     hostUsage: run.hostUsage, subagentUsage: run.subagentUsage, combinedUsage: run.combinedUsage,
