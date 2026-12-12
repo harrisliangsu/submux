@@ -15,6 +15,7 @@ export const DelegationTaskSchema = PreviewRoutingRequestSchema.pick({
 });
 
 const threshold = { maxKnownFiles: 2, maxLines: 200 };
+const namedReadThreshold = { maxLines: 1200, maxBytes: 40 * 1024 };
 
 function availableSlots({ concurrency }: DaemonSnapshot) {
   return Math.max(0, concurrency.maxConcurrent - concurrency.running - concurrency.queued);
@@ -26,11 +27,12 @@ export function delegationGuide(snapshot: DaemonSnapshot) {
       ...threshold,
       rule: "Keep small, known, low-risk work in the host unless delegation or independent review is requested."
     },
+    namedReadThreshold,
     availableSlots: availableSlots(snapshot),
     routing: snapshot.config.routing.mode === "rules"
       ? "Choose a matching enabled profile and respect unmatchedPolicy."
       : "Omit profile for smart routing. Follow the configured classifier if present.",
-    requirePlanWhen: "When splitting work, attach plan and stepId to the first run. Reuse existing plans.",
+    requirePlanWhen: "Attach a plan once. Use runs with one stepId per independent assignment and a stable wave requestId. Reuse existing plans.",
     archetypes: [
       { id: "fanout_readonly", when: "Independent investigations", pattern: "Read in parallel, then synthesize in the host." },
       { id: "scout_then_edit", when: "Uncertain scope", pattern: "Scout read-only, then append edits and verification." },
@@ -64,12 +66,24 @@ export async function recommendDelegation(
     baseComplexity: classified.complexity, repoFacts: facts, hasExplicitHostComplexity: false
   }).complexity : classified.complexity;
   const context = { scenario, complexity, files: facts?.targetFileCount, lines: facts?.targetLineCount };
-  const small = facts?.status === "ok" && facts.allTargetsMeasured && !facts.sensitivePaths.length &&
-    targets.length <= threshold.maxKnownFiles && facts.targetFileCount === targets.length &&
-    facts.targetLineCount <= threshold.maxLines;
-  if (!task.explicit && !task.independentReview && complexity !== "high" && complexity !== "extreme" &&
-      (small || (!targets.length && complexity === "low"))) {
-    return { ...context, action: "direct", reason: small ? "small_scope" : "simple_task" };
+  const measured = facts?.status === "ok" && facts.allTargetsMeasured &&
+    !facts.sensitivePaths.length && facts.targetFileCount === targets.length;
+  const small = measured && targets.length <= threshold.maxKnownFiles && facts.targetLineCount <= threshold.maxLines;
+  const namedRead = measured && task.permission === "read-only" && !task.writePaths?.length &&
+    facts.targetLineCount <= namedReadThreshold.maxLines && (facts.targetByteCount ?? Infinity) <= namedReadThreshold.maxBytes;
+  if (!task.explicit && !task.independentReview) {
+    if (small && complexity !== "high" && complexity !== "extreme") {
+      return { ...context, action: "direct", reason: "small_scope" };
+    }
+    // A handful of named files at repository root can count as separate modules.
+    // Keep the routing floor for dispatch, but don't split a cheap read on that basis.
+    if (namedRead && !facts.compositeUnsplit && facts.diffSource === "none" &&
+        (classified.complexity === "low" || classified.complexity === "medium")) {
+      return { ...context, action: "direct", reason: "named_read" };
+    }
+    if (!targets.length && complexity === "low") {
+      return { ...context, action: "direct", reason: "simple_task" };
+    }
   }
 
   const read = task.independentReview || task.permission === "read-only" ||

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.10.1";
+export const SUBMUX_VERSION = "0.11.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -719,6 +719,7 @@ export const RepoFactSummarySchema = z.object({
   elapsedMs: z.number().int().nonnegative().default(0),
   targetFileCount: z.number().int().nonnegative().default(0),
   allTargetsMeasured: z.boolean().optional(),
+  targetByteCount: z.number().int().nonnegative().optional(),
   targetLineCount: z.number().int().nonnegative().default(0),
   topLevelModules: z.array(NonEmptyTrimmedString.max(512)).max(16).default([]),
   sensitivePaths: z.array(NonEmptyTrimmedString.max(4096)).max(12).default([]),

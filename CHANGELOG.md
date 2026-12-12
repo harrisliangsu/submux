@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.11.0
+
+- **Dispatch a wave in one call.** Submit independent assignments with `submux_run({ runs, requestId })`. Wait once, recover acknowledged runs after partial failure and reuse the same ordered request while records are retained.
+- **Read long answers reliably.** Large responses preserve run receipts. Continue through `submux_wait` with the returned result offset. Supplying a working directory limits status details to that workspace while retaining global capacity.
+- **Use live advice from Antigravity.** The optional plugin rule points to current policy. Bounded read-only inspections can stay in the host. The repository includes paired evaluation scripts and a separate grading path for saved patches.
+
 ## 0.10.1
 
 - **Faster delegation checks.** Once profiles are initialized, task advice, plan checkpoints and status requests with `includeModels: false` skip backend discovery and finished run history. A request for models reuses the catalog from the same snapshot. The console retains full history.

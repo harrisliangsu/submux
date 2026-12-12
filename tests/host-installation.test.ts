@@ -66,6 +66,7 @@ describe("host launch modes", () => {
     }
     expect(fs.readFileSync(existing, "utf8")).toBe("private guidance");
     expect(fs.existsSync(path.join(homeDir, ".grok/commands/submux-ui.md"))).toBe(false);
+    expect(fs.existsSync(path.join(homeDir, ".gemini/config/plugins/submux/rules/AGENTS.md"))).toBe(false);
   });
 
   it("does not append duplicate registrations to user-defined TOML tables", () => {
