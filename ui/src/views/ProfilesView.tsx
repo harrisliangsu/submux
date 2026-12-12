@@ -31,6 +31,7 @@ import type {
   PermissionLevel,
   PreviewRoutingRequest,
   ProfileConfig,
+  ReplayAssignment,
   ReplayRoutingRequest,
   RoutingMode,
   RoutingPreviewResult,
@@ -296,6 +297,124 @@ function generateProfileId(name: string, existingProfiles: ProfileConfig[]): str
   return `custom-${Date.now().toString(36)}`;
 }
 
+function ReplayResults({ report, messages, onDismiss }: {
+  report: RoutingReplayReport;
+  messages: UiMessages;
+  onDismiss: () => void;
+}) {
+  const pm = messages.profiles;
+  const { before, after, cases, totalCases } = report.golden;
+  const history = report.historical;
+  const wrap = { whiteSpace: "normal", overflowWrap: "anywhere" } as const;
+  const effortNames = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+  const classifications = [
+    [pm.replayScenario, after.scenarioAccuracy],
+    [pm.replayComplexity, after.complexityAccuracy],
+    [pm.replayJoint, after.jointClassificationAccuracy]
+  ] as const;
+  const comparisons = [pm.replayMatchRate(before, after)];
+  const incomplete = Boolean(before.unroutableCases || after.unroutableCases);
+  if (!incomplete) {
+    if (before.overthinkingWasteRate !== undefined && after.overthinkingWasteRate !== undefined) {
+      comparisons.push(pm.replayOverthinkRate(Math.round(before.overthinkingWasteRate * 100), Math.round(after.overthinkingWasteRate * 100)));
+    }
+    if (before.underProvisionRate !== undefined && after.underProvisionRate !== undefined) {
+      comparisons.push(pm.replayUnderProvisionRate(Math.round(before.underProvisionRate * 100), Math.round(after.underProvisionRate * 100)));
+    }
+    if (before.estimatedRelativeLatency !== undefined && after.estimatedRelativeLatency !== undefined) {
+      comparisons.push(pm.replayRelLatency(before.estimatedRelativeLatency.toFixed(2), after.estimatedRelativeLatency.toFixed(2)));
+    }
+    if (before.estimatedRelativeCost !== undefined && after.estimatedRelativeCost !== undefined) {
+      comparisons.push(pm.replayRelCost(before.estimatedRelativeCost.toFixed(2), after.estimatedRelativeCost.toFixed(2)));
+    }
+  }
+  if (after.invalidModelRate > 0) comparisons.push(pm.replayInvalidRate(Math.round(after.invalidModelRate * 100)));
+
+  const assignment = (label: string, target: ReplayAssignment) => (
+    <div className="smx-replay-case-diff">
+      <span className="smx-muted">{label}</span>
+      {target.errorCode ? (
+        <span className="smx-badge smx-badge-warning" style={wrap} title={target.errorCode}>
+          {pm.replayError(target.errorCode)}
+        </span>
+      ) : (
+        <>
+          <span className="smx-mono" style={wrap}>
+            {target.model} · {target.reasoningEffort} · {messages.permissions[target.permission]}
+          </span>
+          <span className={`smx-badge ${target.matched ? "smx-badge-success" : "smx-badge-warning"}`} style={wrap}>
+            {target.matched ? pm.replayFits : pm.replayMisses}
+          </span>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="smx-obs-box smx-replay-box" id="smx-replay-report">
+      <div className="smx-obs-head" style={{ justifyContent: "space-between" }}>
+        <strong style={{ fontSize: "12px" }}>{pm.replayHeading(totalCases)}</strong>
+        <button type="button" id="btn-close-replay" className="smx-btn smx-btn-ghost"
+          style={{ padding: "2px 7px", fontSize: "11px" }} onClick={onDismiss}>
+          {messages.app.dismiss}
+        </button>
+      </div>
+      <div className="smx-metrics-strip">
+        {comparisons.map((text) => <span key={text} className="smx-metric-pill" style={wrap}>{text}</span>)}
+      </div>
+      {incomplete && (
+        <div className="smx-muted">{pm.replayUnavailable(before.unroutableCases ?? 0, after.unroutableCases ?? 0)}</div>
+      )}
+      {classifications.some(([, rate]) => rate !== undefined) && (
+        <div className="smx-metrics-strip">
+          <strong>{pm.replayClassification}</strong>
+          {classifications.map(([label, rate]) => rate !== undefined && (
+            <span key={label} className="smx-metric-pill" style={wrap}>
+              {label} {Math.round(rate * totalCases)}/{totalCases} · {Number((rate * 100).toFixed(2))}%
+            </span>
+          ))}
+        </div>
+      )}
+      {history.totalFeedbackRuns > 0 && (
+        <div className="smx-muted">
+          {pm.replayHistorical(history.negativeRerouted, history.negativeRuns, history.positivePreserved, history.positiveRuns)}
+          {!!history.unroutableCases && ` · ${pm.replayHistoricalSkipped(history.unroutableCases)}`}
+        </div>
+      )}
+      {cases.length > 0 && (
+        <details className="smx-replay-details">
+          <summary className="smx-replay-summary">{pm.replayCasesToggle(cases.length)}</summary>
+          <div className="smx-replay-cases">
+            {cases.map((c) => {
+              const correct = c.expectedScenario === c.after.classifiedScenario &&
+                c.expectedComplexity === c.after.classifiedComplexity;
+              return (
+                <div key={c.id} className="smx-replay-case-row">
+                  <div className="smx-replay-case-title" style={wrap}>{c.title}</div>
+                  <div className="smx-replay-case-diff">
+                    <span>
+                      {pm.replayExpected} · {messages.agents.scenarioLabels[c.expectedScenario]} ·{" "}
+                      {messages.queue.complexityShort[c.expectedComplexity]}
+                      {c.acceptableEffortRank && ` · ${c.acceptableEffortRank.map((rank) => effortNames[rank]).join("–")}`}
+                      {c.expectReadOnly && ` · ${messages.permissions["read-only"]}`}
+                    </span>
+                    <span className={`smx-badge ${correct ? "" : "smx-badge-warning"}`} style={wrap}>
+                      {pm.replayPredicted} · {messages.agents.scenarioLabels[c.after.classifiedScenario]} ·{" "}
+                      {messages.queue.complexityShort[c.after.classifiedComplexity]}
+                    </span>
+                  </div>
+                  {assignment(pm.replayBeforeLabel, c.before)}
+                  {assignment(pm.replayAfterLabel, c.after)}
+                </div>
+              );
+            })}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function ProfilesView({
   config,
   backends,
@@ -438,7 +557,7 @@ export function ProfilesView({
     [decisionTools, trimmedSkillQuery]
   );
 
-  const calibratedPairCount = useMemo(
+  const historicalPairCount = useMemo(
     () =>
       (telemetry?.byModelEffort ?? []).filter((r) => r.totalRuns >= routing.empiricalMinSamples)
         .length,
@@ -1058,107 +1177,11 @@ export function ProfilesView({
         {routing.mode === "smart" && (
           <div id="panel-auto-routing" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             {replayReport && (
-              <div className="smx-obs-box smx-replay-box" id="smx-replay-report">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <strong style={{ fontSize: "12px" }}>
-                    {pm.replayHeading(replayReport.golden.totalCases)}
-                  </strong>
-                  <button
-                    type="button"
-                    id="btn-close-replay"
-                    className="smx-btn smx-btn-ghost"
-                    style={{ padding: "2px 7px", fontSize: "11px" }}
-                    onClick={() => setReplayReport(null)}
-                  >
-                    {messages.app.dismiss}
-                  </button>
-                </div>
-                <div className="smx-metrics-strip smx-mono">
-                  <span className="smx-metric-pill">
-                    {pm.replayMatchRate(
-                      Math.round(replayReport.golden.before.scenarioMatchRate * 100),
-                      Math.round(replayReport.golden.after.scenarioMatchRate * 100)
-                    )}
-                  </span>
-                  <span className="smx-metric-pill">
-                    {pm.replayOverthinkRate(
-                      Math.round(replayReport.golden.before.overthinkingWasteRate * 100),
-                      Math.round(replayReport.golden.after.overthinkingWasteRate * 100)
-                    )}
-                  </span>
-                  <span className="smx-metric-pill">
-                    {pm.replayUnderProvisionRate(
-                      Math.round(replayReport.golden.before.underProvisionRate * 100),
-                      Math.round(replayReport.golden.after.underProvisionRate * 100)
-                    )}
-                  </span>
-                  <span className="smx-metric-pill">
-                    {pm.replayRelLatency(
-                      replayReport.golden.before.estimatedRelativeLatency.toFixed(2),
-                      replayReport.golden.after.estimatedRelativeLatency.toFixed(2)
-                    )}
-                  </span>
-                  {replayReport.golden.before.estimatedRelativeCost !== undefined &&
-                    replayReport.golden.after.estimatedRelativeCost !== undefined && (
-                      <span className="smx-metric-pill">
-                        {pm.replayRelCost(
-                          replayReport.golden.before.estimatedRelativeCost.toFixed(2),
-                          replayReport.golden.after.estimatedRelativeCost.toFixed(2)
-                        )}
-                      </span>
-                    )}
-                  <span className="smx-metric-pill">
-                    {pm.replayInvalidRate(
-                      Math.round(replayReport.golden.after.invalidModelRate * 100)
-                    )}
-                  </span>
-                </div>
-                {replayReport.historical.totalFeedbackRuns > 0 && (
-                  <div className="smx-muted smx-mono">
-                    {pm.replayHistorical(
-                      replayReport.historical.negativeRerouted,
-                      replayReport.historical.negativeRuns,
-                      replayReport.historical.positivePreserved,
-                      replayReport.historical.positiveRuns
-                    )}
-                  </div>
-                )}
-                {replayReport.golden.cases.length > 0 && (
-                  <details className="smx-replay-details">
-                    <summary className="smx-replay-summary">
-                      {pm.replayCasesToggle(replayReport.golden.cases.length)}
-                    </summary>
-                    <div className="smx-replay-cases">
-                      {replayReport.golden.cases.map((c) => (
-                        <div key={c.id} className="smx-replay-case-row">
-                          <div className="smx-replay-case-title">
-                            <span>{c.title}</span>
-                            <span className="smx-badge">
-                              {messages.agents.scenarioLabels[c.expectedScenario]} ·{" "}
-                              {messages.queue.complexityShort[c.expectedComplexity]}
-                            </span>
-                          </div>
-                          <div className="smx-replay-case-diff smx-mono">
-                            <span className="smx-muted">
-                              {pm.replayBeforeLabel}: {c.before.model} · {c.before.reasoningEffort}
-                            </span>
-                            <span aria-hidden="true">→</span>
-                            <span
-                              className={`smx-badge smx-mono ${
-                                c.after.matched ? "smx-badge-success" : "smx-badge-warning"
-                              }`}
-                            >
-                              {c.after.matched ? "✓ " : ""}
-                              {c.after.model} · {c.after.reasoningEffort} ·{" "}
-                              {messages.permissions[c.after.permission]}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </div>
+              <ReplayResults
+                report={replayReport}
+                messages={messages}
+                onDismiss={() => setReplayReport(null)}
+              />
             )}
 
             {/* Cost-Performance 5-Tier row */}
@@ -1264,15 +1287,15 @@ export function ProfilesView({
                 <strong style={{ fontSize: "12.5px" }}>{pm.autoEmpiricalTitle}</strong>
                 <span
                   className={`smx-badge${
-                    routing.enableEmpiricalCalibration && calibratedPairCount > 0
+                    routing.enableEmpiricalCalibration && historicalPairCount > 0
                       ? " smx-badge-success"
                       : ""
                   }`}
                 >
                   {!routing.enableEmpiricalCalibration
                     ? pm.autoEmpiricalBadgeOff
-                    : calibratedPairCount > 0
-                      ? pm.autoEmpiricalBadgeActive(calibratedPairCount)
+                    : historicalPairCount > 0
+                      ? pm.autoEmpiricalBadgeActive(historicalPairCount)
                       : pm.autoEmpiricalBadgeWarmup(routing.empiricalMinSamples)}
                 </span>
               </div>

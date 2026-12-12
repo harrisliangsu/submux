@@ -267,11 +267,13 @@ export interface BackendAdapter {
 ### 1. 模型可见工具（仅 5 个，极简容错 Schema）
 | 工具名 | 用途 | 关键参数 |
 |---|---|---|
-| `submux_status` | 查启用状态、触发模式、已启用 Profile、模型目录、并发占用与活跃/排队任务 | `includeModels?`、`cwd?` |
+| `submux_status` | 查触发策略、运行占用、分工建议和计划下一步 | `includeModels?`、`cwd?`、`task?`、`planId?` |
 | `submux_run` | 派发新任务或续接已有会话 | `prompt`、`cwd`、`profile?`、`model?`、`reasoningEffort?`、`permission?`、`sessionId?`、`batchId?`、`async?`、`waitMs?`、`timeoutMs?` |
 | `submux_wait` | 等待单任务或批次（`until: "all" \| "any"`） | `runIds?`、`batchId?`、`until?`、`waitMs?` |
 | `submux_cancel` | 显式停止/取消排队中或运行中的任务 | `runId` |
 | `submux_open_ui` | 打开交互控制台（`{}` 空参可开），声明 `ui://submux/app.html` 与 `entrypoints: [aux_pane, global]` | `view?`、`runId?` |
+
+宿主在派发前可用 `submux_status` 做本地预判。[分工建议](../src/mcp/delegation.ts) 复用内置分类器、仓库规模与写路径归一化逻辑。只有宿主确认独立、作用域互不重叠且存在空闲槽位时才建议并行。实际派发仍由守护进程核对权限、工作区锁与并发上限。已有计划的下一波按步骤状态、依赖和验收结果计算，结果引用通过运行 ID 交接。查询不会启动或重试任务。
 
 ### 2. App-only 工具（`visibility: ["app"]`，对大模型隐藏）
 `app_get_snapshot`、`app_get_run_detail`（按需拉大日志/Diff，避开 1 MiB 轨迹上限）、`app_save_config`（编辑即落盘）、`app_probe_backends`、`app_cancel_run`、`app_clear_finished`。

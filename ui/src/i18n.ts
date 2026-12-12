@@ -14,6 +14,7 @@ import type {
   PlanArchetype,
   PlanRevisionTrigger,
   PlanStepStatus,
+  ReplayMetricBucket,
   RoutingDecisionSource,
   RoutingMode,
   RunStatus,
@@ -27,6 +28,11 @@ import type {
 } from "../../src/shared/types.js";
 
 export type ResolvedLocale = "zh-CN" | "en";
+
+function replayFitPercent(metrics: ReplayMetricBucket): number {
+  const fit = metrics.effortPermissionMatchRate ?? metrics.scenarioMatchRate;
+  return Number((fit * 100).toFixed(2));
+}
 
 function isZhTag(tag: string | undefined): boolean {
   return typeof tag === "string" && tag.trim().toLowerCase().startsWith("zh");
@@ -360,13 +366,24 @@ export interface UiMessages {
     replayCasesToggle: (cases: number) => string;
     replayBeforeLabel: string;
     replayAfterLabel: string;
-    replayMatchRate: (beforePct: number, afterPct: number) => string;
+    replayMatchRate: (before: ReplayMetricBucket, after: ReplayMetricBucket) => string;
+    replayClassification: string;
+    replayScenario: string;
+    replayComplexity: string;
+    replayJoint: string;
+    replayExpected: string;
+    replayPredicted: string;
+    replayFits: string;
+    replayMisses: string;
+    replayUnavailable: (before: number, after: number) => string;
+    replayError: (code: string) => string;
     replayOverthinkRate: (beforePct: number, afterPct: number) => string;
     replayUnderProvisionRate: (beforePct: number, afterPct: number) => string;
     replayRelLatency: (beforeX: string, afterX: string) => string;
     replayRelCost: (beforeX: string, afterX: string) => string;
     replayInvalidRate: (pct: number) => string;
     replayHistorical: (negRerouted: number, negTotal: number, posKept: number, posTotal: number) => string;
+    replayHistoricalSkipped: (count: number) => string;
   };
   agents: {
     title: string;
@@ -865,8 +882,8 @@ const ZH_CN: UiMessages = {
     },
     autoEmpiricalTitle: "历史实测自校准",
     autoEmpiricalBadgeOff: "已关闭",
-    autoEmpiricalBadgeActive: (pairs) => `已生效 · ${pairs} 组合`,
-    autoEmpiricalBadgeWarmup: (min) => `满 ${min} 次/组合生效`,
+    autoEmpiricalBadgeActive: (pairs) => `历史达样本量 · ${pairs} 组合`,
+    autoEmpiricalBadgeWarmup: (min) => `历史样本门槛 · 每组合 ${min} 次`,
     autoProviderLabel: "任务分类器",
     autoProviderModes: {
       rules: "内置规则（0ms）",
@@ -964,14 +981,26 @@ const ZH_CN: UiMessages = {
     replayCasesToggle: (cases) => `查看 ${cases} 条用例分配明细`,
     replayBeforeLabel: "默认模型",
     replayAfterLabel: "智能路由",
-    replayMatchRate: (b, a) => `匹配率 ${b}% → ${a}%`,
-    replayOverthinkRate: (b, a) => `过度思考 ${b}% → ${a}%`,
-    replayUnderProvisionRate: (b, a) => `欠配 ${b}% → ${a}%`,
-    replayRelLatency: (b, a) => `耗时 ${b}x → ${a}x`,
-    replayRelCost: (b, a) => `成本 ${b}x → ${a}x`,
-    replayInvalidRate: (p) => `无效模型 ${p}%`,
+    replayMatchRate: (b, a) => `档位与权限满足率 ${replayFitPercent(b)}% → ${replayFitPercent(a)}%`,
+    replayClassification: "内置规则分类命中率",
+    replayScenario: "场景",
+    replayComplexity: "复杂度",
+    replayJoint: "两项都对",
+    replayExpected: "预期",
+    replayPredicted: "分类结果",
+    replayFits: "档位与权限符合",
+    replayMisses: "档位或权限不符",
+    replayUnavailable: (b, a) => `无法分配 ${b} → ${a} 题，整组耗时与成本无法估算`,
+    replayError: (code) => code === "PERMISSION_DENIED" ? "不支持所需权限"
+      : code === "BACKEND_UNAVAILABLE" ? "无可用后端" : "模型或档位不可用",
+    replayOverthinkRate: (b, a) => `低复杂度题选高档及以上 ${b}% → ${a}%`,
+    replayUnderProvisionRate: (b, a) => `高及极高复杂度题低于最低档位 ${b}% → ${a}%`,
+    replayRelLatency: (b, a) => `估算耗时 ${b}× → ${a}×`,
+    replayRelCost: (b, a) => `估算成本 ${b}× → ${a}×`,
+    replayInvalidRate: (p) => `智能路由无效模型或档位 ${p}%`,
     replayHistorical: (nr, nt, pk, pt) =>
-      `历史反馈：负反馈重路由 ${nr}/${nt} · 正反馈保持 ${pk}/${pt}`
+      ["历史反馈", nt && `负反馈重路由 ${nr}/${nt}`, pt && `正反馈保持 ${pk}/${pt}`].filter(Boolean).join(" · "),
+    replayHistoricalSkipped: (count) => `${count} 条无法分配`
   },
   agents: {
     title: "Agent 后端",
@@ -1545,8 +1574,8 @@ const EN: UiMessages = {
     },
     autoEmpiricalTitle: "Empirical Self-Calibration",
     autoEmpiricalBadgeOff: "Off",
-    autoEmpiricalBadgeActive: (pairs) => `Active · ${pairs} pair${pairs === 1 ? "" : "s"}`,
-    autoEmpiricalBadgeWarmup: (min) => `${min} runs/pair to activate`,
+    autoEmpiricalBadgeActive: (pairs) => `Historical minimum met · ${pairs} pair${pairs === 1 ? "" : "s"}`,
+    autoEmpiricalBadgeWarmup: (min) => `Historical minimum · ${min} runs per pair`,
     autoProviderLabel: "Task Classifier",
     autoProviderModes: {
       rules: "Built-in Rules (0ms)",
@@ -1644,14 +1673,26 @@ const EN: UiMessages = {
     replayCasesToggle: (cases) => `Inspect ${cases} case assignments`,
     replayBeforeLabel: "Default",
     replayAfterLabel: "Smart",
-    replayMatchRate: (b, a) => `Match ${b}% → ${a}%`,
-    replayOverthinkRate: (b, a) => `Overthink ${b}% → ${a}%`,
-    replayUnderProvisionRate: (b, a) => `Under ${b}% → ${a}%`,
-    replayRelLatency: (b, a) => `Latency ${b}x → ${a}x`,
-    replayRelCost: (b, a) => `Cost ${b}x → ${a}x`,
-    replayInvalidRate: (p) => `Invalid ${p}%`,
+    replayMatchRate: (b, a) => `Effort & permission fit ${replayFitPercent(b)}% → ${replayFitPercent(a)}%`,
+    replayClassification: "Rule classifier accuracy",
+    replayScenario: "Scenario",
+    replayComplexity: "Complexity",
+    replayJoint: "Both correct",
+    replayExpected: "Expected",
+    replayPredicted: "Classified",
+    replayFits: "Effort & permission fit",
+    replayMisses: "Effort or permission mismatch",
+    replayUnavailable: (b, a) => `Unroutable cases ${b} → ${a}. Full comparison estimates unavailable.`,
+    replayError: (code) => code === "PERMISSION_DENIED" ? "Permission unsupported"
+      : code === "BACKEND_UNAVAILABLE" ? "No ready backend" : "Model or effort unavailable",
+    replayOverthinkRate: (b, a) => `High effort or above on easy cases ${b}% → ${a}%`,
+    replayUnderProvisionRate: (b, a) => `Below minimum effort on hard cases ${b}% → ${a}%`,
+    replayRelLatency: (b, a) => `Estimated latency ${b}× → ${a}×`,
+    replayRelCost: (b, a) => `Estimated cost ${b}× → ${a}×`,
+    replayInvalidRate: (p) => `Smart · invalid model or effort ${p}%`,
     replayHistorical: (nr, nt, pk, pt) =>
-      `Feedback: negative rerouted ${nr}/${nt} · positive kept ${pk}/${pt}`
+      ["Feedback", nt && `negative rerouted ${nr}/${nt}`, pt && `positive kept ${pk}/${pt}`].filter(Boolean).join(" · "),
+    replayHistoricalSkipped: (count) => `${count} unroutable`
   },
   agents: {
     title: "Agent Backends",

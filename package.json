@@ -1,6 +1,6 @@
 {
   "name": "submux",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Stop burning flagship quota on routine tasks — route subagents across Antigravity/agy, Codex, Kimi Code, Grok Build, OpenCode, Pi & Qoder by task difficulty, with 5-tier Cost-Performance routing and embedded MCP App / Web UI",
   "author": "Harris Su",
   "publishConfig": {
