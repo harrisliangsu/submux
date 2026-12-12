@@ -71,5 +71,15 @@ if (process.argv[2] === "plugin") {
       subagentRuns: [{ status: "completed", usage: { uncachedInputTokens: 100, cachedInputTokens: 20, outputTokens: 45 } }]
     });
     expect(fs.existsSync(out + ".partial.json")).toBe(false);
+
+    const trial = spawnSync(process.execPath, ["benchmarks/write-trial.mjs", "C2"], {
+      encoding: "utf8", timeout: 30000, env
+    });
+    expect(trial.status, trial.stderr).toBe(0);
+    expect(JSON.parse(trial.stdout)).toMatchObject({
+      id: "C2", checks: [0, 13], sourceFiles: 0, testFiles: 0, tests: { ok: true, passed: 1 },
+      hostCompleted: true, hasAnswer: true, toolCalls: 1, delegatedRuns: 1, maxZeroTokenRetries: 0
+    });
+    expect(fs.readFileSync(path.join(dir, "controls"), "utf8")).toBe("1");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }, 80000);

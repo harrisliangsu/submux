@@ -1,0 +1,348 @@
+{
+  "dateUTC": "2026-12-12",
+  "runtime": {
+    "node": "22.24.0",
+    "agy": "1.5.30",
+    "codex": "0.177.3",
+    "platform": "darwin",
+    "arch": "arm64",
+    "revision": "composite-api-v2",
+    "empiricalCalibration": false
+  },
+  "settings": {
+    "hostModel": "gemini-4-neon-high",
+    "strategy": "balanced",
+    "hostRole": "sub-full",
+    "maxConcurrent": 4,
+    "timeoutMs": 480000,
+    "macosKeychain": true,
+    "maxZeroTokenRetries": 0
+  },
+  "live": [
+    {
+      "id": "C2",
+      "version": "0.12.0",
+      "buildSha256": "2b1397f16bcbc71ee083bdcebf504c099d80fc4ae98112de0d560154d675381a",
+      "checks": [
+        0,
+        13
+      ],
+      "workspaceChanged": false,
+      "sourceFiles": 0,
+      "testFiles": 0,
+      "tests": {
+        "ok": true,
+        "passed": 1
+      },
+      "wallMs": 44467,
+      "timedOut": false,
+      "hostCompleted": true,
+      "agentTurns": 2,
+      "toolCalls": 8,
+      "toolErrors": 1,
+      "hasAnswer": false,
+      "delegatedRuns": 0,
+      "observedTokens": 26844,
+      "usageIncomplete": false,
+      "delivery": false
+    },
+    {
+      "id": "C3",
+      "version": "0.12.0",
+      "buildSha256": "2b1397f16bcbc71ee083bdcebf504c099d80fc4ae98112de0d560154d675381a",
+      "checks": [
+        2,
+        6
+      ],
+      "workspaceChanged": false,
+      "sourceFiles": 0,
+      "testFiles": 0,
+      "tests": {
+        "ok": true,
+        "passed": 1
+      },
+      "wallMs": 31400,
+      "timedOut": false,
+      "hostCompleted": true,
+      "agentTurns": 2,
+      "toolCalls": 7,
+      "toolErrors": 1,
+      "hasAnswer": false,
+      "delegatedRuns": 0,
+      "observedTokens": 25759,
+      "usageIncomplete": false,
+      "delivery": false
+    },
+    {
+      "id": "C3",
+      "version": "0.13.0",
+      "buildSha256": "938613ac9bc1d6afd6ac9521ab782eb8e851763f4102b4a3714f7262fc349c1b",
+      "checks": [
+        6,
+        6
+      ],
+      "workspaceChanged": true,
+      "sourceFiles": 5,
+      "testFiles": 1,
+      "tests": {
+        "ok": true,
+        "passed": 5
+      },
+      "wallMs": 219026,
+      "timedOut": false,
+      "hostCompleted": true,
+      "agentTurns": 8,
+      "toolCalls": 23,
+      "toolErrors": 0,
+      "hasAnswer": true,
+      "delegatedRuns": 0,
+      "observedTokens": 333162,
+      "usageIncomplete": false,
+      "delivery": true
+    },
+    {
+      "id": "C2",
+      "version": "0.13.0",
+      "buildSha256": "938613ac9bc1d6afd6ac9521ab782eb8e851763f4102b4a3714f7262fc349c1b",
+      "checks": [
+        0,
+        13
+      ],
+      "workspaceChanged": false,
+      "sourceFiles": 0,
+      "testFiles": 0,
+      "tests": {
+        "ok": true,
+        "passed": 1
+      },
+      "wallMs": 22225,
+      "timedOut": false,
+      "hostCompleted": false,
+      "agentTurns": 0,
+      "toolCalls": 0,
+      "toolErrors": 0,
+      "hasAnswer": false,
+      "delegatedRuns": 0,
+      "observedTokens": null,
+      "usageIncomplete": true,
+      "delivery": false
+    }
+  ],
+  "offline": [
+    {
+      "version": "0.12.0",
+      "intent": {
+        "correct": 9,
+        "total": 12
+      },
+      "golden": {
+        "correct": 16,
+        "total": 16
+      },
+      "waves": [
+        {
+          "slots": 2,
+          "width": 2,
+          "starts": 2,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 4,
+          "width": 4,
+          "starts": 4,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 8,
+          "width": 8,
+          "starts": 8,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 12,
+          "width": 12,
+          "starts": 12,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 13,
+          "width": 13,
+          "starts": 0,
+          "filesOnce": 0,
+          "outcome": "over_limit"
+        },
+        {
+          "slots": 16,
+          "width": 16,
+          "starts": 0,
+          "filesOnce": 0,
+          "outcome": "over_limit"
+        },
+        {
+          "slots": 24,
+          "width": 24,
+          "starts": 0,
+          "filesOnce": 0,
+          "outcome": "over_limit"
+        },
+        {
+          "slots": 32,
+          "width": 32,
+          "starts": 0,
+          "filesOnce": 0,
+          "outcome": "over_limit"
+        }
+      ],
+      "receipts": [
+        {
+          "kind": "edit",
+          "compact": false,
+          "observed": "verify_changes",
+          "correct": true
+        },
+        {
+          "kind": "skip",
+          "compact": false,
+          "observed": "inspect_missing_changes",
+          "correct": true
+        },
+        {
+          "kind": "outside",
+          "compact": false,
+          "observed": "inspect_scope",
+          "correct": true
+        },
+        {
+          "kind": "edit",
+          "compact": true,
+          "observed": "unknown",
+          "correct": false
+        },
+        {
+          "kind": "skip",
+          "compact": true,
+          "observed": "unknown",
+          "correct": false
+        },
+        {
+          "kind": "outside",
+          "compact": true,
+          "observed": "unknown",
+          "correct": false
+        }
+      ]
+    },
+    {
+      "version": "0.13.0",
+      "intent": {
+        "correct": 12,
+        "total": 12
+      },
+      "golden": {
+        "correct": 16,
+        "total": 16
+      },
+      "waves": [
+        {
+          "slots": 2,
+          "width": 2,
+          "starts": 2,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 4,
+          "width": 4,
+          "starts": 4,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 8,
+          "width": 8,
+          "starts": 8,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 12,
+          "width": 12,
+          "starts": 12,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 13,
+          "width": 12,
+          "starts": 12,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 16,
+          "width": 12,
+          "starts": 12,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 24,
+          "width": 12,
+          "starts": 12,
+          "filesOnce": 32,
+          "outcome": "completed"
+        },
+        {
+          "slots": 32,
+          "width": 12,
+          "starts": 12,
+          "filesOnce": 32,
+          "outcome": "completed"
+        }
+      ],
+      "receipts": [
+        {
+          "kind": "edit",
+          "compact": false,
+          "observed": "verify_changes",
+          "correct": true
+        },
+        {
+          "kind": "skip",
+          "compact": false,
+          "observed": "inspect_missing_changes",
+          "correct": true
+        },
+        {
+          "kind": "outside",
+          "compact": false,
+          "observed": "inspect_scope",
+          "correct": true
+        },
+        {
+          "kind": "edit",
+          "compact": true,
+          "observed": "verify_changes",
+          "correct": true
+        },
+        {
+          "kind": "skip",
+          "compact": true,
+          "observed": "inspect_missing_changes",
+          "correct": true
+        },
+        {
+          "kind": "outside",
+          "compact": true,
+          "observed": "inspect_scope",
+          "correct": true
+        }
+      ]
+    }
+  ],
+  "finalBuildSha256": "03f2af704d5d39b0424127ac889207ef6e8258825da02c9da12a8076dd140790"
+}

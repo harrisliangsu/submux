@@ -63,7 +63,7 @@ MCP만 연결하려면 `--no-skill`을, 변경 사항을 미리 보려면 `--dry
 
 전체 호스트 및 일반 stdio MCP 클라이언트 연동 가이드는 [docs/host-setup.md](docs/host-setup.md)(영문)를 참고하세요.
 
-`submux bench`로 [쌍별 평가](benchmarks/README.md)를 오프라인에서 다시 계산하고 기한 내 완료, 시간 초과, 실제 위임과 사용량 기록 범위를 확인하세요. `submux bench probes`는 느린 백엔드를 모의해 로컬 작업 배정 시간을 측정합니다.
+`submux bench`로 [쌍별 평가](benchmarks/README.md)를 오프라인에서 다시 계산하고 기한 내 완료, 시간 초과, 실제 위임과 사용량 기록 범위를 확인하세요. `submux bench probes`는 느린 백엔드를 모의해 로컬 작업 배정 시간을 측정합니다. `submux bench delivery`는 스크립트로 작업자를 모의하여 계획, 파일 변경 및 요약된 실행 결과를 오프라인으로 검증합니다.
 
 ### 재현 가능한 동종 모델 벤치마크 (`3×` 반복 · `N = 36` 페어 / `72`회 Codex 실측)
 
