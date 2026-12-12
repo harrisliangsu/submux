@@ -21,6 +21,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench [report [FILE]] [--json]` | Recompute bundled [paired evaluations](../benchmarks/README.md) or a saved report offline. JSON output is an array. |
 | `submux bench compare BEFORE AFTER [--json]` | Compare builds under matching conditions, including control drift |
 | `submux bench export FILE --out PUBLIC.json` | Project a completed run onto the fixed public schema |
+| `submux bench delivery [--json]` | Check intent, suggested waves, duplicate submissions and receipt evidence offline with Git and a scripted worker |
 | `submux bench probes [--json]` | Measure cold smart dispatch using local simulated adapters |
 | `submux bench run composite` or `submux bench run swebench` | Run live agents in temporary homes. Use `--dry-run` for selection only and `--help` for flags. |
 | `submux bench grade --out FILE [--dry-run]` | Validate saved predictions or regrade them with the official Docker harness |
@@ -55,6 +56,8 @@ With `cwd`, status limits run, lock and plan details to that normalized workspac
 
 For an explicitly read-only task, the host can keep a set of named files together when all are measured, at most 1,200 lines and 40 KiB total. The advice excludes sensitive or complex work, write scopes, requests for independent review, and explicit delegation. The normal small-work rule still applies. These recommendations do not constrain dispatch.
 
+The `delegationGuide` reports both `availableSlots` and `maxWaveRuns`. New plans group independent paths into at most the smaller of these two counts. Existing plans keep their steps. Submit the listed `checkpoint.dispatch` batch and check the plan again after verification.
+
 Use `submux_run` with `runs` for 1–12 independent assignments. Each item carries its own prompt and may override shared defaults such as `cwd`, `permission`, model or paths. Put `stepId` and `sessionId` on individual items. Attach an optional plan or patch once. The first accepted item applies it. Jobs enter the regular scheduler in order and share one wait of up to 120 seconds by default. Set `waitMs` to fit the host budget, or use `async: true` or `waitMs: 0` for immediate receipts. The single-run default remains non-blocking.
 
 ```json
@@ -73,6 +76,23 @@ Use `submux_run` with `runs` for 1–12 independent assignments. Each item carri
 - Supply a unique wave `requestId` before sending. The MCP server derives a stable key per item position. If omitted, the wave uses `batchId` as its key, generating one when neither ID was given. A generated key cannot protect a retry if the response was lost. Use a fresh request ID for a different wave.
 - Submission can succeed partially. Errors include `phase`, `batchId`, acknowledged `runs` and, during enqueue, zero-based `failedIndex`. The failed request may itself have reached the daemon. Retry the **same ordered wave** with the same key while the records remain available. Recovered receipts appear in `deduplicatedRunIds`. Never automatically repeat writes after clearing history. A wait failure only affects observation.
 - A large response may return `truncated: true` with compact receipts. Use `submux_wait` with one original ID in `runIds` and `resultOffset: 0`. Append `resultText` and pass back `nextResultOffset` when present. Offsets use UTF-16 code units. Wait completion covers dispatched runs only. Consult the plan checkpoint for verification and undispatched work.
+
+### Checking delivery
+
+Check each `run.nextAction` in `submux_run` and `submux_wait`, including `runs[]` and compact receipts. With `until: "any"`, a satisfied wait can still include active runs. Advice is derived before paging. It never accepts a step, starts work or changes the recorded status.
+
+| nextAction | What to check |
+|---|---|
+| `wait` | Keep the original ID. The run is queued or running. |
+| `inspect_failure` | Check the terminal error, cancellation, timeout or stale run and any partial edits. |
+| `inspect_scope` | The audit saw a changed path outside the wave's claims. Inspect the shared workspace before attributing it. |
+| `inspect_missing_changes` | A verified audit found no changes in the declared scope. Check the intended outcome, diff and commits. |
+| `verify_changes` | Verify the observed scoped changes and run the required checks. |
+| `check_workspace` | Write access or declared writes lack conclusive scope evidence. Inspect the workspace directly. |
+| `inspect_empty_result` | Read-only work returned no substantive answer. Check the original request and logs. |
+| `verify_result` | Check the returned answer against the task. |
+
+The Git audit is bounded. Even a clean audit can cover an empty change set. Missing observations never justify automatically repeating a write.
 
 ### App-Only Tools (`visibility: ["app"]`, hidden from LLMs)
 

@@ -68,7 +68,7 @@ node dist/cli/index.js init --target antigravity --local
 ```
 
 - **Files written**: `~/.gemini/config/plugins/submux/` (`plugin.json`, `mcp_config.json`, `assets/logo.svg`, `rules/AGENTS.md`, `skills/submux/SKILL.md`).
-- The plugin rule points multi-module work and explicit requests to live MCP advice. It does not edit the host’s global rules. For installations predating the rule, rerun `submux init --target antigravity` to add it. Existing custom guidance is preserved.
+- The plugin rule directs explicit delegation and useful parallel work to live MCP advice. No separate Skill activation is required. If optional advice is unavailable before submission, the host can continue authorized work locally. If submission is uncertain, inspect existing work first. A blocked explicit request should be reported. It does not edit the host’s global rules. For installations predating the rule, rerun `submux init --target antigravity` to add it. Existing custom guidance is preserved.
 - **Usage**: Loaded automatically by both **Antigravity IDE** (left sidebar `Plugins → Submux` and right auxiliary pane `aux_pane`) and **`agy` CLI** (`agy plugin list`). Click **Web UI ↗** in the header at any time to open the browser version.
 
 ---

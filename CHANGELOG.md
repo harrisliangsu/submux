@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.13.0
+
+- **Dispatch the suggested plan in one call.** Hosts with more than 12 free slots now get at most 12 assignments per wave. Grouping preserves every independent path. Checkpoints keep later steps available.
+- **Check what a worker delivered.** Each MCP receipt preserves `nextAction`, including compact responses. Hosts can spot missing changes, unclaimed files and incomplete evidence before accepting work. Updated guidance keeps the host responsible for verification.
+- **Reproduce delivery checks offline.** Run `submux bench delivery` with Git and a scripted worker. Eight capacity settings completed compared with four previously. In two separate live tasks the host completed one on time with the candidate. No child runs were observed.
+
 ## 0.12.0
 
 - **Recompute results offline.** `submux bench` calculates passes, on-time delivery, time and usage coverage from bundled observations. In the new three-pair sample the host passed three tasks alone and one with the plugin enabled. No child runs were observed.

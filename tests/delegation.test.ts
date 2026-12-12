@@ -87,6 +87,22 @@ describe("delegation preview", () => {
     expect(await advise({ independentPaths: true })).toMatchObject({ action: "single" });
   });
 
+  it.each(["read-only", "workspace-write"] as const)("fits %s plans into one submission at high capacity", async permission => {
+    snapshot.concurrency.maxConcurrent = 32;
+    const paths = Array.from({ length: 32 }, (_, i) => "part-" + i);
+    const choice = await recommendDelegation(snapshot, cwd, {
+      prompt: "Handle these independent scopes", permission, explicit: true, independentPaths: true,
+      targetPaths: paths, ...(permission === "workspace-write" && { writePaths: paths })
+    });
+    const plan = PlanDeclarationInputSchema.parse("plan" in choice && choice.plan);
+    const jobs = plan.steps.slice(0, -1);
+    expect(jobs).toHaveLength(12);
+    expect(jobs.flatMap(s => s.targetPaths).sort()).toEqual([...paths].sort());
+    expect(jobs.flatMap(s => s.writePaths ?? []).sort()).toEqual(permission === "read-only" ? [] : [...paths].sort());
+    expect(plan.steps.at(-1)?.dependsOnSteps).toEqual(jobs.map(s => s.stepId));
+    expect(delegationGuide(snapshot)).toMatchObject({ availableSlots: 32, maxWaveRuns: 12 });
+  });
+
   it("offers a read-only fanout or a rolling scout without creating work", async () => {
     const fanout = await recommendDelegation(snapshot, cwd, {
       prompt, targetPaths: ["a", "b"], independentPaths: true, explicit: true, permission: "read-only"
@@ -122,6 +138,17 @@ describe("plan checkpoint", () => {
     expect(inspect([accepted]).action).toBe("done");
     snapshot.concurrency.queued = 2;
     expect(inspect([accepted, second])).toMatchObject({ action: "wait", dispatch: [] });
+  });
+
+  it("bounds a caller's larger plan and offers the remaining steps after acceptance", () => {
+    snapshot.concurrency.maxConcurrent = 32;
+    const steps = Array.from({ length: 20 }, (_, i) => ({ ...first, stepId: "s" + i }));
+    const wave = inspect(steps).dispatch.map(s => s.stepId);
+    expect(wave).toHaveLength(12);
+    const rest = inspect(steps.map(s => wave.includes(s.stepId) ? { ...s, status: "accepted" } : s));
+    expect([...wave, ...rest.dispatch.map(s => s.stepId)]).toEqual(steps.map(s => s.stepId));
+    snapshot.concurrency.running = 22;
+    expect(inspect(steps).dispatch).toHaveLength(10);
   });
 
   it("exposes failures and invalid dependencies without replaying writes", () => {

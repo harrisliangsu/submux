@@ -5,6 +5,7 @@ import { collectRepoFacts } from "../daemon/repo-facts.js";
 import { pathsConflict, resolveWriteLockClaim } from "../daemon/workspace-lock.js";
 import { PreviewRoutingRequestSchema } from "../shared/schema.js";
 import type { DaemonSnapshot, PlanDeclarationInput, PlanRecord, PlanStepInput } from "../shared/types.js";
+import { MAX_WAVE_RUNS } from "./wave.js";
 
 export const DelegationTaskSchema = PreviewRoutingRequestSchema.pick({
   prompt: true, permission: true, targetPaths: true, writePaths: true
@@ -29,6 +30,7 @@ export function delegationGuide(snapshot: DaemonSnapshot) {
     },
     namedReadThreshold,
     availableSlots: availableSlots(snapshot),
+    maxWaveRuns: MAX_WAVE_RUNS,
     routing: snapshot.config.routing.mode === "rules"
       ? "Choose a matching enabled profile and respect unmatchedPolicy."
       : "Omit profile for smart routing. Follow the configured classifier if present.",
@@ -89,7 +91,7 @@ export async function recommendDelegation(
   const read = task.independentReview || task.permission === "read-only" ||
     (!task.writePaths?.length && (scenario === "research" || scenario === "review"));
   const scopes = read ? targets : [...new Set(task.writePaths)];
-  const width = Math.min(availableSlots(snapshot), scopes.length);
+  const width = Math.min(availableSlots(snapshot), MAX_WAVE_RUNS, scopes.length);
   const canSplit = width > 1 && cwd && task.independentPaths && facts?.status === "ok" &&
     (read || ((!task.permission || task.permission === "workspace-write") &&
       snapshot.config.defaults.permissionCeiling !== "read-only")) && disjoint(cwd, scopes);
@@ -145,7 +147,7 @@ export function planCheckpoint(snapshot: DaemonSnapshot, plan: PlanRecord) {
   const host = ready.filter(s => s.executor === "host");
   const workers = ready.filter(s => s.executor === "submux");
   const pause = recover.length || review.length || host.length || !snapshot.config.enabled;
-  const next = pause ? [] : workers.slice(0, availableSlots(snapshot));
+  const next = pause ? [] : workers.slice(0, Math.min(availableSlots(snapshot), MAX_WAVE_RUNS));
   const action = recover.length ? "inspect_failure" : review.length ? "verify" :
     host.length ? "host" : next.length ? "dispatch" : active.length ? "wait" :
     workers.length ? (snapshot.config.enabled ? "wait" : "disabled") :

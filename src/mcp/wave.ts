@@ -4,6 +4,9 @@ import { EnqueueRunRequestSchema } from "../shared/schema.js";
 import { SubmuxError, type EnqueueRunRequest } from "../shared/types.js";
 import type { DaemonClient } from "./daemon-client.js";
 
+// A recommendation must fit one submission even when the daemon has more slots.
+export const MAX_WAVE_RUNS = 12;
+
 export const WaveItemSchema = EnqueueRunRequestSchema.omit({
   op: true, requestId: true, batchId: true, planId: true, plan: true, planPatch: true,
   async: true, waitMs: true

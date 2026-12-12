@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.12.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.13.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -10,6 +10,7 @@ With Node.js 22 or later, run `npx -y submux@0.12.0 bench` or `submux bench` aft
 | Does a local report agree? | `submux bench report run.json` | Recompute from task rows, ignoring aggregate claims |
 | Can I share my measurements? | `submux bench export run.json --out public.json` | Keep public task IDs, numeric observations, known model labels, versions and fingerprints. Inspect before sharing. |
 | Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |
+| Can a host submit and verify the suggested work? | `submux bench delivery --json` | Local MCP, scheduler and Git workspaces with a scripted worker |
 | How much does discovery cost? | `submux bench probes --json` | Local daemon with synthetic probe delays and no real agents |
 | Which agents and programs are needed? | `submux bench --help` | Show live run and regrading options |
 
@@ -18,6 +19,49 @@ With Node.js 22 or later, run `npx -y submux@0.12.0 bench` or `submux bench` aft
 **Usage.** Observed estimates require nonzero host and worker token records on both sides of a pair. They can include partial streams. Complete estimates additionally require final usage, host success and no timeout or retry. Unknown prices remove both arms from that dollar comparison. Equal-rate units still use the recorded tokens. Each metric reports its denominator. [Fixed rates](lib/isolated-sandbox.mjs) are analysis assumptions. Wall time excludes the initial cooldown, setup and grading. Worker timings, when available, show time to first submission, the union of active intervals, per-worker queue and first-event times, and time from last worker completion to host return. A missing interval leaves these phases unknown.
 
 **Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public format `submux.bench.v1` supports re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
+
+### Reproduce delivery decisions offline
+
+Run `npx -y submux@0.13.0 bench delivery` or `submux bench delivery --json` with Git available. Each capacity setting uses an isolated loopback daemon, an in-memory MCP connection and a temporary Git repository. The adapter simulates a single backend and actually writes the assigned files. No provider account is used. [Results and build fingerprints](results/delivery-v0.13.0.json) include every setting and receipt.
+
+| Fixed sample | 0.12.0 | 0.13.0 |
+|---|---:|---:|
+| Recommended plans completing in one submission | 4/8 | 8/8 |
+| Paths edited exactly once across the eight plans | 128/256 | 256/256 |
+| Distinguishable write outcomes in full receipts | 3/3 | 3/3 |
+| Distinguishable write outcomes in compact receipts | 0/3 | 3/3 |
+| Scenario classification on a targeted bilingual set | 9/12 | 12/12 |
+| Existing golden scenarios | 16/16 | 16/16 |
+
+The [driver](lib/delivery-trial.mjs) supplies 32 independent paths and 2, 4, 8, 12, 13, 16, 24 or 32 slots. In 0.12.0 the last four plans exceeded the 12-item MCP schema. The trial submits the draft as given, checks exact file contents and resubmits accepted waves using the original request ID. It checks run IDs and start counts for duplicates. Receipt cases cover an in-scope edit, a worker reporting success without editing and a change outside the scope. The observer uses `nextAction` or the original scope audit when available. Large prompts force compaction. The intent set includes C1–C3 and nine targeted prompts. These are regression cases. They do not measure general model accuracy or speed.
+
+To run the identical offline driver on 0.12.0, copy [delivery-trial.mjs](lib/delivery-trial.mjs) into `benchmarks/lib/` in a fresh checkout of that tag. Run `npm ci && npm run build`, then run the following from that checkout.
+
+```sh
+node --input-type=module -e 'import {deliveryTrial} from "./benchmarks/lib/delivery-trial.mjs"; console.log(JSON.stringify(await deliveryTrial()))'
+```
+
+### Two live writing tasks with the plugin enabled
+
+The [four observations](results/delivery-v0.13.0.json) compare two plugin builds on December 12, 2026 UTC. Both used `agy` 1.5.30 in auto mode, `gemini-4-neon-high`, Codex 0.177.3 as the only eligible backend, balanced routing, four slots, no automatic retries and a 480-second deadline per run. The order was C2, C3 on 0.12.0 and C3, C2 on the 0.13.0 candidate. The final release tightened a negative classification case and updated CLI help after the live trial. Plugin instructions were unchanged. All offline figures above were rechecked against the final build.
+
+| Task and build | Host | Behavior checks | Changed source / test files | Tests passing | Seconds | Recorded tokens | Child runs |
+|---|---|---:|---:|---:|---:|---:|---:|
+| C2 before | Success | 0/13 | 0 / 0 | 1 | 44.467 | 26,844 | 0 |
+| C2 candidate | Error | 0/13 | 0 / 0 | 1 | 22.225 | unknown | 0 |
+| C3 before | Success | 2/6 | 0 / 0 | 1 | 31.400 | 25,759 | 0 |
+| C3 candidate | Success | 6/6 | 5 / 1 | 5 | 219.026 | 333,162 | 0 |
+
+On-time passes went from 0/2 to 1/2. The original smoke test passes on an untouched workspace. Both baseline runs ended with an empty answer and one tool error each. C2 on the candidate failed before any recorded turn or tool call. It stays in the denominator with missing usage. C3 completed at higher elapsed time and token usage. The host did the work. No delegated runs were observed in any arm. With one attempt per build and task, no plugin-free control and a missing usage report, these observations cannot establish a causal effect, a cost saving or the effectiveness of a delegated model.
+
+To repeat this experiment, first review [live CLI setup](#reproduce-with-live-clis). Use separate built source checkouts and copy [write-trial.mjs](write-trial.mjs) into `benchmarks/` in the older checkout. The original instrumentation counted tool events. This reproduction script omits private diagnostics. It runs one task per invocation and independently runs `node --test` after grading. Each live call consumes quota and executes generated code. Use `--dry-run` for a preview. Add `--macos-keychain` for the same macOS credential setup as the trial. Keep each JSON result separately. These single-arm observations are separate from the two-arm `bench compare` format.
+
+```sh
+node benchmarks/write-trial.mjs C2 --dry-run
+# In the older checkout, run C2 then C3. Reverse the order in the candidate.
+node benchmarks/write-trial.mjs C2
+node benchmarks/write-trial.mjs C3
+```
 
 ### Composite API v2 on submux 0.11.0
 

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -103,6 +104,29 @@ describe("paired evaluation", () => {
 });
 
 describe("packaged benchmark entry points", () => {
+  it("executes every recommended wave and distinguishes compact write outcomes offline", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "submux-bench-delivery-"));
+    try {
+      const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "delivery", "--json"], {
+        encoding: "utf8", timeout: 90000, env: { ...process.env, HOME: dir, SUBMUX_HOME: dir }
+      });
+      expect(run.status, run.stderr).toBe(0);
+      const result = JSON.parse(run.stdout);
+      expect(result.intent).toEqual({ correct: 12, total: 12 });
+      expect(result.golden.correct).toBe(result.golden.total);
+      expect(result.waves).toHaveLength(8);
+      for (const row of result.waves) {
+        const width = Math.min(row.slots, 12);
+        expect(row).toMatchObject({ width, starts: width, outcome: "completed", filesOnce: 32 });
+      }
+      expect(result.receipts).toHaveLength(6);
+      for (const r of result.receipts) expect(r.correct).toBe(true);
+      expect(fs.readdirSync(dir)).not.toContain("state.json");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 100000);
+
   it("previews without credentials and does not accept duplicate task IDs or missing values", () => {
     const run = (...args: string[]) => spawnSync(process.execPath, ["dist/cli/index.js", "bench",
       "run", "composite", ...args], { encoding: "utf8", timeout: 10000 });

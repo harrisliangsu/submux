@@ -322,10 +322,11 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     const reply = parseToolJson<{ runs: { runId: string }[] }>(res);
     expect(reply).toMatchObject({ truncated: true, waited: { done: true } });
     expect(reply.runs).toHaveLength(6);
+    for (const run of reply.runs) expect(run).toMatchObject({ nextAction: "verify_result" });
     expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThan(MAX_TOOL_RESULT_BYTES);
     const ids = reply.runs.map(r => r.runId);
     expect(parseToolJson(await client.callTool({ name: "submux_wait", arguments: { runIds: ids } })))
-      .toMatchObject({ truncated: true, done: true, runs: ids.map(runId => ({ runId, status: "completed" })) });
+      .toMatchObject({ truncated: true, done: true, runs: ids.map(runId => ({ runId, status: "completed", nextAction: "verify_result" })) });
     const read = (runIds: string[], resultOffset: number) =>
       client.callTool({ name: "submux_wait", arguments: { runIds, resultOffset } });
     expect((await read(ids, 0)).isError).toBe(true);
@@ -334,6 +335,7 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       const page = parseToolJson<{ runs: { resultText: string; nextResultOffset?: number }[] }>(
         await read([ids[0]!], offset)
       ).runs[0]!;
+      expect(page).toMatchObject({ nextAction: "verify_result" });
       text += page.resultText;
       expect(page.nextResultOffset).toBe(text.length < output.length ? text.length : undefined);
     }
@@ -478,8 +480,12 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       })
     );
     expect(waitAny.done).toBe(true);
-    expect(waitAny.runs.find((r) => r.runId === rFast.run.runId)?.status).toBe("completed");
-    expect(waitAny.runs.find((r) => r.runId === rSlow.run.runId)?.status).toBe("running");
+    expect(waitAny.runs.find(r => r.runId === rFast.run.runId)).toMatchObject({
+      status: "completed", nextAction: "verify_result"
+    });
+    expect(waitAny.runs.find(r => r.runId === rSlow.run.runId)).toMatchObject({
+      status: "running", nextAction: "wait"
+    });
 
     // wait timeout returns observed running status without cancelling slow-task.
     const waitShort = parseToolJson<{

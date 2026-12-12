@@ -7,6 +7,7 @@ const usage = [
   "submux bench [report [FILE]] [--json]      Recompute bundled samples or a saved run offline",
   "submux bench compare BEFORE AFTER [--json]  Paired build comparison with control drift",
   "submux bench export FILE --out PUBLIC.json  Strip free text, patches, paths and run identifiers",
+  "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
   "submux bench run composite [--tasks C1,C2,C3] [--dry-run] [--out FILE]",
   "submux bench run swebench [--count 12] [--seed 20261212] [--python PATH] [--dry-run] [--out FILE]",
@@ -34,6 +35,15 @@ export async function runBench(argv) {
     if (fs.existsSync(args[2])) throw new Error("Choose a new export path.");
     writeReport(args[2], load(args[0]));
     return;
+  }
+  if (cmd === "delivery" && !args.length) {
+    const { deliveryTrial } = await import("./lib/delivery-trial.mjs");
+    const trial = await deliveryTrial();
+    if (json) return console.log(JSON.stringify(trial, null, 2));
+    console.log("Offline delivery trial for submux " + trial.version + " with a scripted worker.");
+    console.table({ intent: trial.intent, golden: trial.golden });
+    console.table(trial.waves);
+    return console.table(trial.receipts);
   }
   if (cmd === "probes" && !args.length) {
     const { probeTrial } = await import("./lib/probe-trial.mjs");
