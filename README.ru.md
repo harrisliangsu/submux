@@ -45,19 +45,21 @@
 
 ---
 
-## Быстрый старт (одной командой)
+## Быстрый старт
 
 Требуется **Node.js 22 или выше**.
 
-```bash
-# 1. Подключить хост-агент (antigravity | codex | kimi | grok | opencode | all; --dry-run для предпросмотра)
-npx -y submux init --target all
+Установите пакет один раз и подключите нужные хосты.
 
-# 2. Диагностика окружения и запуск локальной Web-консоли
-npx -y submux doctor && npx -y submux ui
+```bash
+npm install -g submux
+# antigravity | codex | kimi | grok | opencode | all
+submux init --target codex
+submux doctor --hosts-only
+submux ui
 ```
 
-Для глобальной установки используйте `npm i -g submux`.
+Для подключения только MCP добавьте `--no-skill`, для предварительного просмотра — `--dry-run`. Для обновления выполните `npm install -g submux@latest`, затем `submux update`. Можно также подключиться через `npx -y submux init --target codex`.
 
 Подробная настройка всех 5 хостов и универсальных stdio MCP-клиентов: [docs/host-setup.md](docs/host-setup.md) (на английском).
 

@@ -1,3 +1,4 @@
+import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -7,6 +8,8 @@ import {
   type PermissionLevel,
   type RunUsage
 } from "../shared/types.js";
+import { validateModelEffort } from "./model-effort.js";
+import { addOpenCodeVariants, findOpenCodeModel, isOpenCodeVariant } from "./opencode-models.js";
 import {
   canReuseLastReadyProbe,
   formatProbeFailure,
@@ -28,6 +31,11 @@ import type {
 const DEFAULT_CACHE_TTL_MS = 60_000;
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 const OPAQUE_MODE_ALIAS_REGEX = /^mode-[0-9a-f]{24,}\//i;
+
+// Cache invocation options with the catalog so a background refresh cannot mix CLI versions.
+type OpenCodeProbe = BackendProbeResult & {
+  runFlags?: { auto: boolean; variant?: "selector" | "flag" };
+};
 
 export interface OpenCodeAdapterOptions {
   binaryPath?: string;
@@ -51,27 +59,28 @@ export function parseOpenCodeAuthList(stdout: string): string[] {
   return providers;
 }
 
-export function parseOpenCodeModelsOutput(stdout: string): {
+export function parseOpenCodeModelsOutput(stdout: string, supportsVariants = true): {
   models: BackendModelInfo[];
   providers: string[];
   hasFreeModels: boolean;
 } {
-  const models: BackendModelInfo[] = [];
+  const models = new Map<string, BackendModelInfo>();
   const providers = new Set<string>();
-  const seen = new Set<string>();
   let hasFreeModels = false;
 
   for (const rawLine of stdout.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line || !line.includes("/") || /\s/.test(line)) continue;
+    if (!line || /\s/.test(line)) continue;
     if (OPAQUE_MODE_ALIAS_REGEX.test(line)) continue;
-    if (seen.has(line)) continue;
-    seen.add(line);
-
-    const slashIdx = line.indexOf("/");
-    const provider = line.slice(0, slashIdx).trim();
-    const modelId = line.slice(slashIdx + 1).trim();
-    if (!provider || !modelId) continue;
+    const hash = line.indexOf("#");
+    const slug = hash === -1 ? line : line.slice(0, hash);
+    const variant = hash === -1 ? undefined : line.slice(hash + 1);
+    if (variant !== undefined && (!supportsVariants || !isOpenCodeVariant(variant))) continue;
+    const slashIdx = slug.indexOf("/");
+    if (slashIdx < 1) continue;
+    const provider = slug.slice(0, slashIdx);
+    const modelId = slug.slice(slashIdx + 1);
+    if (!modelId) continue;
 
     if (provider.toLowerCase() === "opencode" && /-free$/i.test(modelId)) {
       hasFreeModels = true;
@@ -79,15 +88,21 @@ export function parseOpenCodeModelsOutput(stdout: string): {
       providers.add(provider);
     }
 
-    models.push({
-      slug: line,
+    const model: BackendModelInfo = models.get(slug) ?? {
+      slug,
       displayName: modelId,
-      supportedReasoningEfforts: ["low", "medium", "high"]
-    });
+      supportedReasoningEfforts: []
+    };
+    const efforts = model.supportedReasoningEfforts;
+    if (!efforts.includes(variant ?? "default")) {
+      if (variant) efforts.push(variant);
+      else efforts.unshift("default");
+    }
+    models.set(slug, model);
   }
 
   return {
-    models,
+    models: Array.from(models.values()),
     providers: Array.from(providers).sort(),
     hasFreeModels
   };
@@ -207,7 +222,7 @@ export class OpenCodeCliAdapter implements BackendAdapter {
   private readonly cacheTtlMs: number;
   private readonly probeTimeoutMs: number;
   private readonly enableLoginShellFallback: boolean;
-  private cachedProbe?: { result: BackendProbeResult; expiresAt: number };
+  private cachedProbe?: { result: OpenCodeProbe; expiresAt: number };
   private lastReadyProbe?: LastReadyProbeRecord;
 
   public constructor(options: OpenCodeAdapterOptions = {}) {
@@ -219,6 +234,11 @@ export class OpenCodeCliAdapter implements BackendAdapter {
   }
 
   public async probe(opts: { force?: boolean } = {}): Promise<BackendProbeResult> {
+    const { runFlags: _internal, ...result } = await this.probeCli(opts);
+    return result;
+  }
+
+  private async probeCli(opts: { force?: boolean } = {}): Promise<OpenCodeProbe> {
     const now = Date.now();
     if (!opts.force && this.cachedProbe && now < this.cachedProbe.expiresAt) {
       return structuredClone(this.cachedProbe.result);
@@ -272,13 +292,17 @@ export class OpenCodeCliAdapter implements BackendAdapter {
     }
     const version = ver.stdout.trim().split(/\r?\n/)[0]?.trim() || "unknown";
 
-    const [authRun, modelsRun] = await Promise.all([
+    const [authRun, modelsRun, helpRun] = await Promise.all([
       runProbeCommand(binaryPath, ["auth", "list"], {
         timeoutMs: this.probeTimeoutMs,
         env: this.env
       }),
       runProbeCommand(binaryPath, ["models"], {
         timeoutMs: Math.max(15_000, this.probeTimeoutMs),
+        env: this.env
+      }),
+      runProbeCommand(binaryPath, ["run", "--help"], {
+        timeoutMs: this.probeTimeoutMs,
         env: this.env
       })
     ]);
@@ -320,9 +344,13 @@ export class OpenCodeCliAdapter implements BackendAdapter {
     }
 
     const authProviders = authRun.code === 0 ? parseOpenCodeAuthList(authRun.stdout) : [];
+    const help = helpRun.code === 0 && !helpRun.timedOut ? `${helpRun.stdout}\n${helpRun.stderr}` : "";
+    let variant: "selector" | "flag" | undefined;
+    if (/provider\/model#variant/i.test(help)) variant = "selector";
+    else if (/(?:^|\s)--variant(?:\s|=|$)/.test(help)) variant = "flag";
     const parsedModels =
       modelsRun.code === 0
-        ? parseOpenCodeModelsOutput(modelsRun.stdout)
+        ? parseOpenCodeModelsOutput(modelsRun.stdout, variant !== undefined)
         : { models: [], providers: [], hasFreeModels: false };
 
     const configuredProviders = Array.from(
@@ -357,7 +385,17 @@ export class OpenCodeCliAdapter implements BackendAdapter {
       return structuredClone(res);
     }
 
-    const res: BackendProbeResult = {
+    if (variant === "flag") {
+      const verbose = await runProbeCommand(binaryPath, ["models", "--verbose"], {
+        timeoutMs: this.probeTimeoutMs,
+        env: this.env
+      });
+      if (verbose.code === 0 && !verbose.timedOut) {
+        addOpenCodeVariants(parsedModels.models, verbose.stdout);
+      }
+    }
+    const res: OpenCodeProbe = {
+      runFlags: { auto: /(?:^|\s)--auto(?:\s|$)/.test(help), variant },
       backend: this.id,
       available: true,
       status: "ready",
@@ -382,8 +420,10 @@ export class OpenCodeCliAdapter implements BackendAdapter {
     if (signal.aborted) {
       throw new SubmuxError("CANCELLED", "Run aborted before starting opencode.", 499);
     }
-    const probeResult = await this.probe();
-    if (!probeResult.available || !probeResult.binaryPath) {
+    const probeResult = await this.probeCli();
+    checkBackendInstance(req.backendInstance, probeResult);
+    const { runFlags } = probeResult;
+    if (!probeResult.available || !probeResult.binaryPath || !runFlags) {
       throw new SubmuxError(
         "BACKEND_UNAVAILABLE",
         probeResult.error ?? "OpenCode CLI is unavailable.",
@@ -392,7 +432,14 @@ export class OpenCodeCliAdapter implements BackendAdapter {
       );
     }
 
-    const args: string[] = ["run", "--format", "json", "--model", req.model, "--auto"];
+    validateModelEffort(this.id, req, findOpenCodeModel(probeResult.models, req.model));
+    const [slug = req.model, explicitVariant] = req.model.split("#");
+    const variant = explicitVariant ??
+      (req.reasoningEffort === "default" ? undefined : req.reasoningEffort);
+    const model = variant && runFlags.variant === "selector" ? `${slug}#${variant}` : slug;
+    const args: string[] = ["run", "--format", "json", "--model", model];
+    if (variant && runFlags.variant === "flag") args.push("--variant", variant);
+    if (runFlags.auto) args.push("--auto");
     if (req.backendThreadId) {
       args.push("--session", req.backendThreadId);
     }

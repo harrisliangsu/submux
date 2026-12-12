@@ -1,3 +1,4 @@
+import { checkBackendInstance } from "../shared/backend-instance.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -522,6 +523,7 @@ export class GrokCliAdapter implements BackendAdapter {
     }
 
     const probeResult = await this.probe();
+    checkBackendInstance(req.backendInstance, probeResult);
     if (!probeResult.available || !probeResult.binaryPath) {
       throw new SubmuxError(
         "BACKEND_UNAVAILABLE",

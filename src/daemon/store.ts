@@ -307,11 +307,7 @@ export class RunStore {
     ensureDirSync(this.eventsDir);
 
     this.loadStateFromDisk();
-
-    if (options.recoverOnLoad !== false) {
-      const recovered = this.recoverStaleRuns();
-      this.recoveredStaleRunIds.push(...recovered.map((r) => r.runId));
-    }
+    if (options.recoverOnLoad !== false) this.recoverStaleRuns();
   }
 
   public getRecoveredStaleRunIds(): string[] {
@@ -449,6 +445,7 @@ export class RunStore {
 
     if (marked.length > 0) {
       this.persistStateToDisk();
+      this.recoveredStaleRunIds.push(...marked.map((r) => r.runId));
     }
 
     return marked;
@@ -1262,6 +1259,27 @@ export class RunStore {
     return (step?.runIds.length ?? 0) + 1;
   }
 
+  public findSubmission(key: string): RunRecord | undefined {
+    for (const run of this.runs.values()) {
+      if (run.requestFingerprint?.key === key) return cloneRecord(run);
+    }
+    return undefined;
+  }
+
+  /** Queueing a different target can change session.backend before a previous turn finishes. */
+  public findBackendThread(target: Pick<RunRecord, "sessionId" | "workspaceKey" | "backend" | "backendInstance">): string | undefined {
+    const session = this.sessions.get(target.sessionId);
+    if (!session) return undefined;
+    for (let i = session.runIds.length - 1; i >= 0; i--) {
+      const run = this.runs.get(session.runIds[i]!);
+      if (run?.backendThreadId && run.backend === target.backend &&
+          run.workspaceKey === target.workspaceKey && run.backendInstance === target.backendInstance) {
+        return run.backendThreadId;
+      }
+    }
+    return undefined;
+  }
+
   public createRun(
     record: RunRecord,
     opts?: { usedInheritedStepWritePaths?: boolean }
@@ -1282,6 +1300,7 @@ export class RunStore {
         cwd: validated.cwd,
         workspaceKey: validated.workspaceKey,
         backend: validated.backend,
+        backendThreadId: validated.backendThreadId ?? this.findBackendThread(validated),
         ...(validated.profileId ? { profileId: validated.profileId } : {}),
         runIds: [...existingSession.runIds, validated.runId],
         latestRunId: validated.runId
@@ -1347,7 +1366,9 @@ export class RunStore {
       const updatedSession: SessionRecord = {
         ...session,
         updatedAt: nowIso,
-        ...(next.backendThreadId ? { backendThreadId: next.backendThreadId } : {})
+        ...(patch.backendThreadId
+          ? { backendThreadId: this.findBackendThread(this.runs.get(session.latestRunId) ?? next) }
+          : {})
       };
       this.sessions.set(session.sessionId, updatedSession);
     }

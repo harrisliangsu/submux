@@ -1,3 +1,4 @@
+import { checkBackendInstance } from "../shared/backend-instance.js";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -679,6 +680,7 @@ export class CodexCliAdapter implements BackendAdapter {
     }
 
     const probeResult = await this.probe();
+    checkBackendInstance(req.backendInstance, probeResult);
     if (!probeResult.available || !probeResult.binaryPath) {
       throw new SubmuxError(
         "BACKEND_UNAVAILABLE",

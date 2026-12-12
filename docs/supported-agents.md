@@ -29,6 +29,16 @@
 
 ---
 
+## OpenCode and Kimi reasoning effort
+
+`reasoningEffort: "default"` keeps the CLI's own settings for the selected model or session. It makes no claim about the amount of reasoning performed. If an older profile specifies an unsupported effort, choose `default` or an effort listed by the current probe. Unsupported choices return `INVALID_REASONING_EFFORT` before the prompt is sent.
+
+- [Kimi Code prompt mode](https://moonshotai.github.io/kimi-code/en/reference/kimi-command) selects the configured alias with `-m`. The adapter advertises only `default`, including for models that support thinking.
+- [OpenCode model selectors](https://opencode.ai/docs/models/#variants) use `--model provider/model#variant` when `run --help` advertises this syntax and `models` lists the variant for that model. Plain model IDs offer `default`. A configured `provider/model#high` keeps its listed variant with either `default` or `high`. A conflicting effort is rejected.
+- On [OpenCode versions with `--variant`](https://opencode.ai/v1/docs/cli/#run), the adapter also checks `models --verbose` for enabled variants and passes the selected name as a separate flag. Missing or incomplete metadata leaves plain models usable at `default`. The adapter adds `--auto` only when run help lists it.
+
+---
+
 ## Live Verification Matrix (`v0.7.2`)
 
 Every authenticated Phase 1 adapter was verified end-to-end against real installed CLIs for **Turn 1 execution**, **2-turn session `resume`** (exact secret-token recall via `backendThreadId`), and **mid-flight `cancel`** (`AbortController` termination + zero lingering child PIDs after `600ms`):

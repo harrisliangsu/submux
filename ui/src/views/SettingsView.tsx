@@ -410,7 +410,7 @@ export function SettingsView({
             )}
           </div>
           <code className="smx-code-block" style={{ padding: "6px 8px" }}>
-            npx submux ui
+            submux ui
           </code>
         </div>
 

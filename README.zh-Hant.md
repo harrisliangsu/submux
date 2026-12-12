@@ -45,19 +45,21 @@
 
 ---
 
-## 快速上手（一行指令即可使用）
+## 快速上手
 
 需要 **Node.js 22 或更新版本**。
 
-```bash
-# 1. 連接宿主 Agent（antigravity | codex | kimi | grok | opencode | all；可加 --dry-run 預覽）
-npx -y submux init --target all
+全域安裝一次，再依需求連接各宿主。
 
-# 2. 環境檢查並開啟本地 Web 控制台
-npx -y submux doctor && npx -y submux ui
+```bash
+npm install -g submux
+# antigravity | codex | kimi | grok | opencode | all
+submux init --target codex
+submux doctor --hosts-only
+submux ui
 ```
 
-亦可全域安裝：`npm i -g submux`，之後直接執行 `submux init --target all` 與 `submux ui`。
+只需 MCP 可加 `--no-skill`，預覽加 `--dry-run`。升級時依序執行 `npm install -g submux@latest` 和 `submux update`。也可直接用 `npx -y submux init --target codex` 連接。
 
 完整多宿主設定指南請見 [docs/host-setup.md](docs/host-setup.md)（英文）。
 

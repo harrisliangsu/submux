@@ -7,11 +7,12 @@ import {
   classifyTask,
   type TaskClassificationResult
 } from "./decision-engine.js";
-import { clampPermission, resolveRunPolicy, type ResolvedRunPolicy } from "./policy.js";
+import { clampPermission, findProbedModel, resolveRunPolicy, type ResolvedRunPolicy } from "./policy.js";
 import { collectRepoFacts } from "./repo-facts.js";
 import {
   buildSmartCandidatePool,
   inferModelVendor,
+  type EvaluatedModelCandidate,
   type ModelVendorId
 } from "../shared/candidate-pool.js";
 import {
@@ -386,6 +387,14 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
   // Collect eligible backends & candidates through the 3-layer Candidate Pool Governance engine
   // (Agent switch × Provider Top-N × Effort Pareto Pruning).
   const allProbesRecord = input.getAllBackendProbes?.();
+  const pinned = config.defaults.allowCallerOverride ? request.model : undefined;
+  const matchesPin = (backend: string, model: string) =>
+    model === pinned || (backend === "opencode" && !!pinned?.startsWith(model + "#"));
+  // An explicit selection may name a model outside the automatic ranking.
+  // Keep manual exclusions, disabled agents and permission limits in force.
+  const includeCandidate = (candidate: EvaluatedModelCandidate) =>
+    candidate.eligible || (matchesPin(candidate.backend, candidate.slug) &&
+      ["excluded_unverified", "excluded_not_top_n", "excluded_superseded_gen"].includes(candidate.status));
   const candidateModelSpecs: Array<{
     backend: string;
     slug: string;
@@ -441,7 +450,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       maxAllowedPermRank
     });
 
-    for (const cand of pool.eligibleCandidates) {
+    for (const cand of pool.candidates.filter(includeCandidate)) {
       const probe = allProbesRecord[cand.backend];
       candidateModelSpecs.push({
         backend: cand.backend,
@@ -482,7 +491,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       lookupOverride,
       maxAllowedPermRank
     });
-    for (const cand of pool.eligibleCandidates) {
+    for (const cand of pool.candidates.filter(includeCandidate)) {
       candidateModelSpecs.push({
         backend: defaultBackend,
         slug: cand.slug,
@@ -587,15 +596,23 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
       getReasoningEffortRank(a.reasoningEffort) - getReasoningEffortRank(b.reasoningEffort)
   );
 
-  const winner = scored[0]!;
+  // If an explicit model is allowed, choose among providers that actually carry it.
+  // An explicit variant on OpenCode uses the base entry for scoring.
+  const matching = pinned ? scored.filter(c => matchesPin(c.backend, c.model)) : scored;
+  if (pinned && !matching.length && (allProbesRecord || getBackendProbe)) {
+    throw new SubmuxError("INVALID_MODEL", `No eligible backend offers '${pinned}'.`, 400, { model: pinned });
+  }
+  const winner = (pinned && request.reasoningEffort
+    ? matching.find(c => c.reasoningEffort === request.reasoningEffort) : undefined)
+    ?? matching[0] ?? scored[0]!;
   const backend = winner.backend;
   const probe = allProbesRecord?.[backend] ?? getBackendProbe?.(backend);
   let selectedModel = winner.model;
   let selectedEffort = winner.reasoningEffort;
 
-  const callerOverrodeModel = request.model !== undefined && request.model !== selectedModel;
+  const callerOverrodeModel = request.model !== undefined && request.model !== scored[0]!.model;
   const callerOverrodeEffort =
-    request.reasoningEffort !== undefined && request.reasoningEffort !== selectedEffort;
+    request.reasoningEffort !== undefined && request.reasoningEffort !== scored[0]!.reasoningEffort;
 
   if (!config.defaults.allowCallerOverride) {
     if (callerOverrodeModel) {
@@ -621,7 +638,7 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
 
   // Re-validate final (model, effort) against live probe (Invariant 6).
   if (probe && probe.models.length > 0) {
-    const modelInfo = probe.models.find((m) => m.slug === selectedModel);
+    const modelInfo = findProbedModel(probe, selectedModel);
     if (!modelInfo) {
       throw new SubmuxError(
         "INVALID_MODEL",
@@ -630,15 +647,18 @@ export async function routeAutoTask(input: RouteAutoTaskInput): Promise<Resolved
         { backend, model: selectedModel }
       );
     }
+    if (backend === "opencode" && selectedModel.includes("#") && !request.reasoningEffort) {
+      selectedEffort = selectedModel.split("#")[1]!;
+    }
     if (
       modelInfo.supportedReasoningEfforts.length > 0 &&
       !modelInfo.supportedReasoningEfforts.includes(selectedEffort)
     ) {
       throw new SubmuxError(
         "INVALID_REASONING_EFFORT",
-        `Reasoning effort '${selectedEffort}' is not supported by model '${selectedModel}'.`,
+        `Reasoning effort '${selectedEffort}' is not supported by model '${selectedModel}'. Available: ${modelInfo.supportedReasoningEfforts.join(", ")}.`,
         400,
-        { backend, model: selectedModel, reasoningEffort: selectedEffort }
+        { backend, model: selectedModel, reasoningEffort: selectedEffort, supportedReasoningEfforts: modelInfo.supportedReasoningEfforts }
       );
     }
   }

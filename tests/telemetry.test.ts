@@ -2,8 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { CapabilityCatalog } from "../src/daemon/capability-catalog.js";
+import { runRoutingReplay } from "../src/daemon/replay.js";
+import { RunScheduler } from "../src/daemon/scheduler.js";
 import { RunStore } from "../src/daemon/store.js";
 import { TelemetryLedger } from "../src/daemon/telemetry.js";
+import { buildEmpiricalIndex, computeEmpiricalDelta } from "../src/shared/routing-score.js";
+import { createDefaultConfig } from "../src/shared/schema.js";
 import type { RunRecord } from "../src/shared/types.js";
 
 const tempDirs: string[] = [];
@@ -193,6 +198,124 @@ describe("TelemetryLedger", () => {
     const recent = ledger.listRecent(10);
     expect(recent).toHaveLength(3);
     expect(recent.find((r) => r.runId === "run_a")?.feedback?.tags).toEqual(["too_slow"]);
+  });
+
+  it("retains queue outcomes and feedback without changing model calibration or replay", async () => {
+    const dir = makeTempDir();
+    const ledger = new TelemetryLedger(dir);
+    const calibration = () => {
+      const index = buildEmpiricalIndex(ledger.getSummary(), ledger.listRecent());
+      const [entry] = index.values();
+      return computeEmpiricalDelta(entry, 1, "balanced");
+    };
+    ledger.recordRunOutcome(makeRunRecord());
+    const baseline = ledger.getSummary().byModelEffort;
+    const delta = calibration();
+
+    const cancelled = makeRunRecord({
+      runId: "cancelled",
+      status: "cancelled",
+      startedAt: undefined,
+      timing: { queuedMs: 700, totalMs: 700 },
+      usage: undefined,
+      activity: undefined
+    });
+    ledger.recordRunOutcome(cancelled);
+    ledger.recordFeedback(cancelled, {
+      rating: "negative",
+      tags: ["too_slow"],
+      submittedAt: new Date().toISOString()
+    });
+    ledger.recordRunOutcome({
+      ...cancelled,
+      runId: "interrupted",
+      status: "stale",
+      timing: undefined
+    });
+
+    expect(calibration()).toEqual(delta);
+    expect(ledger.getSummary()).toMatchObject({
+      totalRuns: 3,
+      unstartedRuns: 2,
+      completedRuns: 1,
+      successRate: 0.3333,
+      negativeFeedback: 1,
+      byModelEffort: baseline
+    });
+    expect(ledger.listRecent()).toHaveLength(3);
+    expect(ledger.listRecent().find((r) => r.runId === "cancelled")).toMatchObject({
+      executionStarted: false,
+      feedback: { tags: ["too_slow"] }
+    });
+    const replay = await runRoutingReplay({
+      config: createDefaultConfig(),
+      catalog: new CapabilityCatalog(dir),
+      telemetrySummary: ledger.getSummary(),
+      telemetryRecords: ledger.listRecent()
+    });
+    expect(replay.historical.negativeRuns).toBe(0);
+  });
+
+  it("excludes pre-dispatch failures even if feedback is the only surviving record", () => {
+    const dir = makeTempDir();
+    const ledger = new TelemetryLedger(dir);
+    const config = createDefaultConfig();
+    const scheduler = new RunScheduler({
+      store: new RunStore({ dataDir: dir }),
+      telemetry: ledger,
+      config: { ...config, enabled: false },
+      executor: async () => ({ resultText: "unexpected execution" })
+    });
+    const { run } = scheduler.enqueue({
+      prompt: "example", cwd: dir, backend: "codex", profileId: "coding",
+      model: "sample", reasoningEffort: "high", permission: "read-only"
+    });
+    config.profiles.find((p) => p.id === "coding")!.enabled = false;
+    scheduler.updateConfig(config);
+    expect(ledger.listRecent()[0]).toMatchObject({
+      status: "failed", errorCode: "PROFILE_DISABLED", executionStarted: false
+    });
+
+    ledger.reset();
+    scheduler.submitFeedback(run.runId, { rating: "negative", tags: ["wrong_model"] });
+    expect(ledger.getSummary()).toMatchObject({
+      totalRuns: 1, unstartedRuns: 1, negativeFeedback: 1, byModelEffort: []
+    });
+  });
+
+  it("keeps historical execution samples, including 0ms runs, while excluding queued cancellations and crashes", () => {
+    const ledger = new TelemetryLedger(makeTempDir());
+    const records = [
+      { status: "cancelled", timing: { queuedMs: 7, totalMs: 7 } },
+      { status: "stale", errorCode: "STALE_AFTER_CRASH" },
+      { status: "completed" },
+      { status: "failed" },
+      { status: "timed_out" },
+      { status: "cancelled", timing: { queuedMs: 7, runningMs: 0, totalMs: 7 } },
+      { status: "stale", errorCode: "STALE_AFTER_CRASH", timing: { queuedMs: 0 } }
+    ];
+    const lines = records.map((record, i) => JSON.stringify({
+      schemaVersion: 1,
+      recordedAt: new Date().toISOString(),
+      kind: "run_outcome",
+      runId: `old_${i}`,
+      sessionId: "session",
+      turnIndex: i + 1,
+      backend: "codex",
+      model: "sample",
+      reasoningEffort: "high",
+      permission: "read-only",
+      ...record
+    }));
+    fs.writeFileSync(ledger.filePath, lines.join("\n") + "\n");
+    expect(ledger.getSummary()).toMatchObject({
+      totalRuns: 7,
+      unstartedRuns: 2,
+      byModelEffort: [{
+        totalRuns: 5, completedRuns: 1, failedRuns: 2, cancelledRuns: 1, timedOutRuns: 1,
+        medianRunningMs: 0, successRate: 0.2
+      }]
+    });
   });
 
   it("ignores corrupt NDJSON lines gracefully and resets cleanly", () => {

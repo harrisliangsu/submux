@@ -632,6 +632,31 @@ describe("Smart auto router, hostRole, route simulator, telemetry calibration & 
     );
   });
 
+  it("honors an explicit variant on another eligible backend and marks the override", async () => {
+    const cwd = makeTempDir();
+    const config = createDefaultConfig();
+    config.defaults.allowCallerOverride = true;
+    const catalog = new CapabilityCatalog(cwd);
+    const codex = makeRichCodexProbe();
+    const opencode: BackendProbeResult = {
+      ...codex, backend: "opencode", supportedPermissions: ["workspace-write"],
+      models: [{ slug: "test/code", supportedReasoningEfforts: ["default", "high"] }]
+    };
+    const base = { config, catalog, getAllBackendProbes: () => ({ codex, opencode }) };
+    const request = { prompt: "implement a new feature", cwd, taskScenario: "coding" as const };
+    expect((await routeAutoTask({ ...base, request })).backend).toBe("codex");
+    const pinned = { ...request, model: "test/code#high" };
+    await expect(routeAutoTask({ ...base, request: pinned })).resolves.toMatchObject({
+      backend: "opencode", model: pinned.model, reasoningEffort: "high",
+      decision: { callerOverrodeModel: true }
+    });
+    await expect(routeAutoTask({ ...base, request: { ...pinned, reasoningEffort: "low" } }))
+      .rejects.toMatchObject({ code: "INVALID_REASONING_EFFORT" });
+    config.routing.disabledBackends = ["opencode"];
+    await expect(routeAutoTask({ ...base, request: pinned }))
+      .rejects.toMatchObject({ code: "INVALID_MODEL" });
+  });
+
   it("routes distinct tasks to optimal (model, reasoningEffort) and enforces read-only isolation for review/research", async () => {
     const dir = makeTempDir();
     const catalog = new CapabilityCatalog(dir);

@@ -83,37 +83,37 @@ export function writeFileIdempotent(
   };
 }
 
+function record(value: unknown): Record<string, unknown> {
+  if (value === undefined) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Expected a JSON object. Refusing to overwrite the host configuration.");
+  }
+  return value as Record<string, unknown>;
+}
+
 export function mergeJsonMcpServer(
   filePath: string,
   entry: Record<string, unknown>,
-  opts: { dryRun?: boolean; mode?: number } = {}
+  opts: { dryRun?: boolean; mode?: number; openCode?: boolean } = {}
 ): InitFileAction {
-  let root: Record<string, unknown> = {};
-  if (fs.existsSync(filePath)) {
-    const raw = fs.readFileSync(filePath, "utf8").trim();
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error(`Expected JSON object in ${filePath}; refusing to overwrite.`);
-      }
-      root = parsed as Record<string, unknown>;
-    }
+  const raw = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8").trim() : "";
+  let root: Record<string, unknown>;
+  try {
+    root = raw ? record(JSON.parse(raw)) : {};
+  } catch {
+    throw new Error("Invalid JSON host configuration. Refusing to overwrite it.");
   }
-
-  const existingServers =
-    root.mcpServers && typeof root.mcpServers === "object" && !Array.isArray(root.mcpServers)
-      ? (root.mcpServers as Record<string, unknown>)
-      : {};
-
-  const merged: Record<string, unknown> = {
-    ...root,
-    mcpServers: {
-      ...existingServers,
-      submux: entry
-    }
-  };
-
-  return writeFileIdempotent(filePath, `${JSON.stringify(merged, null, 2)}\n`, opts);
+  const before = JSON.stringify(root);
+  let servers: Record<string, unknown>;
+  if (opts.openCode) {
+    const mcp = root.mcp = record(root.mcp);
+    servers = Object.hasOwn(mcp, "submux") ? mcp : (mcp.servers = record(mcp.servers));
+  } else {
+    servers = root.mcpServers = record(root.mcpServers);
+  }
+  servers.submux = { ...record(servers.submux), ...entry };
+  if (before === JSON.stringify(root)) return { path: filePath, action: "unchanged" };
+  return writeFileIdempotent(filePath, JSON.stringify(root, null, 2) + "\n", opts);
 }
 
 /**
@@ -130,34 +130,26 @@ export function mergeCodexTomlMcpServer(
     `args = [${mcpCommand.args.map((a) => JSON.stringify(a)).join(", ")}]`
   ];
 
-  const normalized = existingToml.replace(/\r\n/g, "\n");
-  if (!normalized.trim()) {
-    return `${sectionLines.join("\n")}\n`;
+  const eol = existingToml.includes("\r\n") ? "\r\n" : "\n";
+  const lines = existingToml.split(eol);
+  const start = lines.findIndex((line) => /^\s*\[mcp_servers\.submux\]\s*(?:#.*)?$/.test(line));
+  if (start === -1) {
+    const prefix = existingToml && !existingToml.endsWith(eol) ? existingToml + eol : existingToml;
+    return prefix + (prefix ? eol : "") + sectionLines.join(eol) + eol;
   }
-
-  const lines = normalized.split("\n");
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
+  // Only the two generated launch values are ours. Keep comments, extra
+  // server settings, nested tables and the original line endings intact.
+  for (let i = start + 1; i < lines.length && !/^\s*\[/.test(lines[i]!); i++) {
+    const field = /^(\s*(command|args)\s*=\s*)(.*?["\]])(\s*(?:#.*)?)$/.exec(lines[i]!);
+    if (!field) continue;
+    const value = field[2] === "command" ? mcpCommand.command : mcpCommand.args;
+    if (JSON.stringify(JSON.parse(field[3]!)) === JSON.stringify(value)) continue;
+    const formatted = Array.isArray(value)
+      ? `[${value.map((arg) => JSON.stringify(arg)).join(", ")}]`
+      : JSON.stringify(value);
+    lines[i] = field[1] + formatted + field[4];
   }
-
-  const headerRegex = /^\s*\[mcp_servers\.submux\]\s*(?:#.*)?$/;
-  const anyTableRegex = /^\s*\[[^\]]+\]\s*(?:#.*)?$/;
-
-  const startIdx = lines.findIndex((line) => headerRegex.test(line));
-  if (startIdx !== -1) {
-    let endIdx = startIdx + 1;
-    while (endIdx < lines.length && !anyTableRegex.test(lines[endIdx]!)) {
-      endIdx++;
-    }
-    const hadTrailingBlank = endIdx < lines.length && lines[endIdx - 1]?.trim() === "";
-    const replacement = hadTrailingBlank ? [...sectionLines, ""] : sectionLines;
-    const nextLines = [...lines.slice(0, startIdx), ...replacement, ...lines.slice(endIdx)];
-    return `${nextLines.join("\n")}\n`;
-  }
-
-  const needsSpacer = lines.length > 0 && lines[lines.length - 1]?.trim() !== "";
-  const nextLines = needsSpacer ? [...lines, "", ...sectionLines] : [...lines, ...sectionLines];
-  return `${nextLines.join("\n")}\n`;
+  return lines.join(eol);
 }
 
 export function mergeOpenCodeMcpServer(
@@ -165,38 +157,8 @@ export function mergeOpenCodeMcpServer(
   mcpCommand: McpCommandSpec,
   opts: { dryRun?: boolean; mode?: number } = {}
 ): InitFileAction {
-  let root: Record<string, unknown> = {};
-  if (fs.existsSync(filePath)) {
-    const raw = fs.readFileSync(filePath, "utf8").trim();
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error(`Expected JSON object in ${filePath}`);
-      }
-      root = parsed as Record<string, unknown>;
-    }
-  }
-
-  const existingMcp =
-    root.mcp && typeof root.mcp === "object" && !Array.isArray(root.mcp)
-      ? ({ ...(root.mcp as Record<string, unknown>) } as Record<string, unknown>)
-      : {};
-  const existingServers =
-    existingMcp.servers &&
-    typeof existingMcp.servers === "object" &&
-    !Array.isArray(existingMcp.servers)
-      ? ({ ...(existingMcp.servers as Record<string, unknown>) } as Record<string, unknown>)
-      : {};
-
-  existingServers.submux = {
+  return mergeJsonMcpServer(filePath, {
     type: "local",
     command: [mcpCommand.command, ...mcpCommand.args]
-  };
-  existingMcp.servers = existingServers;
-
-  const nextObj: Record<string, unknown> = {
-    ...root,
-    mcp: existingMcp
-  };
-  return writeFileIdempotent(filePath, `${JSON.stringify(nextObj, null, 2)}\n`, opts);
+  }, { ...opts, openCode: true });
 }

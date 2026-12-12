@@ -1,4 +1,8 @@
+import { backendInstance } from "../shared/backend-instance.js";
 import crypto from "node:crypto";
+import { lookupModelOverride } from "../shared/candidate-pool.js";
+import { PERMISSION_LEVELS } from "../shared/schema.js";
+import { clampPermission } from "./policy.js";
 import { terminateProcessGroup } from "./process-kill.js";
 import { MAX_PLAN_STEPS, type RunStore } from "./store.js";
 import type { TelemetryLedger } from "./telemetry.js";
@@ -14,6 +18,7 @@ import {
   SubmuxError,
   isTerminalRunStatus,
   requiresWriteLock,
+  type BackendProbeResult,
   type DaemonSnapshot,
   type PermissionLevel,
   type PlanRecord,
@@ -37,6 +42,7 @@ import {
 } from "../shared/types.js";
 
 export interface EnqueueSchedulerInput {
+  requestFingerprint?: RunRecord["requestFingerprint"];
   prompt: string;
   cwd: string;
   workspaceKey?: string;
@@ -83,6 +89,7 @@ export interface CancelResult {
 }
 
 export interface RunSchedulerOptions {
+  getBackendProbe?: (backend: string) => BackendProbeResult | undefined;
   store: RunStore;
   config: SubmuxConfig;
   executor: RunExecutor;
@@ -92,6 +99,7 @@ export interface RunSchedulerOptions {
 }
 
 interface QueuedEntry {
+  backendInstance?: string;
   runId: string;
   sessionId: string;
   turnIndex: number;
@@ -144,6 +152,7 @@ function generateId(prefix: string): string {
 }
 
 export class RunScheduler {
+  private readonly getBackendProbe?: RunSchedulerOptions["getBackendProbe"];
   private readonly store: RunStore;
   private config: SubmuxConfig;
   private readonly executor: RunExecutor;
@@ -160,6 +169,7 @@ export class RunScheduler {
   private readonly listeners = new Set<(notification: SchedulerNotification) => void>();
 
   constructor(options: RunSchedulerOptions) {
+    this.getBackendProbe = options.getBackendProbe;
     this.store = options.store;
     this.config = options.config;
     this.executor = options.executor;
@@ -287,7 +297,10 @@ export class RunScheduler {
     const enqueuedAtMs = Date.now();
     const enqueuedAt = new Date(enqueuedAtMs).toISOString();
 
+    const instance = backendInstance(this.getBackendProbe?.(input.backend));
     const record: RunRecord = {
+      ...(input.requestFingerprint ? { requestFingerprint: input.requestFingerprint } : {}),
+      ...(instance ? { backendInstance: instance } : {}),
       runId,
       sessionId,
       turnIndex,
@@ -320,6 +333,7 @@ export class RunScheduler {
     });
 
     const entry: QueuedEntry = {
+      ...(instance ? { backendInstance: instance } : {}),
       runId,
       sessionId,
       turnIndex,
@@ -414,7 +428,7 @@ export class RunScheduler {
     // Dequeue all doomed queued runs synchronously FIRST (with pump deferred) so
     // terminating an active running step never dispatches a doomed queued step into a freed slot.
     for (const runId of obsoleteRunIds) {
-      const syncQueued = this.cancelQueuedRunSync(runId, { deferPump: true });
+      const syncQueued = this.finishQueuedRunSync(runId, { deferPump: true });
       if (syncQueued) {
         cancelledQueuedAny = true;
         if (syncQueued.cancelled) {
@@ -684,9 +698,9 @@ export class RunScheduler {
     });
   }
 
-  private cancelQueuedRunSync(
+  private finishQueuedRunSync(
     runId: string,
-    opts?: { deferPump?: boolean }
+    opts?: { deferPump?: boolean; failure?: SubmuxError }
   ): CancelResult | undefined {
     const queueIndex = this.queue.findIndex((item) => item.runId === runId);
     if (queueIndex === -1) {
@@ -702,14 +716,16 @@ export class RunScheduler {
       queuedMs,
       totalMs: queuedMs
     };
+    const errorCode = opts?.failure?.code ?? "CANCELLED";
+    const errorMessage = opts?.failure?.message ?? "Run cancelled while queued.";
     const updated = this.store.updateRun(runId, {
-      status: "cancelled",
+      status: opts?.failure ? "failed" : "cancelled",
       finishedAt,
       queuePosition: undefined,
       waitReason: undefined,
       timing,
-      errorCode: "CANCELLED",
-      errorMessage: "Run cancelled while queued."
+      errorCode,
+      errorMessage
     });
     try {
       this.telemetry?.recordRunOutcome(updated);
@@ -718,8 +734,8 @@ export class RunScheduler {
     }
     const ev = this.store.appendEvent(runId, {
       type: "error",
-      message: "Run cancelled while queued.",
-      data: { code: "CANCELLED", phase: "queued" }
+      message: errorMessage,
+      data: { code: errorCode, phase: "queued" }
     });
 
     this.notify({
@@ -742,7 +758,7 @@ export class RunScheduler {
       this.pump();
     }
 
-    return { run: updated, cancelled: true, alreadyTerminal: false };
+    return { run: updated, cancelled: !opts?.failure, alreadyTerminal: false };
   }
 
   /**
@@ -753,7 +769,7 @@ export class RunScheduler {
     this.onActivity?.();
 
     // 1. Queued run: atomic synchronous dequeue -> 0 execution starts guaranteed.
-    const queuedCancelled = this.cancelQueuedRunSync(runId);
+    const queuedCancelled = this.finishQueuedRunSync(runId);
     if (queuedCancelled) {
       return queuedCancelled;
     }
@@ -787,10 +803,66 @@ export class RunScheduler {
   public async cancelAllActive(): Promise<void> {
     const queuedIds = this.queue.map((q) => q.runId);
     for (const runId of queuedIds) {
-      await this.cancel(runId);
+      this.finishQueuedRunSync(runId, { deferPump: true });
     }
     const runningIds = Array.from(this.running.keys());
     await Promise.all(runningIds.map((runId) => this.cancel(runId)));
+  }
+
+  /** Recheck restrictions only. A queued turn may never gain permission or change target. */
+  private revalidateQueuedTurn(entry: QueuedEntry): void {
+    const profile = this.config.profiles.find(p => p.id === entry.profileId);
+    if (entry.profileId && (!profile?.enabled || profile.backend !== entry.backend)) {
+      throw new SubmuxError("PROFILE_DISABLED", `Rule '${entry.profileId}' was disabled, removed or reassigned while queued.`, 403);
+    }
+    const decision = entry.routingDecision;
+    const probe = this.getBackendProbe?.(entry.backend);
+    if (probe && (!probe.available || probe.status === "unauthenticated" ||
+        backendInstance(probe) !== entry.backendInstance)) {
+      throw new SubmuxError("BACKEND_UNAVAILABLE", `Backend '${entry.backend}' is unavailable or changed while queued.`, 503);
+    }
+    if (decision && !profile && decision.source !== "explicit") {
+      const routing = this.config.routing;
+      if (routing.disabledBackends.some(id => id.toLowerCase() === entry.backend.toLowerCase())) {
+        throw new SubmuxError("BACKEND_UNAVAILABLE", `Backend '${entry.backend}' was disabled for smart routing.`, 503);
+      }
+      const model = entry.backend === "opencode" ? entry.model.split("#")[0]! : entry.model;
+      const override = lookupModelOverride(model, routing.modelOverrides);
+      if (override?.disabledForAuto) {
+        throw new SubmuxError("INVALID_MODEL", `Model '${entry.model}' was disabled for smart routing.`);
+      }
+    }
+    if (!this.config.defaults.allowCallerOverride && (decision?.callerOverrodeModel || decision?.callerOverrodeEffort)) {
+      throw new SubmuxError("CALLER_OVERRIDE_DISABLED", "Caller overrides were disabled while queued.", 403);
+    }
+    const permission = clampPermission({
+      requested: entry.permission,
+      profilePermission: profile?.permission ?? entry.permission,
+      permissionCeiling: this.config.defaults.permissionCeiling,
+      supportedPermissions: probe?.supportedPermissions ?? PERMISSION_LEVELS
+    });
+    if (permission === entry.permission) return;
+    if (decision) {
+      entry.routingDecision = {
+        ...decision,
+        permissionClampedFrom: decision.permissionClampedFrom ?? entry.permission,
+        permissionClampedTo: permission,
+        reason: `Dispatch permission: ${permission}. ${decision.reason}`.slice(0, 500)
+      };
+    }
+    entry.permission = permission;
+    entry.requiresWriteLock = requiresWriteLock(permission);
+    if (!entry.requiresWriteLock) {
+      entry.writeLockClaim = resolveWriteLockClaim({
+        cwd: entry.cwd, workspaceKey: entry.workspaceKey, backend: entry.backend,
+        permission, platform: this.platform
+      });
+    }
+    this.store.updateRun(entry.runId, {
+      permission, routingDecision: entry.routingDecision,
+      lockMode: entry.writeLockClaim.lockMode,
+      scopeEnforcement: entry.writeLockClaim.scopeEnforcement
+    });
   }
 
   /**
@@ -819,6 +891,15 @@ export class RunScheduler {
           if (serializeWrites && candidate.requiresWriteLock) {
             blockedWriteClaims.push(candidate.writeLockClaim);
           }
+          continue;
+        }
+
+        try {
+          this.revalidateQueuedTurn(candidate);
+        } catch (err) {
+          if (!(err instanceof SubmuxError)) throw err;
+          this.finishQueuedRunSync(candidate.runId, { deferPump: true, failure: err });
+          i--;
           continue;
         }
 
@@ -1104,10 +1185,10 @@ export class RunScheduler {
 
     resetIdleTimer();
 
-    // Fetch latest session threadId right as execution starts (supports queued follow-ups).
-    const latestSession = this.store.getSession(entry.sessionId);
+    const threadId = this.store.findBackendThread(entry);
 
     const ctx: RunExecutionContext = {
+      ...(entry.backendInstance ? { backendInstance: entry.backendInstance } : {}),
       runId: entry.runId,
       sessionId: entry.sessionId,
       turnIndex: entry.turnIndex,
@@ -1121,9 +1202,7 @@ export class RunScheduler {
       ...(entry.writePaths ? { writePaths: entry.writePaths } : {}),
       lockMode: entry.writeLockClaim.lockMode,
       scopeEnforcement: entry.writeLockClaim.scopeEnforcement,
-      ...(latestSession?.backendThreadId
-        ? { backendThreadId: latestSession.backendThreadId }
-        : {}),
+      ...(threadId ? { backendThreadId: threadId } : {}),
       ...(entry.profileId !== undefined ? { profileId: entry.profileId } : {}),
       signal: abortController.signal,
       emitEvent: (ev) => {

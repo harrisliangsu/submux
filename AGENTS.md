@@ -57,8 +57,8 @@ Never bypass hooks or checks (`--no-verify`). After verified changes, rebuild `d
 
 ## 4. Current Facts (Verify in Code When Critical)
 
-- **Version**: `0.7.0` (Node.js ≥ 22, TypeScript ESM, Vitest).
-- **Agent CLI backends (9)**: `codex`, `claude`, `pi`, `omp`, `opencode`, `gemini`, `kimi`, `qwen`, `qoder` (`KNOWN_BACKENDS` in `src/shared/schema.ts`).
-- **Routing defaults**: `triggerMode = "auto"`, `routing.mode = "smart"`, `unmatchedPolicy = "smart"`, `strategy = "balanced"` (`economy | fast | balanced | quality | flagship`), `topModelsPerProvider = 2`, `pruneInferiorEfforts = true`, `disabledBackends = []`.
+- **Version**: see `package.json` (Node.js ≥ 22, TypeScript ESM, Vitest).
+- **Agent CLI backends (7)**: `agy`, `codex`, `kimi`, `grok`, `opencode`, `pi`, `qoder` (`KNOWN_BACKENDS` in `src/shared/schema.ts`).
+- **Routing defaults**: `triggerMode = "auto"`, `routing.mode = "smart"`, `unmatchedPolicy = "smart"`, `strategy = "balanced"` (`economy | fast | balanced | quality | flagship`), `topModelsPerProvider = 4`, `pruneInferiorEfforts = true`, `disabledBackends = []`.
 - **MCP surface**: 5 model-visible tools (`submux_status`, `submux_run`, `submux_wait`, `submux_cancel`, `submux_open_ui`), 14 app-only tools (`app_*`), 1 MCP App resource (`ui://submux/app.html`).
 - **Public repo hygiene**: Zero company-internal names, personal paths, credentials, or internal URLs anywhere in source, tests, screenshots, docs, or commit messages.

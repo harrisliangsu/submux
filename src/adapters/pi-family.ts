@@ -1,3 +1,4 @@
+import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -432,6 +433,7 @@ export class PiCliAdapter implements BackendAdapter {
       throw new SubmuxError("CANCELLED", "Run aborted before starting pi.", 499);
     }
     const probeResult = await this.probe();
+    checkBackendInstance(req.backendInstance, probeResult);
     if (!probeResult.available || !probeResult.binaryPath) {
       throw new SubmuxError(
         "BACKEND_UNAVAILABLE",

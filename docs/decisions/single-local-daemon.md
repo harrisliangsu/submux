@@ -1,6 +1,6 @@
 # ADR 001: Single Shared Local Daemon (`submuxd`)
 
-- **Status**: Accepted (`v0.1.0`, refined in `v0.4.0`)
+- **Status**: Accepted (`v0.1.0`, refined in `v0.4.0` and `v0.9.0`)
 - **Current doc**: [../ARCHITECTURE.md](../ARCHITECTURE.md)
 
 ## Context
@@ -16,8 +16,10 @@ If each stdio MCP server managed its own concurrency queue and workspace locks i
 
 Keep `submux mcp` as a **thin, stateless stdio proxy** and centralize all state, concurrency slots, workspace write locks, telemetry, and HTTP/SSE streaming inside a single on-demand local daemon (`submuxd`) bound strictly to `127.0.0.1` with a `0600` Bearer lockfile (`~/.submux/daemon.lock`).
 
-- `ensureDaemonRunning()` uses an exclusive startup lock (`daemon.lock.starting`) to prevent concurrent duplicate spawns.
+- `ensureDaemonRunning()` uses an exclusive startup lock (`daemon.starting.lock`) to prevent concurrent duplicate spawns.
 - `isDaemonVersionCompatible()` (`v0.4.0+`) compares semver `>=` so an older in-memory MCP process never kills or downgrades a newer running daemon.
+- Only the process holding the atomically published daemon lock loads persisted state and marks interrupted runs stale. A failed health check alone cannot establish that the owner has exited.
+- A newer launcher requests shutdown only if the owner advertises guarded shutdown. The owner rejects replacement while there are pending requests or active runs, including paused queues. During deferral the proxy skips persistent SSE and rechecks on its next request.
 - `IdleShutdownMonitor` exits `submuxd` cleanly after `idleExitMs` once no active/queued runs or SSE/MCP connections remain.
 
 ## Trade-offs

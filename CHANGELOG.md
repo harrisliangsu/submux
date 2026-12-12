@@ -4,6 +4,14 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.9.0
+
+- **Install once and connect individual hosts.** A global `submux init` now records absolute Node and package paths. Opt out of bundled guidance with `--no-skill`. Inspect registrations with `submux doctor --hosts-only`. After upgrading through npm, preview `submux update --dry-run` to refresh managed files while preserving custom commands, source links and local edits.
+- **Retry a submission safely.** An optional `requestId` on a single run returns the existing run for the same work, even after a restart. Protection lasts until its run record is cleared. Native session reuse checks workspace, backend and the observed CLI installation.
+- **Protect active work.** Upgrades defer for pending work or older daemons without guarded shutdown. Close older clients after work drains. Dispatch rechecks permissions and disabled routes. Console edits reject stale settings and keep changed rule or model drafts available to copy.
+- **Use supported model controls.** OpenCode passes discovered variants using the installed CLI syntax. Kimi exposes `default`. If a saved choice is unsupported, select a listed effort before retrying.
+- **Measure executed work.** Runs that never started remain in queue totals and no longer influence model calibration. The repository includes a paired comparison script for direct, native and submux task outcomes.
+
 ## 0.8.1
 
 - **Transactional Plan Sync, Batch Cancellation & Step Lifecycle Hardening.** Fixed subtle race and edge conditions across [`src/daemon/scheduler.ts`](src/daemon/scheduler.ts), [`src/daemon/server.ts`](src/daemon/server.ts), [`src/daemon/store.ts`](src/daemon/store.ts), and [`src/shared/schema.ts`](src/shared/schema.ts):

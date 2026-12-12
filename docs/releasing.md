@@ -20,7 +20,7 @@ Seven files carry the package version and must always match (verified automatica
 
 ## Release Checklist
 
-1. **Bump the version** in all four files above.
+1. **Bump the version** in all seven files above and the root entries in `package-lock.json`.
 2. **Write bilingual release notes before tagging**:
    - Add `## <version>` to [CHANGELOG.zh-CN.md](../CHANGELOG.zh-CN.md) (Simplified Chinese).
    - Add `## <version>` to [CHANGELOG.md](../CHANGELOG.md) (English).

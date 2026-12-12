@@ -30,6 +30,7 @@ import {
   parseQoderStreamJsonLine
 } from "../src/adapters/qoder-cli.js";
 import { createDefaultAdapterRegistry } from "../src/adapters/registry.js";
+import type { BackendAdapter } from "../src/adapters/types.js";
 import { routeAutoTask } from "../src/daemon/auto-router.js";
 import {
   CapabilityCatalog,
@@ -197,6 +198,9 @@ anthropic/claude-sonnet-4-6
     ]);
     expect(parsed.hasFreeModels).toBe(true);
     expect(parsed.providers).toEqual(["anthropic"]);
+    expect(parsed.models.map((model) => model.supportedReasoningEfforts)).toEqual([
+      ["default"], ["default"]
+    ]);
 
     expect(parseOpenCodeAuthList("OpenAI   OPENAI_API_KEY   environment\n")).toEqual(["OpenAI"]);
 
@@ -234,6 +238,7 @@ anthropic/claude-sonnet-4-6
     );
     expect(kimi.providers).toEqual(["kimi-code", "DeepSeek"]);
     expect(kimi.models[0]?.slug).toBe("kimi-code/k3.1-pro");
+    expect(kimi.models[0]?.supportedReasoningEfforts).toEqual(["default"]);
 
     const kimiEv = parseKimiJsonLine(
       JSON.stringify({ role: "meta", type: "session.resume_hint", session_id: "session_99" })
@@ -370,6 +375,145 @@ if (args[0] === "--list-models") { console.log("Please login first"); process.ex
     }).probe({ force: true });
     expect(qoderProbe.available).toBe(false);
     expect(qoderProbe.status).toBe("unauthenticated");
+  });
+});
+
+describe("Model effort selection in headless CLI runs", () => {
+  function fixture(backend: "opencode" | "kimi", runHelp = "--model provider/model#variant\n--auto") {
+    const dir = makeTempDir("submux-effort-");
+    const binaryPath = makeFakeCliScript(dir, backend, `
+import fs from "node:fs";
+const args = process.argv.slice(2);
+if (args[0] === "--version") console.log("1.0.0");
+else if (args[0] === "auth") console.log("No credentials configured");
+else if (args.join(" ") === "models --verbose") {
+  console.log("opencode/basic-free");
+  console.log(JSON.stringify({ variants: { low: { disabled: true }, high: {} } }, null, 2));
+  console.log("unknown/hidden");
+  console.log(JSON.stringify({ variants: { low: {} } }));
+  console.log("openrouter/vendor/agent");
+  console.log('{"variants": {"medium":');
+}
+else if (args[0] === "models" && process.env.RUN_HELP.includes("--variant")) {
+  console.log("opencode/basic-free\\nopenrouter/vendor/agent");
+}
+else if (args[0] === "models") console.log([
+  "opencode/basic-free",
+  "openrouter/vendor/agent",
+  "openrouter/vendor/agent#low",
+  "openrouter/vendor/agent#high",
+  "openrouter/vendor/agent#high"
+].join("\\n"));
+else if (args[0] === "provider") console.log(JSON.stringify({
+  providers: { vendor: {} },
+  models: { "vendor/alias": { model: "agent", capabilities: ["thinking"] } }
+}));
+else if (args.join(" ") === "run --help") console.log(process.env.RUN_HELP);
+else if (args[0] === "run" || args[0] === "-p") {
+  fs.appendFileSync("runs.jsonl", JSON.stringify(args) + "\\n");
+  console.log(JSON.stringify(args[0] === "run"
+    ? { type: "text", part: { text: "ok" } }
+    : { role: "assistant", content: "ok" }));
+} else process.exitCode = 1;
+`);
+    const Adapter = backend === "opencode" ? OpenCodeCliAdapter : KimiCliAdapter;
+    const env = { HOME: dir, PATH: process.env.PATH, RUN_HELP: runHelp };
+    const adapter: BackendAdapter = new Adapter({
+      binaryPath,
+      env,
+      enableLoginShellFallback: false
+    });
+    const run = (model: string, reasoningEffort: string, backendThreadId?: string, backendInstance?: string) =>
+      adapter.run({
+        cwd: dir, model, reasoningEffort, backendThreadId, backendInstance, permission: "workspace-write",
+        prompt: "test", sessionId: "session", runId: "run", turnIndex: backendThreadId ? 2 : 1
+      }, () => {}, new AbortController().signal);
+    const runs = (): string[][] => {
+      const log = path.join(dir, "runs.jsonl");
+      return fs.existsSync(log)
+        ? fs.readFileSync(log, "utf8").trim().split(/\r?\n/).map((line) => JSON.parse(line))
+        : [];
+    };
+    return { adapter, run, runs, env };
+  }
+
+  it.each([
+    ["kimi", "vendor/alias"],
+    ["opencode", "opencode/basic-free"]
+  ] as const)("rejects unsupported %s efforts before launch and preserves the default model", async (backend, model) => {
+    const { adapter, run, runs } = fixture(backend);
+    const probe = await adapter.probe();
+    expect(probe.supportedPermissions).not.toContain("read-only");
+    await expect(run(model, "high")).rejects.toMatchObject({
+      code: "INVALID_REASONING_EFFORT",
+      message: expect.stringContaining("default")
+    });
+    await expect(run("vendor/missing", "default")).rejects.toMatchObject({ code: "INVALID_MODEL" });
+    expect(runs()).toEqual([]);
+    await expect(run(model, "default", "resume-id")).resolves.toMatchObject({ resultText: "ok" });
+    expect(runs()).toEqual([backend === "kimi"
+      ? ["-p", "test", "--output-format", "stream-json", "-m", model, "--session", "resume-id"]
+      : ["run", "--format", "json", "--model", model, "--auto", "--session", "resume-id", "--", "test"]
+    ]);
+  });
+
+  it("passes each listed OpenCode variant exactly once and rejects conflicts", async () => {
+    const { adapter, run, runs } = fixture("opencode");
+    const model = "openrouter/vendor/agent";
+    const { models } = await adapter.probe();
+    expect(models).toHaveLength(2);
+    expect(models[1]).toMatchObject({ slug: model, supportedReasoningEfforts: ["default", "low", "high"] });
+    await run(model, "default");
+    await run(model, "low");
+    await expect(run(model, "high", "other-installation", "a".repeat(64)))
+      .rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
+    await run(model, "high", "resume-id");
+    await run(model + "#high", "default");
+    await run(model + "#high", "high");
+    await expect(run(model + "#high", "low")).rejects.toMatchObject({ code: "INVALID_REASONING_EFFORT" });
+    await expect(run(model + "#unknown", "default")).rejects.toMatchObject({ code: "INVALID_MODEL" });
+    await expect(run(model, "medium")).rejects.toMatchObject({ code: "INVALID_REASONING_EFFORT" });
+    expect(runs().map((args) => args[args.indexOf("--model") + 1])).toEqual([
+      model, model + "#low", model + "#high", model + "#high", model + "#high"
+    ]);
+    expect(runs()[2]).toContain("resume-id");
+  });
+
+  it("keeps the plain OpenCode model usable with older run help", async () => {
+    const { adapter, run, runs } = fixture("opencode", "--model provider/model");
+    const model = "openrouter/vendor/agent";
+    const { models } = await adapter.probe();
+    expect(models.map((entry) => entry.supportedReasoningEfforts)).toEqual([["default"], ["default"]]);
+    await expect(run(model, "high")).rejects.toMatchObject({ code: "INVALID_REASONING_EFFORT" });
+    await run(model, "default");
+    expect(runs()).toEqual([["run", "--format", "json", "--model", model, "--", "test"]]);
+  });
+
+  it("refreshes OpenCode flags with its catalog and rechecks queued effort choices", async () => {
+    const { adapter, env, run, runs } = fixture("opencode");
+    const model = "openrouter/vendor/agent";
+    const initial = await adapter.probe();
+    expect(initial).not.toHaveProperty("runFlags");
+    expect(initial.models[1]?.supportedReasoningEfforts).toContain("high");
+    env.RUN_HELP = "--model provider/model";
+    await adapter.probe({ force: true });
+    await expect(run(model, "high")).rejects.toMatchObject({ code: "INVALID_REASONING_EFFORT" });
+    expect(runs()).toEqual([]);
+  });
+
+  it("uses enabled variants from complete OpenCode v1 metadata and passes --variant", async () => {
+    const { adapter, run, runs } = fixture("opencode", "--model provider/model\n--variant string");
+    const model = "opencode/basic-free";
+    const { models } = await adapter.probe();
+    expect(models).toMatchObject([
+      { slug: model, supportedReasoningEfforts: ["default", "high"] },
+      { slug: "openrouter/vendor/agent", supportedReasoningEfforts: ["default"] }
+    ]);
+    await expect(run(model, "low")).rejects.toMatchObject({ code: "INVALID_REASONING_EFFORT" });
+    await run(model, "high");
+    await run(model + "#high", "default");
+    const command = ["run", "--format", "json", "--model", model, "--variant", "high", "--", "test"];
+    expect(runs()).toEqual([command, command]);
   });
 });
 
@@ -632,7 +776,8 @@ if (args[0] === "models") { setTimeout(() => {}, 5000); }
     );
     const agyTimeoutProbe = await new AgyCliAdapter({
       binaryPath: fakeAgyTimeout,
-      probeTimeoutMs: 700,
+      // Leave time for a cold Node launch on loaded workers. The model fixture sleeps for 5 s.
+      probeTimeoutMs: 2_000,
       enableLoginShellFallback: false
     }).probe({ force: true });
     expect(agyTimeoutProbe.available).toBe(false);

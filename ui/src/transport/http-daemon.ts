@@ -108,7 +108,7 @@ export class HttpDaemonTransport implements TransportAdapter {
     void runStream();
   }
 
-  private async request<T>(method: string, pathname: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, pathname: string, body?: unknown, configRevision?: string): Promise<T> {
     if (!this.token) {
       throw new Error("Missing daemon Bearer token.");
     }
@@ -118,6 +118,7 @@ export class HttpDaemonTransport implements TransportAdapter {
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
+    if (configRevision) headers["If-Match"] = `"${configRevision}"`;
 
     const res = await fetch(`${this.baseUrl}${pathname}`, {
       method,
@@ -165,8 +166,8 @@ export class HttpDaemonTransport implements TransportAdapter {
     };
   }
 
-  public async saveConfig(config: SubmuxConfig): Promise<SubmuxConfig> {
-    const res = await this.request<{ config: SubmuxConfig }>("PUT", "/api/config", config);
+  public async saveConfig(config: SubmuxConfig, configRevision?: string): Promise<SubmuxConfig> {
+    const res = await this.request<{ config: SubmuxConfig }>("PUT", "/api/config", config, configRevision);
     return res.config;
   }
 

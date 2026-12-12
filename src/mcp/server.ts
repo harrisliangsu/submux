@@ -21,6 +21,7 @@ import {
   PlanDeclarationInputSchema,
   PlanPatchInputSchema,
   ProfileIdSchema,
+  RequestIdSchema,
   SUBMUX_VERSION,
   SubmuxConfigSchema,
   TaskComplexitySchema,
@@ -780,6 +781,10 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             ...(preferredDecisionSkill ? { preferredDecisionSkill } : {})
           },
           delegationGuide,
+          ...(daemonClient.upgradeDeferred ? {
+            upgradeDeferred: true,
+            upgradeHint: "Let work finish and close older clients. Config saves and requestId need the upgraded daemon."
+          } : {}),
           defaults: {
             backend: snapshot.config.defaults.backend,
             model: snapshot.config.defaults.model,
@@ -817,6 +822,9 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .describe(
             "Operation mode: 'run' (default, dispatches a subagent run with optional piggybacked plan/planPatch) or 'sync_plan' (updates Plan/Host step status or applies planPatch without spawning a subagent)."
           ),
+        requestId: RequestIdSchema.optional().describe(
+          "Unique per single run. Reuse for an identical retry while run history is retained. Use batchId to group different runs."
+        ),
         prompt: z
           .string()
           .trim()
@@ -979,6 +987,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
 
         // Enqueue immediately as async so caller cancellation during wait never races enqueue.
         const enqueued = await daemonClient.enqueueRun({
+          ...(args.requestId ? { requestId: args.requestId } : {}),
           prompt: args.prompt,
           cwd: args.cwd,
           ...(args.profile !== undefined ? { profile: args.profile } : {}),
@@ -1015,6 +1024,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           return formatSuccess({
             run: summarizeRunForCompactPayload(enqueued.run),
             session: enqueued.session,
+            ...(enqueued.deduplicated ? { deduplicated: true } : {}),
             ...(enqueued.plan ? { plan: enqueued.plan } : {}),
             ...(enqueued.cancelledRunIds && enqueued.cancelledRunIds.length > 0
               ? { cancelledRunIds: enqueued.cancelledRunIds }
@@ -1041,6 +1051,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           return formatSuccess({
             run: summarizeRunForCompactPayload(latestRun),
             session: enqueued.session,
+            ...(enqueued.deduplicated ? { deduplicated: true } : {}),
             ...(latestPlan ? { plan: latestPlan } : {}),
             ...(enqueued.cancelledRunIds && enqueued.cancelledRunIds.length > 0
               ? { cancelledRunIds: enqueued.cancelledRunIds }
@@ -1060,6 +1071,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             return formatSuccess({
               run: summarizeRunForCompactPayload(detail.run),
               session: enqueued.session,
+              ...(enqueued.deduplicated ? { deduplicated: true } : {}),
               waited: {
                 done: false,
                 timedOut: false,
@@ -1296,7 +1308,12 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     async () => {
       try {
         const snapshot = await daemonClient.getSnapshot();
-        return formatSuccess({ ...compactSnapshotForMcp(snapshot) });
+        const compact = compactSnapshotForMcp(snapshot);
+        // A partial emergency copy must never overwrite the full config.
+        return formatSuccess({
+          ...compact,
+          configRevision: compact.config === snapshot.config ? snapshot.configRevision : "partial"
+        });
       } catch (err) {
         return formatError(err);
       }
@@ -1345,13 +1362,14 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       title: "App: Save Config",
       description: "Validate and eagerly persist updated Submux configuration to the local daemon.",
       inputSchema: {
-        config: SubmuxConfigSchema
+        config: SubmuxConfigSchema,
+        configRevision: z.string().regex(/^[a-f0-9]{64}$/).optional()
       },
       _meta: appOnlyMeta
     },
     async (args) => {
       try {
-        const saved = await daemonClient.saveConfig(args.config);
+        const saved = await daemonClient.saveConfig(args.config, args.configRevision);
         return formatSuccess({ config: saved });
       } catch (err) {
         return formatError(err);

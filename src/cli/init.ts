@@ -28,3 +28,5 @@ export {
   installHostTargets as runInit,
   listHostIntegrations
 } from "../hosts/registry.js";
+
+export { resolveLaunchMode, resolveMcpCommand, type LaunchMode } from "../hosts/binding.js";

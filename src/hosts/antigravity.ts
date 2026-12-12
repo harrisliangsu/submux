@@ -1,11 +1,10 @@
-import fs from "node:fs";
 import path from "node:path";
+import { inspectHost } from "./managed.js";
 import {
   mergeJsonMcpServer,
   readPluginTemplateFile,
   readSharedLogoSvg,
-  readSharedSkillMd,
-  writeFileIdempotent
+  readSharedSkillMd
 } from "./fs-utils.js";
 import type { HostInstallContext, HostInstallStatus, HostIntegration, InitTargetResult } from "./types.js";
 
@@ -22,6 +21,7 @@ export const antigravityHost: HostIntegration = {
     const logoSvg = readSharedLogoSvg(ctx.pluginsRootDir);
     const skillMd = readSharedSkillMd(ctx.pluginsRootDir);
 
+    const { writeTemplate: writeFileIdempotent } = ctx;
     const files = [
       writeFileIdempotent(path.join(pluginDir, "plugin.json"), pluginJson, { dryRun: ctx.dryRun }),
       mergeJsonMcpServer(
@@ -42,15 +42,6 @@ export const antigravityHost: HostIntegration = {
     const pluginDir = path.join(homeDir, ".gemini", "config", "plugins", "submux");
     const configPath = path.join(pluginDir, "mcp_config.json");
     const skillPath = path.join(pluginDir, "skills", "submux", "SKILL.md");
-    return {
-      target: this.id,
-      displayName: this.displayName,
-      uiCapability: this.uiCapability,
-      uiSummary: this.uiSummary,
-      pluginDir: this.pluginDir,
-      installed: fs.existsSync(path.join(pluginDir, "plugin.json")) && fs.existsSync(configPath),
-      configPath,
-      skillPath
-    };
+    return inspectHost(this, homeDir, configPath, skillPath);
   }
 };

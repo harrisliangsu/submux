@@ -1,3 +1,4 @@
+import { findOpenCodeModel } from "../adapters/opencode-models.js";
 import {
   DEFAULT_LAUNCH_PERMISSION,
   PERMISSION_LEVELS
@@ -35,6 +36,12 @@ export interface ResolvedRunPolicy {
   reasoningEffort: string;
   permission: PermissionLevel;
   decision: RoutingDecision;
+}
+
+export function findProbedModel(probe: BackendProbeResult, model: string) {
+  return probe.backend === "opencode"
+    ? findOpenCodeModel(probe.models, model)
+    : probe.models.find(m => m.slug === model);
 }
 
 /**
@@ -184,7 +191,7 @@ export function resolveRunPolicy(
     supportedPermissions = probe.supportedPermissions;
 
     if (probe.models.length > 0) {
-      const modelInfo = probe.models.find((m) => m.slug === model);
+      const modelInfo = findProbedModel(probe, model);
       if (!modelInfo) {
         throw new SubmuxError(
           "INVALID_MODEL",
@@ -204,7 +211,7 @@ export function resolveRunPolicy(
       ) {
         throw new SubmuxError(
           "INVALID_REASONING_EFFORT",
-          `Reasoning effort '${reasoningEffort}' is not supported by model '${model}'.`,
+          `Reasoning effort '${reasoningEffort}' is not supported by model '${model}'. Available: ${modelInfo.supportedReasoningEfforts.join(", ")}.`,
           400,
           {
             backend,

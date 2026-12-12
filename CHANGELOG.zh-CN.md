@@ -4,6 +4,14 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.9.0
+
+- **一次安装，按需接入。** 全局安装后，`submux init` 默认记录 Node 和包入口的绝对路径。可用 `--no-skill` 只接入 MCP，用 `submux doctor --hosts-only` 检查宿主。升级 npm 包后，运行 `submux update --dry-run` 预览受管文件同步。保留自定义命令、源码链接和本地修改。
+- **派发重试可复用回执。** 单任务传入 `requestId` 后，相同请求可找回原任务，守护进程重启后仍有效。清理任务记录会同时清除重试保护。续接原生会话前核对工作区、后端和可观测的 CLI 安装信息。
+- **保护进行中的工作。** 有待处理请求、排队或运行中的任务，或旧服务不支持条件关闭时，推迟切换。任务结束后请关闭旧客户端。派发时重新核对权限和禁用状态。多窗口保存时检查配置版本，冲突的规则或模型草稿可保留供复制。
+- **按真实能力传递推理档位。** OpenCode 根据本机 CLI 的语法传递已探测到的变体，Kimi 提供 `default`。若原来保存的档位不受支持，请重新选择可用档位。
+- **纠正执行统计。** 未启动的任务仍计入队列总量，排除在模型校准之外。仓库新增按原始任务配对的对比脚本，可比较直接执行、宿主原生委派和 submux 三种方式。
+
 ## 0.8.1
 
 - **计划同步事务性、批量取消顺序与步骤生命周期加固。** 修复 [`src/daemon/scheduler.ts`](src/daemon/scheduler.ts)、[`src/daemon/server.ts`](src/daemon/server.ts)、[`src/daemon/store.ts`](src/daemon/store.ts) 与 [`src/shared/schema.ts`](src/shared/schema.ts) 中的多项高并发边界竞态：
