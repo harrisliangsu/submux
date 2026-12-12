@@ -212,6 +212,7 @@ export class SubmuxError extends Error {
 }
 
 export interface RunExecutionContext {
+  readonly backendInstance?: string;
   readonly runId: string;
   readonly sessionId: string;
   readonly turnIndex: number;
@@ -343,6 +344,7 @@ export interface RoutingPreviewResult {
 }
 
 export interface DaemonSnapshot {
+  configRevision?: string;
   config: SubmuxConfig;
   concurrency: {
     running: number;

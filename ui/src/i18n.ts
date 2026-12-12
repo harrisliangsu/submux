@@ -82,6 +82,9 @@ export interface UiMessages {
     snapshotFailedAfterCode: string;
     retry: string;
     noticeSaved: string;
+    draftConflict: string;
+    configConflict: string;
+    partialConfig: string;
     noticeProbeUpdated: string;
     noticeStopped: (runId: string) => string;
     noticeCleared: (count: number) => string;
@@ -483,6 +486,9 @@ const ZH_CN: UiMessages = {
     snapshotFailedAfterCode: " 正在运行。",
     retry: "重试",
     noticeSaved: "配置已保存",
+    draftConflict: "其他窗口已更改此项。请复制要保留的内容，关闭并重新打开编辑框。",
+    configConflict: "其他窗口已更改配置。本次未保存，请核对最新设置后重试。",
+    partialConfig: "这里只显示了部分配置，请在本地 Web 控制台保存更改。",
     noticeProbeUpdated: "后端探测已更新",
     noticeStopped: (runId) => `已停止 ${runId}`,
     noticeCleared: (count) => `已清理 ${count} 条已完成记录`,
@@ -1092,8 +1098,8 @@ const ZH_CN: UiMessages = {
     resettingTelemetry: "清空中...",
     hostsTitle: "Web 控制台与宿主接入",
     hostSelectLabel: "选择宿主 Agent",
-    hostCliCommandLabel: "一键接入命令",
-    hostConfigLabel: (configPath) => `MCP 配置（${configPath}）`,
+    hostCliCommandLabel: "先运行 npm install -g submux",
+    hostConfigLabel: (configPath) => `手动使用 npx（${configPath}）`,
     copyButton: "复制",
     copiedButton: "已复制",
     webUiCardTitle: "浏览器 Web 控制台",
@@ -1105,14 +1111,14 @@ const ZH_CN: UiMessages = {
         host: "Antigravity / agy CLI",
         modeTag: "原生 MCP App + Skill",
         configPath: "~/.gemini/config/plugins/submux/",
-        cmd: "npx -y submux init --target antigravity"
+        cmd: "submux init --target antigravity"
       },
       {
         id: "codex",
         host: "Codex / Codex CLI",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.codex/config.toml",
-        cmd: "npx -y submux init --target codex",
+        cmd: "submux init --target codex",
         snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
@@ -1120,7 +1126,7 @@ const ZH_CN: UiMessages = {
         host: "Kimi Code / Kimi Code CLI",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.kimi-code/mcp.json",
-        cmd: "npx -y submux init --target kimi",
+        cmd: "submux init --target kimi",
         snippet: `{\n  "mcpServers": {\n    "submux": {\n      "transport": "stdio",\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
       },
       {
@@ -1128,7 +1134,7 @@ const ZH_CN: UiMessages = {
         host: "Grok Build",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.grok/config.toml",
-        cmd: "npx -y submux init --target grok",
+        cmd: "submux init --target grok",
         snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
@@ -1136,7 +1142,7 @@ const ZH_CN: UiMessages = {
         host: "OpenCode",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.config/opencode/opencode.json",
-        cmd: "npx -y submux init --target opencode",
+        cmd: "submux init --target opencode",
         snippet: `{\n  "mcp": {\n    "servers": {\n      "submux": {\n        "type": "local",\n        "command": ["npx", "-y", "submux", "mcp"]\n      }\n    }\n  }\n}`
       },
       {
@@ -1174,6 +1180,9 @@ const EN: UiMessages = {
     snapshotFailedAfterCode: " is running.",
     retry: "Retry",
     noticeSaved: "Saved",
+    draftConflict: "This item changed in another window. Copy any edits you want to keep, then close and reopen the editor.",
+    configConflict: "Settings changed in another window. Review the latest settings and try saving again.",
+    partialConfig: "Only part of the configuration is shown. Save changes in the local web console.",
     noticeProbeUpdated: "Backend probe updated",
     noticeStopped: (runId) => `Stopped ${runId}`,
     noticeCleared: (count) => `Cleared ${count} finished run(s)`,
@@ -1769,8 +1778,8 @@ const EN: UiMessages = {
     resettingTelemetry: "Clearing...",
     hostsTitle: "Web UI & Host Setup",
     hostSelectLabel: "Select Host Agent",
-    hostCliCommandLabel: "One-Line Setup",
-    hostConfigLabel: (configPath) => `MCP Config (${configPath})`,
+    hostCliCommandLabel: "First run npm install -g submux",
+    hostConfigLabel: (configPath) => `Manual npx setup (${configPath})`,
     copyButton: "Copy",
     copiedButton: "Copied",
     webUiCardTitle: "Browser Web Console",
@@ -1782,14 +1791,14 @@ const EN: UiMessages = {
         host: "Antigravity / agy CLI",
         modeTag: "Native MCP App + Skill",
         configPath: "~/.gemini/config/plugins/submux/",
-        cmd: "npx -y submux init --target antigravity"
+        cmd: "submux init --target antigravity"
       },
       {
         id: "codex",
         host: "Codex / Codex CLI",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.codex/config.toml",
-        cmd: "npx -y submux init --target codex",
+        cmd: "submux init --target codex",
         snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
@@ -1797,7 +1806,7 @@ const EN: UiMessages = {
         host: "Kimi Code / Kimi Code CLI",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.kimi-code/mcp.json",
-        cmd: "npx -y submux init --target kimi",
+        cmd: "submux init --target kimi",
         snippet: `{\n  "mcpServers": {\n    "submux": {\n      "transport": "stdio",\n      "command": "npx",\n      "args": ["-y", "submux", "mcp"]\n    }\n  }\n}`
       },
       {
@@ -1805,7 +1814,7 @@ const EN: UiMessages = {
         host: "Grok Build",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.grok/config.toml",
-        cmd: "npx -y submux init --target grok",
+        cmd: "submux init --target grok",
         snippet: `[mcp_servers.submux]\ncommand = "npx"\nargs = ["-y", "submux", "mcp"]`
       },
       {
@@ -1813,7 +1822,7 @@ const EN: UiMessages = {
         host: "OpenCode",
         modeTag: "MCP + SKILL.md",
         configPath: "~/.config/opencode/opencode.json",
-        cmd: "npx -y submux init --target opencode",
+        cmd: "submux init --target opencode",
         snippet: `{\n  "mcp": {\n    "servers": {\n      "submux": {\n        "type": "local",\n        "command": ["npx", "-y", "submux", "mcp"]\n      }\n    }\n  }\n}`
       },
       {

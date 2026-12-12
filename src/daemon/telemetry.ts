@@ -73,6 +73,19 @@ interface AggregatedRunOutcome {
   feedback?: RunFeedback;
 }
 
+/** Older ledgers omitted startedAt. Only exclude recognizable queue outcomes. */
+function isLegacyQueueOutcome(record: TelemetryRecord): boolean {
+  const { timing } = record;
+  if (record.usage || record.activity || timing?.runningMs !== undefined || timing?.firstEventMs !== undefined) {
+    return false;
+  }
+  if (record.status === "cancelled") {
+    return timing?.queuedMs !== undefined && timing.totalMs === timing.queuedMs;
+  }
+  // On crash recovery, a run that reached "running" already has queuedMs.
+  return record.status === "stale" && record.errorCode === "STALE_AFTER_CRASH" && !timing;
+}
+
 /**
  * Append-only local decision & execution telemetry ledger (`~/.submux/telemetry.ndjson`).
  *
@@ -94,6 +107,7 @@ export class TelemetryLedger {
       schemaVersion: 1,
       recordedAt: run.finishedAt ?? new Date().toISOString(),
       kind: "run_outcome",
+      executionStarted: run.startedAt !== undefined,
       runId: run.runId,
       sessionId: run.sessionId,
       turnIndex: run.turnIndex,
@@ -121,6 +135,7 @@ export class TelemetryLedger {
       schemaVersion: 1,
       recordedAt: feedback.submittedAt,
       kind: "run_feedback",
+      executionStarted: run.startedAt !== undefined,
       runId: run.runId,
       sessionId: run.sessionId,
       turnIndex: run.turnIndex,
@@ -153,7 +168,11 @@ export class TelemetryLedger {
       const trimmed = line.trim();
       if (!trimmed) continue;
       try {
-        entries.push(TelemetryRecordSchema.parse(JSON.parse(trimmed)));
+        const entry = TelemetryRecordSchema.parse(JSON.parse(trimmed));
+        if (entry.executionStarted === undefined && isLegacyQueueOutcome(entry)) {
+          entry.executionStarted = false;
+        }
+        entries.push(entry);
       } catch {
         // Ignore truncated or corrupt lines from abrupt crashes.
       }
@@ -175,6 +194,7 @@ export class TelemetryLedger {
     const merged = this.collapseByRunId();
 
     let totalRuns = 0;
+    let unstartedRuns = 0;
     let completedRuns = 0;
     let positiveFeedback = 0;
     let negativeFeedback = 0;
@@ -209,6 +229,12 @@ export class TelemetryLedger {
       if (outcome.status === "completed") completedRuns++;
       if (feedback?.rating === "positive") positiveFeedback++;
       if (feedback?.rating === "negative") negativeFeedback++;
+
+      // Workload totals include queue cancellations. Calibration measures execution only.
+      if (outcome.executionStarted === false) {
+        unstartedRuns++;
+        continue;
+      }
 
       if (outcome.timing?.runningMs !== undefined) {
         allRunningMs.push(outcome.timing.runningMs);
@@ -309,6 +335,7 @@ export class TelemetryLedger {
 
     return {
       totalRuns,
+      unstartedRuns,
       completedRuns,
       successRate: totalRuns > 0 ? Number((completedRuns / totalRuns).toFixed(4)) : 0,
       ...(medAllRun !== undefined ? { medianRunningMs: medAllRun } : {}),

@@ -218,6 +218,39 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(content._meta?.ui?.csp).toEqual({});
   });
 
+  it("protects full config edits from stale application snapshots", async () => {
+    const { client, daemonClient } = await setupMcpHarness();
+    const snapshot = parseToolJson<{ config: ReturnType<typeof createDefaultConfig>; configRevision: string }>(
+      await client.callTool({ name: "app_get_snapshot", arguments: {} })
+    );
+    expect(snapshot.configRevision).toMatch(/^[a-f0-9]{64}$/);
+    const save = (enabled: boolean) => client.callTool({
+      name: "app_save_config",
+      arguments: { config: { ...snapshot.config, enabled }, configRevision: snapshot.configRevision }
+    });
+    expect((await save(false)).isError).not.toBe(true);
+    const stale = await save(true);
+    expect(stale.isError).toBe(true);
+    expect(parseToolJson<{ error: { code: string } }>(stale).error.code).toBe("CONFIG_CONFLICT");
+    expect((await daemonClient.getConfig()).enabled).toBe(false);
+  });
+
+  it("uses a caller key per run across concurrent copies, independently of batch grouping", async () => {
+    const { client, dataDir, daemon } = await setupMcpHarness();
+    const submit = (requestId: string, prompt = "check") => client.callTool({
+      name: "submux_run",
+      arguments: { requestId, prompt, cwd: dataDir, batchId: "wave", async: true }
+    });
+    const [first, retry] = await Promise.all([submit("item-1"), submit("item-1")]);
+    const runId = (value: unknown) => parseToolJson<{ run: { runId: string } }>(value).run.runId;
+    expect(runId(first)).toBe(runId(retry));
+    expect([first, retry].filter(res => parseToolJson<{ deduplicated?: boolean }>(res).deduplicated)).toHaveLength(1);
+    expect(runId(await submit("item-2"))).not.toBe(runId(first));
+    const mismatch = await submit("item-1", "different work");
+    expect(mismatch.isError).toBe(true);
+    expect(daemon.scheduler.listRuns()).toHaveLength(2);
+  });
+
   it("supports submux_status, submux_run, submux_wait (until: any | all), and submux_cancel", async () => {
     const { client, dataDir, gates } = await setupMcpHarness();
 

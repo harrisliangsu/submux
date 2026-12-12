@@ -412,7 +412,9 @@ export async function runRoutingReplay(
   };
 
   // Historical feedback replay over real ~/.submux/telemetry.ndjson entries.
-  const feedbackRuns = (input.telemetryRecords ?? []).filter((r) => Boolean(r.feedback));
+  const feedbackRuns = (input.telemetryRecords ?? []).filter(
+    (r) => r.executionStarted !== false && r.feedback
+  );
   let negativeRuns = 0;
   let positiveRuns = 0;
   let negativeRerouted = 0;

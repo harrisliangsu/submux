@@ -11,6 +11,7 @@ import type {
   TaskScenario
 } from "../shared/types.js";
 import type { CapabilityCatalog } from "./capability-catalog.js";
+import { findProbedModel } from "./policy.js";
 
 const PREFERRED_BACKEND_ORDER = [
   "codex",
@@ -75,7 +76,7 @@ function isModelBindingValid(
   effort: string
 ): boolean {
   if (!probe || !probe.available || probe.models.length === 0) return false;
-  const found = probe.models.find((m) => m.slug === modelSlug);
+  const found = findProbedModel(probe, modelSlug);
   if (!found) return false;
   if (found.supportedReasoningEfforts.length === 0) {
     return effort.trim().length > 0;

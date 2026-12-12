@@ -59,7 +59,11 @@ Additional quantitative terms:
 - **Complexity capability floor penalty**: Penalizes candidates below `Q_floor` and applies an extra penalty to lightweight model families on `high`/`extreme` tasks.
 - **Nearest-effort relative curve anchoring**: When a synced benchmark publishes only a subset of efforts (for example `xhigh` and `max`), unmeasured efforts are anchored to the nearest measured effort via relative deltas instead of double-counting boosts.
 - **First-party native CLI affinity**: Grants a small `+0.018` tie-break bonus when a model runs on its first-party CLI (`agy` for Google, `codex` for OpenAI, `kimi` for Moonshot, `grok` for xAI).
-- **Immediate empirical calibration**: Timeout rate penalties and cache-hit efficiency bonuses/penalties apply from the first observed run; Bayesian shrinkage over success rate and user feedback tags (`too_slow`, `overthinking`, `low_quality`, `wrong_model`) activates once `empiricalMinSamples` is reached.
+- **Empirical calibration** applies timeout and cache adjustments from the first execution. Success rate and feedback tags (`too_slow`, `overthinking`, `low_quality`, `wrong_model`) affect scores once `empiricalMinSamples` is reached.
+
+Telemetry counts every recorded run once in `totalRuns`, including cancellations, dispatch rejections and crashes while queued. The overall `successRate` is completed runs divided by that total. `unstartedRuns` counts runs that never entered `running`. Their records and feedback remain visible in recent history, but `byModelEffort`, routing calibration and historical feedback replay exclude them.
+
+Executions that fail, time out or are cancelled after starting still count, even at zero recorded milliseconds. Older ledgers lack `executionStarted`. The reader recognizes queued cancellations and pre-start crash records from their timing and status without rewriting history. Ambiguous legacy records stay in the sample.
 
 ---
 
@@ -74,6 +78,34 @@ Additional quantitative terms:
 - **Dual Leaderboard View**: Switch between **Installed** (with `Active Pool` vs `All Probed` filter chips and per-Agent filter) and **Full Board**, both paginated at 10 rows per page.
 - **Route Simulator**: Dry-run any prompt from the Console or `submux preview "<prompt>"` without executing a CLI or firing external hooks.
 - **Replay Eval**: Dry-runs 16 golden benchmark scenarios plus historical negative/positive feedback from `~/.submux/telemetry.ndjson`, reporting Before → After scenario match rate, overthinking waste, under-provisioning rate, relative latency, and relative cost multiplier.
+
+### Compare task outcomes offline
+
+From a source checkout with dependencies installed, run [`node scripts/compare-outcomes.mjs results.json`](../scripts/compare-outcomes.mjs) or pass `-` to read JSON from stdin. The script reads only the supplied observations and prints a JSON report. It does not run agents, read the telemetry ledger, fetch benchmarks or estimate charges.
+
+Use one unique `taskId` per original task. Run the same task from the same starting state with the host alone (`direct`), the host's own orchestration (`native`) and `submux`. Fix the acceptance check and stopping rule in advance. This example uses synthetic observations.
+
+```json
+[
+  {
+    "taskId": "a",
+    "direct": {"accepted": true, "reworked": false, "elapsedMs": 1200, "totalTokens": 100},
+    "native": {"accepted": true, "triggered": true, "reworked": false, "elapsedMs": 1100, "totalTokens": 120},
+    "submux": {"accepted": true, "triggered": false, "reworked": false, "elapsedMs": 1250, "totalTokens": 110}
+  },
+  {
+    "taskId": "b",
+    "direct": {"accepted": true, "reworked": true, "elapsedMs": 2500, "totalTokens": 300},
+    "native": {"accepted": true, "triggered": true, "reworked": false, "elapsedMs": 1600, "totalTokens": 180},
+    "submux": {"accepted": false, "triggered": true, "reworked": true, "elapsedMs": 2300, "totalTokens": 240}
+  }
+]
+```
+
+- Keep every assigned task, even when delegation never triggers (`triggered: false`). Record final acceptance independently. Set `reworked` if the result needed correction. Fold retries and corrections into the same task.
+- Measure `elapsedMs` from task receipt through final verification or failure, including planning, queueing, waiting, integration and rework. Count overlapping work once. `meanElapsedMs` covers all tasks. `pairedAcceptedMeanElapsedMs` compares the same subset accepted and timed in all three groups (`pairedAcceptedTasks`).
+- Sum host and worker usage once across **all** attempts, including failed tasks. Use the same accounting convention throughout and leave incomplete totals unknown. `tokensPerAccepted` divides the group's total tokens by its number of accepted tasks. In the example, `submux` accepted one of two tasks and used `(110 + 240) / 1 = 350` tokens per acceptance. Only supply `chargedUsd` for measured charges. The same denominator applies to `chargedUsdPerAccepted`.
+- Leave missing measurements or groups absent or `null`. Boolean counts show `yes`, `no` and `unknown`. Missing inputs or a zero denominator yield `null` for the affected metric. Unknown acceptance makes the group's acceptance rate and consumption per acceptance unknown.
 
 ---
 

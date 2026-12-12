@@ -1,3 +1,4 @@
+import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -538,6 +539,7 @@ export class AgyCliAdapter implements BackendAdapter {
     }
 
     const probeResult = await this.probe();
+    checkBackendInstance(req.backendInstance, probeResult);
     if (!probeResult.available || !probeResult.binaryPath) {
       throw new SubmuxError(
         "BACKEND_UNAVAILABLE",
