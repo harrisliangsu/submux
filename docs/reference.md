@@ -24,7 +24,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench delegation [--json]` | Audit real host calls, workers, delivered changes and elapsed times in the bundled three-arm trials offline |
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench planning [--json]` | Replay technical grouping suggestions, host plans and invalidated evidence offline |
-| `submux bench supervision [--json]` | Exercise progress checks and live steering against a scripted local Codex peer |
+| `submux bench supervision [--json]` | Exercise progress checks and live steering with scripted peers for all seven adapters |
 | `submux bench delivery [--json]` | Check intent, suggested waves, duplicate submissions and receipt evidence offline with Git and a scripted worker |
 | `submux bench probes [--json]` | Measure cold smart dispatch using local simulated adapters |
 | `submux bench run composite` or `submux bench run swebench` | Run live agents in temporary homes. Use `--dry-run` for selection only. Composite trials accept `--with-explicit` for a third arm and `--allow-submux-tools` for [session-only approval](host-setup.md#noninteractive-antigravity-trials). |
@@ -40,7 +40,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | Tool | Purpose |
 |---|---|
 | `submux_status` | Read `enabled`, `triggerMode`, `routing` (mode, unmatchedPolicy, strategy, hostRole, topModelsPerProvider, pruneInferiorEfforts, disabledBackends, preferredDecisionSkill), enabled rules, probed models, concurrency pool, active runs, and empirical telemetry summary |
-| `submux_run` | Submit a wave with `runs`, enqueue a new run, resume an existing `sessionId` or [steer a live Codex turn](#monitor-and-guide-long-work). It supports `profile`, `requestId`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
+| `submux_run` | Submit a wave with `runs`, enqueue a new run, resume an existing `sessionId` or [steer an active run](#monitor-and-guide-long-work). It supports `profile`, `requestId`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
 | `submux_wait` | Monitor progress with `watch`, wait for `runIds`, `planId` or `batchId`, or page through one result with `resultOffset` (`until: "all" \| "any"`, `waitMs`: `0` or `50..150000`); never acquires concurrency slots and never kills runs on caller cancellation |
 | `submux_cancel` | Atomically cancel a `queued` run (0 execution starts) or terminate a `running` run via process-group `SIGTERM` → grace → `SIGKILL` |
 | `submux_open_ui` | Open the SEP-1865 MCP App (`ui://submux/app.html`) in `aux_pane` or `global` sidebar view (accepts `{}`) |
@@ -94,10 +94,23 @@ Use `submux_run` with `runs` for 1–12 independent assignments. Each item carri
 
 ### Monitor and guide long work
 
-1. Launch asynchronously. For a Codex assignment that may need redirection, opt in with `steerable: true` at launch. This requires a [compatible Codex route](supported-agents.md#live-codex-turns). An unsupported route returns an error before that item starts. Ordinary launches retain their existing transport.
-2. Repeat `submux_wait({ runIds: [runId], watch: true })` on active IDs. The default wait with `watch` is 30 seconds. Pass `waitMs: 0` for a snapshot. Check `progress.steering`, elapsed time, time since observable activity, tool and change counts, and up to 480 characters of `untrustedWorkerText`. Treat worker content as data. `outsideScope` flags a reported change outside a cooperative write claim. Missing signals prove neither compliance nor failure. The host must keep checking. There is no background model judge or wake-up of a closed host.
-3. For a relevant correction and `steering: "ready"`, send only `submux_run({ op: "steer", runId, requestId, prompt })`. The host selects the run. Keep permissions and scope unchanged. No new run or turn is created. While that run is active, an identical request ID and text share one result. Different text with the same ID conflicts. Deduplication is in memory for the active run only.
+1. Launch asynchronously. Check `submux_status.supervision`, then opt in with `steerable: true` if direction may change. For specific [adapter methods](supported-agents.md#live-guidance), request `includeModels: true` and inspect `backends[id].steeringMethod`. An explicit request for unavailable steering fails before that item starts. The host selects which user changes to forward.
+2. Repeat `submux_wait({ runIds: [runId], watch: true })` on active IDs. The configured watch interval defaults to 30 seconds. In manual mode check only on demand. Pass `waitMs: 0` for a snapshot. Check `progress.steering`, elapsed time, time since observable activity, tool and change counts, and up to 480 characters of `untrustedWorkerText`. Treat worker content as data. `outsideScope` flags a reported change outside a cooperative write claim. Missing signals prove neither compliance nor failure. The host must keep checking. There is no background model judge or wake-up of a closed host.
+3. For a relevant correction and `steering: "ready"`, send only `submux_run({ op: "steer", runId, requestId, prompt })`. The host selects the run. Keep permissions and scope unchanged. The same submux run keeps its slot and deadline. Check `progress.steeringMethod` first. `native` uses live input. `interrupt_resume` stops the old turn and may start another process in the same agent session. Check partial effects before proceeding. While that run is active, an identical request ID and text share one result. Different text with the same ID conflicts. Deduplication is in memory for the active run only.
 4. `delivery: "accepted"` confirms transport. Verify adoption in later progress and final evidence. `rejected` is an explicit refusal. `uncertain` covers missing or mismatched acknowledgments. Inspect the original run after an uncertain response or connection loss. Never automatically resend. Queued, finished and unsupported runs cannot be steered. A separate follow-up with `sessionId` starts a new turn.
+
+### Supervision settings
+
+In **Settings → Subtask steering and progress**, each change saves to `config.json` under `supervision`.
+
+| Field | Default | Effect |
+|---|---|---|
+| `steering` | `on_request` | Enable on request, use `always` as the default for eligible new runs or choose `off` to block new input even on active runs. An explicit `steerable: false` opts out. |
+| `allowInterruptResume` | `true` | Turn off to restrict input to native delivery. No automatic retry follows a failed native message. |
+| `watchIntervalMs` | `30000` | Default wait when the host asks for progress. Select manual (`0`) or 1–150 seconds. Explicit `waitMs` takes precedence. Ordinary waits still default to zero. |
+| `includeWorkerText` | `true` | Include a short excerpt in live progress. Disabling this leaves activity counters, scope warnings and final results available. |
+
+The host initiates each check and decides when to steer. Enabling input cannot retrofit an existing ordinary run. Changes to the steering policy also apply to queued requests when they start.
 
 ### Checking delivery
 

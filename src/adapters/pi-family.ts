@@ -1,3 +1,4 @@
+import { runPiLive } from "./pi-live.js";
 import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
@@ -206,6 +207,7 @@ export interface PiFamilyAdapterOptions {
 
 export class PiCliAdapter implements BackendAdapter {
   public readonly id = "pi";
+  public steeringMethod() { return "native" as const; }
   public readonly supportedPermissions: readonly PermissionLevel[] = [
     "read-only",
     "workspace-write",
@@ -444,9 +446,7 @@ export class PiCliAdapter implements BackendAdapter {
     }
 
     const args: string[] = [
-      "-p",
-      "--mode",
-      "json",
+      ...(req.registerSteer ? ["--mode", "rpc"] : ["-p", "--mode", "json"]),
       "--no-mcp",
       "--model",
       req.model,
@@ -455,12 +455,15 @@ export class PiCliAdapter implements BackendAdapter {
     ];
 
     if (req.backendThreadId) {
-      args.push("--session-id", req.backendThreadId);
+      args.push(req.registerSteer ? "--session" : "--session-id", req.backendThreadId);
     }
     if (req.permission === "read-only") {
       args.push("--no-extensions", "--tools", PI_READ_ONLY_TOOLS);
     } else if (req.permission === "workspace-write") {
       args.push("--tools", PI_WRITE_TOOLS);
+    }
+    if (req.registerSteer) {
+      return runPiLive(req, probeResult.binaryPath, args, this.env, onEvent, signal, parsePiFamilyJsonLine);
     }
     args.push("--", req.prompt);
 

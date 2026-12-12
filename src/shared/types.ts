@@ -211,9 +211,14 @@ export class SubmuxError extends Error {
   }
 }
 
+export type SteeringMethod = NonNullable<BackendProbeResult["steeringMethod"]>;
 export type SteerHandler = (prompt: string) => Promise<"accepted" | "rejected" | "uncertain">;
 
 export interface RunExecutionContext {
+  readonly steeringMethod?: SteeringMethod;
+  readonly checkSteering?: () => void;
+  readonly releaseChildPid?: (pid: number) => void;
+  readonly cancelGraceMs?: number;
   readonly registerSteer?: (handler: SteerHandler | undefined) => void;
   readonly backendInstance?: string;
   readonly runId: string;

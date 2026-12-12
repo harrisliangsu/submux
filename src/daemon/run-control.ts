@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { SubmuxError, type RunExecutionContext, type SteerHandler } from "../shared/types.js";
+import { SubmuxError, type RunExecutionContext, type SteeringMethod, type SteerHandler } from "../shared/types.js";
 import { isPathInsideOrEqual, resolveRealPathFallback, type WriteLockClaim } from "./workspace-lock.js";
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -14,7 +14,7 @@ export class RunControl {
   private update = "";
   private outsideScope = false;
 
-  constructor(private readonly steerable: boolean) {}
+  constructor(private readonly method?: SteeringMethod) {}
 
   register(handler?: SteerHandler) {
     this.handler = handler;
@@ -29,11 +29,15 @@ export class RunControl {
       return { delivery: await prior.result, deduplicated: true };
     }
     if (!this.handler) {
-      throw new SubmuxError("INVALID_REQUEST", this.steerable
+      throw new SubmuxError("INVALID_REQUEST", this.method
         ? "No live turn. Check progress before steering." : "This run does not support live steering.", 409);
     }
     // A timeout can follow a successful write. Cache even uncertain deliveries.
-    const result = this.handler(prompt).catch(() => "uncertain" as const);
+    const handler = this.handler;
+    const result = (async () => {
+      try { return await handler(prompt); }
+      catch { return "uncertain" as const; }
+    })();
     this.deliveries.set(key, { digest, result });
     return { delivery: await result, deduplicated: false };
   }
@@ -52,15 +56,16 @@ export class RunControl {
     }
   }
 
-  snapshot(start: number) {
+  snapshot(start: number, allowed: boolean, includeText: boolean) {
     const now = Date.now();
     return {
-      steering: this.handler ? "ready" : this.steerable ? "not_ready" : "unsupported",
+      steering: !this.method || !allowed ? "unsupported" : this.handler ? "ready" : "not_ready",
+      ...(this.method ? { steeringMethod: this.method } : {}),
       elapsedMs: Math.max(0, now - start),
       sinceProgressMs: Math.max(0, now - (this.lastProgress ?? start)),
       observedProgress: this.lastProgress !== undefined,
       ...(this.outsideScope ? { outsideScope: true } : {}),
-      ...(this.update ? { untrustedWorkerText: this.update } : {})
+      ...(includeText && this.update ? { untrustedWorkerText: this.update } : {})
     };
   }
 }

@@ -29,11 +29,27 @@
 
 ---
 
+## Live guidance
+
+Each adapter declares its method. The host uses [the same run and wait calls](reference.md#monitor-and-guide-long-work) across all agents. Check for `ready` before sending input. A CLI update may change which protocols are available.
+
+| Agent | Method | Delivery point |
+|---|---|---|
+| Codex | Native | App Server confirms the expected turn. |
+| Antigravity | Native | The official [ACP interface](https://antigravity.google/docs/ide/extensions/acp/) accepts a prompt while the turn is running. The CLI manages sign-in. |
+| Pi | Native | [RPC steer](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc-commands.md#steer) queues a correction for the next model call. Wait for `agent_settled`. |
+| OpenCode | Native on 2.4.x and later 2.x | A private authenticated loopback service accepts [steering input](https://opencode.ai/docs/build/api) for the observed session with `resume: false`. Earlier CLIs use interrupt and resume. |
+| Kimi Code | Interrupt and resume | Wait for the original ACP prompt to return `cancelled` before continuing on the same session. |
+| Grok Build | Interrupt and resume | Stop the CLI process group and [resume by ID](https://docs.grok.com/build/features/sessions). |
+| Qoder | Interrupt and resume | Wait for message or tool activity before stopping. An initialization ID alone can precede a resumable conversation. Use [the original session](https://docs.qoder.com/cli/cli-reference). |
+
+Antigravity integration runs the unmodified official CLI through supported interfaces. See the [provider FAQ](https://antigravity.google/docs/faq/) for permitted integrations. Keep provider credentials in the official runtime.
+
 ## Live Codex turns
 
 The normal Codex adapter uses `codex exec --json`. For a long assignment, the host can request [live guidance](reference.md#monitor-and-guide-long-work) at launch. This starts a dedicated local `codex app-server --listen stdio://` process. The adapter checks the returned thread, working directory, approval policy, sandbox, model and effort before starting work. It grants no interactive requests. There is no fallback to an ordinary run on setup failure.
 
-Each [turn/steer](https://developers.openai.com/codex/app-server/) message targets the active thread and expected turn. Only its matching acknowledgment counts. Cancellation still targets the worker process group. Live turn usage is omitted on resumed threads where totals can include previous turns. Tested locally with Codex CLI 0.177.3. Other adapters can report progress through `watch` but currently lack live input.
+Each [turn/steer](https://developers.openai.com/codex/app-server/) message targets the active thread and expected turn. Only its matching acknowledgment counts. Cancellation still targets the worker process group. Live turn usage is omitted on resumed threads where totals can include previous turns. Tested locally with Codex CLI 0.177.3.
 
 ## OpenCode and Kimi reasoning effort
 

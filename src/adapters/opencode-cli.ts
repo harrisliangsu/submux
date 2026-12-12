@@ -1,3 +1,5 @@
+import { runOpenCodeLive } from "./opencode-live.js";
+import { runInterruptible } from "./interrupt-resume.js";
 import { checkBackendInstance } from "../shared/backend-instance.js";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +21,7 @@ import {
   STALE_READY_RECHECK_TTL_MS,
   summarizeToolArgs,
   TRANSIENT_PROBE_ERROR_TTL_MS,
+  type StreamingCliProcessOptions,
   type LastReadyProbeRecord
 } from "./process-utils.js";
 import type {
@@ -33,6 +36,8 @@ const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 const OPAQUE_MODE_ALIAS_REGEX = /^mode-[0-9a-f]{24,}\//i;
 
 // Cache invocation options with the catalog so a background refresh cannot mix CLI versions.
+const supportsPrivateService = (version: string) => /(?:^|\s)v?2\.(?:[4-9]|[1-9]\d+)\./.test(version);
+
 type OpenCodeProbe = BackendProbeResult & {
   runFlags?: { auto: boolean; variant?: "selector" | "flag" };
 };
@@ -209,6 +214,9 @@ export function parseOpenCodeJsonLine(line: string): ParsedOpenCodeEvent | undef
 
 export class OpenCodeCliAdapter implements BackendAdapter {
   public readonly id = "opencode";
+  public steeringMethod(probe: Pick<BackendProbeResult, "version">) {
+    return supportsPrivateService(probe.version ?? "") ? "native" as const : "interrupt_resume" as const;
+  }
   // OpenCode CLI does not expose a hard CLI-enforced read-only tool sandbox flag on `run`,
   // so only write/exec permissions are advertised (never routed read-only isolation tasks).
   public readonly supportedPermissions: readonly PermissionLevel[] = [
@@ -292,12 +300,14 @@ export class OpenCodeCliAdapter implements BackendAdapter {
     }
     const version = ver.stdout.trim().split(/\r?\n/)[0]?.trim() || "unknown";
 
+    // The managed service may be running under a different environment.
+    const isolated = supportsPrivateService(version) ? ["--standalone"] : [];
     const [authRun, modelsRun, helpRun] = await Promise.all([
-      runProbeCommand(binaryPath, ["auth", "list"], {
+      runProbeCommand(binaryPath, ["auth", "list", ...isolated], {
         timeoutMs: this.probeTimeoutMs,
         env: this.env
       }),
-      runProbeCommand(binaryPath, ["models"], {
+      runProbeCommand(binaryPath, ["models", ...isolated], {
         timeoutMs: Math.max(15_000, this.probeTimeoutMs),
         env: this.env
       }),
@@ -417,6 +427,9 @@ export class OpenCodeCliAdapter implements BackendAdapter {
     onEvent: (ev: AdapterStreamEvent) => void,
     signal: AbortSignal
   ): Promise<AdapterRunResult> {
+    if (req.registerSteer && req.steeringMethod === "interrupt_resume") {
+      return runInterruptible(req, onEvent, signal, this.run.bind(this));
+    }
     if (signal.aborted) {
       throw new SubmuxError("CANCELLED", "Run aborted before starting opencode.", 499);
     }
@@ -450,7 +463,8 @@ export class OpenCodeCliAdapter implements BackendAdapter {
     let usage: RunUsage | undefined;
     let streamError: string | undefined;
 
-    const outcome = await runStreamingCliProcess({
+    req.checkSteering?.();
+    const options: StreamingCliProcessOptions = {
       binaryPath: probeResult.binaryPath,
       args,
       cwd: req.cwd,
@@ -461,15 +475,24 @@ export class OpenCodeCliAdapter implements BackendAdapter {
       onLine: (line) => {
         const parsed = parseOpenCodeJsonLine(line);
         if (!parsed) return;
-        if (parsed.threadId) threadId = parsed.threadId;
+        if (parsed.threadId) {
+          threadId = parsed.threadId;
+          if (!parsed.errorMessage) req.observeSession?.(threadId);
+        }
         if (parsed.textChunk !== undefined) chunks.push(parsed.textChunk);
-        if (parsed.usage) usage = parsed.usage;
+        if (parsed.usage) {
+          usage = parsed.usage;
+          if (req.observeSession) onEvent({ type: "usage", data: usage });
+        }
         if (parsed.errorMessage) streamError = parsed.errorMessage;
         for (const ev of parsed.events) {
           onEvent(ev);
         }
       }
-    });
+    };
+    const outcome = req.registerSteer
+      ? await runOpenCodeLive(req, options, () => { chunks.length = 0; })
+      : await runStreamingCliProcess(options);
 
     if (outcome.aborted) {
       throw new SubmuxError("CANCELLED", "OpenCode CLI run was cancelled.", 499);

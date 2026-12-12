@@ -451,6 +451,20 @@ export interface UiMessages {
     permissionCeilingTitle: string;
     permissionCeilingDesc: string;
     callerOverrideTitle: string;
+    supervisionTitle: string;
+    steeringTitle: string;
+    steeringDesc: string;
+    steeringModes: { off: string; on_request: string; always: string };
+    allowInterruptTitle: string;
+    allowInterruptDesc: string;
+    intervalTitle: string;
+    intervalDesc: string;
+    manual: string;
+    seconds: (value: number) => string;
+    excerptTitle: string;
+    excerptDesc: string;
+    nativeTitle: string;
+    resumeTitle: string;
     idleExitTitle: string;
     idleExitOptions: Array<{ label: string; ms: number }>;
     idleExitCustom: (seconds: number) => string;
@@ -1111,6 +1125,20 @@ const ZH_CN: UiMessages = {
     permissionCeilingTitle: "全局权限上限",
     permissionCeilingDesc: "省略权限启动时最高仍默认为工作区写入。",
     callerOverrideTitle: "允许宿主临时指定模型与深度",
+    supervisionTitle: "子任务引导与进度",
+    steeringTitle: "实时引导",
+    steeringDesc: "主 Agent 可在任务执行中补充要求。默认选项对新任务生效，关闭后进行中的任务也不再接收引导。",
+    steeringModes: { off: "关闭", on_request: "按任务开启", always: "默认开启" },
+    allowInterruptTitle: "允许中断后继续",
+    allowInterruptDesc: "没有原生引导时，先停止当前轮次，再带着新要求从原会话继续。已执行的操作会保留。",
+    intervalTitle: "进度检查间隔",
+    intervalDesc: "主 Agent 查看进度时默认等待的时长。手动模式只返回当前进度。",
+    manual: "手动检查",
+    seconds: value => `${value} 秒`,
+    excerptTitle: "在进度中显示最近的输出片段",
+    excerptDesc: "关闭后，主 Agent 仍可看到耗时、工具调用次数和范围提醒。",
+    nativeTitle: "原生引导",
+    resumeTitle: "中断后继续",
     idleExitTitle: "守护进程空闲自动退出",
     idleExitOptions: [
       { label: "1 分钟", ms: 60_000 },
@@ -1803,6 +1831,20 @@ const EN: UiMessages = {
     permissionCeilingTitle: "Global Permission Ceiling",
     permissionCeilingDesc: "Omitting permission on launch still defaults to workspace-write.",
     callerOverrideTitle: "Allow Host Model / Effort Override",
+    supervisionTitle: "Subtask steering and progress",
+    steeringTitle: "Live steering",
+    steeringDesc: "Let the host redirect work in progress. The default applies to new runs. Turning it off also blocks new input to active runs.",
+    steeringModes: { off: "Off", on_request: "On request", always: "On by default" },
+    allowInterruptTitle: "Allow interrupt and resume",
+    allowInterruptDesc: "When native steering is unavailable, stop the turn and continue in the same session. Previous actions remain in effect.",
+    intervalTitle: "Progress check interval",
+    intervalDesc: "Default wait for each host progress check. Manual checks return immediately.",
+    manual: "Manual",
+    seconds: value => `${value} seconds`,
+    excerptTitle: "Include recent output in progress",
+    excerptDesc: "When off, the host still sees timing, tool counts and scope warnings.",
+    nativeTitle: "Native steering",
+    resumeTitle: "Interrupt and resume",
     idleExitTitle: "Daemon Idle Auto-Exit",
     idleExitOptions: [
       { label: "1 minute", ms: 60_000 },

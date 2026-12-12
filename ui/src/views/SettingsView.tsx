@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  DEFAULT_SUPERVISION_CONFIG,
+  KNOWN_BACKENDS,
   DEFAULT_PRUNE_INFERIOR_EFFORTS,
   DEFAULT_TOP_MODELS_PER_PROVIDER
 } from "../../../src/shared/schema.js";
 import type {
+  BackendProbeResult,
   PermissionLevel,
   SubmuxConfig,
   TelemetrySummary,
@@ -14,6 +17,7 @@ import type { TransportMode } from "../transport/index.js";
 
 export interface SettingsViewProps {
   config: SubmuxConfig;
+  backends?: Record<string, BackendProbeResult>;
   telemetry?: TelemetrySummary;
   messages: UiMessages;
   mode: TransportMode;
@@ -34,6 +38,7 @@ const LOCALE_OPTIONS: UiLocale[] = ["zh-CN", "en", "auto"];
 
 export function SettingsView({
   config,
+  backends,
   telemetry,
   messages,
   mode,
@@ -49,6 +54,14 @@ export function SettingsView({
   const s = messages.settings;
   const pm = messages.profiles;
   const currentLocale: UiLocale = config.ui?.locale ?? "zh-CN";
+  const supervision = config.supervision ?? DEFAULT_SUPERVISION_CONFIG;
+  const updateSupervision = (patch: Partial<typeof supervision>) =>
+    onSaveConfig({ ...config, supervision: { ...supervision, ...patch } });
+  const intervals = Array.from(new Set([0, 5000, 15000, 30000, 60000, 120000, supervision.watchIntervalMs])).sort((a, b) => a - b);
+  const methods = (["native", "interrupt_resume"] as const).map(method => ({
+    method,
+    agents: KNOWN_BACKENDS.filter(({ id }) => backends?.[id]?.available && backends[id].steeringMethod === method)
+  }));
   const recordedRuns = telemetry?.totalRuns ?? 0;
   const poolCustomCount =
     (config.routing.topModelsPerProvider !== DEFAULT_TOP_MODELS_PER_PROVIDER ? 1 : 0) +
@@ -207,6 +220,68 @@ export function SettingsView({
                 })
               }
             />
+            <span className="smx-switch-track" />
+          </label>
+        </div>
+      </section>
+
+      <section className="smx-panel" id="panel-settings-supervision">
+        <div className="smx-section-head">
+          <h2 className="smx-section-title">{s.supervisionTitle}</h2>
+        </div>
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.steeringTitle}</strong>
+            <span className="smx-muted">{s.steeringDesc}</span>
+          </div>
+          <select id="select-steering" className="smx-select" aria-label={s.steeringTitle}
+            value={supervision.steering} disabled={saving}
+            onChange={e => void updateSupervision({ steering: e.target.value as typeof supervision.steering })}>
+            {Object.entries(s.steeringModes).map(([mode, label]) => <option value={mode} key={mode}>{label}</option>)}
+          </select>
+        </div>
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.allowInterruptTitle}</strong>
+            <span className="smx-muted">{s.allowInterruptDesc}</span>
+          </div>
+          <label className="smx-switch">
+            <input type="checkbox" id="toggle-interrupt-resume" aria-label={s.allowInterruptTitle}
+              disabled={saving || supervision.steering === "off"} checked={supervision.allowInterruptResume}
+              onChange={e => void updateSupervision({ allowInterruptResume: e.target.checked })} />
+            <span className="smx-switch-track" />
+          </label>
+        </div>
+        {methods.map(({ method, agents }) => agents.length > 0 && (
+          <div key={method} className="smx-agent-methods">
+            <span className="smx-muted">{method === "native" ? s.nativeTitle : s.resumeTitle}</span>
+            <div>
+              {agents.map(({ id, name }) => <span className="smx-badge" key={id}>{name}</span>)}
+              {(supervision.steering === "off" || (method === "interrupt_resume" && !supervision.allowInterruptResume)) &&
+                <span className="smx-muted">({s.steeringModes.off})</span>}
+            </div>
+          </div>
+        ))}
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.intervalTitle}</strong>
+            <span className="smx-muted">{s.intervalDesc}</span>
+          </div>
+          <select id="select-watch-interval" className="smx-select" aria-label={s.intervalTitle}
+            value={supervision.watchIntervalMs} disabled={saving}
+            onChange={e => void updateSupervision({ watchIntervalMs: Number(e.target.value) })}>
+            {intervals.map(ms => <option key={ms} value={ms}>{ms === 0 ? s.manual : s.seconds(ms / 1000)}</option>)}
+          </select>
+        </div>
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.excerptTitle}</strong>
+            <span className="smx-muted">{s.excerptDesc}</span>
+          </div>
+          <label className="smx-switch">
+            <input type="checkbox" id="toggle-worker-text" aria-label={s.excerptTitle}
+              disabled={saving} checked={supervision.includeWorkerText}
+              onChange={e => void updateSupervision({ includeWorkerText: e.target.checked })} />
             <span className="smx-switch-track" />
           </label>
         </div>

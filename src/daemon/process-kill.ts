@@ -11,6 +11,11 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+export function isProcessGroupAlive(pid: number): boolean {
+  return Number.isInteger(pid) && pid > 0 &&
+    (isProcessAlive(pid) || (process.platform !== "win32" && isProcessAlive(-pid)));
+}
+
 function sendPosixSignal(pid: number, signal: NodeJS.Signals): boolean {
   // Prefer signaling the entire process group (-pid) first so grandchildren die too.
   try {
@@ -71,21 +76,9 @@ export async function terminateProcessGroup(pid: number, graceMs: number): Promi
     return;
   }
 
-  if (!isProcessAlive(pid)) {
-    return;
-  }
-
+  if (!isProcessGroupAlive(pid)) return;
   sendPosixSignal(pid, "SIGTERM");
-
   const deadline = Date.now() + graceMs;
-  while (Date.now() < deadline) {
-    if (!isProcessAlive(pid)) {
-      return;
-    }
-    await sleep(25);
-  }
-
-  if (isProcessAlive(pid)) {
-    sendPosixSignal(pid, "SIGKILL");
-  }
+  while (Date.now() < deadline && isProcessGroupAlive(pid)) await sleep(25);
+  if (isProcessGroupAlive(pid)) sendPosixSignal(pid, "SIGKILL");
 }

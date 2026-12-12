@@ -326,7 +326,7 @@ export class DaemonClient {
   }
 
   public async steerRun(runId: string, requestId: string, prompt: string) {
-    return this.requestJson<{ runId: string; delivery: "accepted" | "rejected" | "uncertain"; deduplicated: boolean }>(
+    return this.requestJson<{ runId: string; steeringMethod: "native" | "interrupt_resume"; delivery: "accepted" | "rejected" | "uncertain"; deduplicated: boolean }>(
       "POST", `/api/runs/${encodeURIComponent(runId)}/steer`,
       { body: { requestId, prompt }, retryOnConnectError: false }
     );

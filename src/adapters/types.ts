@@ -9,6 +9,7 @@ import {
   type RunExecutionContext,
   type RunStreamEventType,
   type RunUsage,
+  type SteeringMethod,
   type ScopeEnforcementLevel
 } from "../shared/types.js";
 
@@ -19,6 +20,11 @@ export interface AdapterStreamEvent {
 }
 
 export interface AdapterRunRequest {
+  steeringMethod?: SteeringMethod;
+  observeSession?: (id: string, resumable?: boolean) => void;
+  checkSteering?: () => void;
+  releaseChildPid?: (pid: number) => void;
+  cancelGraceMs?: number;
   registerSteer?: RunExecutionContext["registerSteer"];
   backendInstance?: string;
   runId: string;
@@ -82,6 +88,8 @@ export interface AdapterRunResult {
 
 export interface BackendAdapter {
   readonly id: string;
+  /** Transport is selected before admission. Never switch it after sending input. */
+  steeringMethod?(probe: BackendProbeResult): SteeringMethod;
   readonly supportedPermissions: readonly PermissionLevel[];
   probe(opts?: { force?: boolean }): Promise<BackendProbeResult>;
   run(
@@ -156,6 +164,7 @@ export class AdapterRegistry {
     const run = adapter
       .probe(opts)
       .then((result) => {
+        if (adapter.steeringMethod) result = { ...result, steeringMethod: adapter.steeringMethod(result) };
         this.cachedProbes.set(backendId, result);
         return result;
       })
@@ -226,7 +235,13 @@ export class AdapterRegistry {
           ...(ctx.backendThreadId !== undefined
             ? { backendThreadId: ctx.backendThreadId }
             : {}),
-          ...(ctx.registerSteer ? { registerSteer: ctx.registerSteer } : {}),
+          ...(ctx.registerSteer ? {
+            steeringMethod: ctx.steeringMethod, checkSteering: ctx.checkSteering,
+            releaseChildPid: ctx.releaseChildPid, cancelGraceMs: ctx.cancelGraceMs,
+            registerSteer: handler => ctx.registerSteer!(handler && (message => handler(
+              buildWriteSetScopedPrompt(message, ctx.writePaths, ctx.lockMode, ctx)
+            )))
+          } : {}),
           registerChildPid: (pid) => ctx.registerChildPid(pid)
         },
         (ev) => ctx.emitEvent(ev),

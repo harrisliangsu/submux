@@ -85,6 +85,7 @@ export function resolveSpawnInvocation(
   binaryPath: string,
   args: string[]
 ): { command: string; args: string[] } {
+  if (/\.[cm]?js$/i.test(binaryPath)) return { command: process.execPath, args: [binaryPath, ...args] };
   if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binaryPath)) {
     const comspec = process.env.ComSpec || "cmd.exe";
     return {
@@ -324,6 +325,7 @@ export interface StreamingCliProcessOutcome {
 export function runStreamingCliProcess(
   opts: StreamingCliProcessOptions
 ): Promise<StreamingCliProcessOutcome> {
+  if (opts.signal.aborted) return Promise.resolve({ code: null, signal: null, stderr: "", aborted: true });
   const invocation = resolveSpawnInvocation(opts.binaryPath, opts.args);
 
   return new Promise((resolve, reject) => {

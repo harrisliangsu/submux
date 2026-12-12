@@ -545,6 +545,7 @@ export function parseCodexJsonLine(line: string): ParsedCodexEvent | undefined {
 
 export class CodexCliAdapter implements BackendAdapter {
   public readonly id = "codex" as const;
+  public steeringMethod() { return "native" as const; }
   public readonly supportedPermissions = CODEX_SUPPORTED_PERMISSIONS;
 
   private readonly binaryPathOverride?: string;

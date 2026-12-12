@@ -608,6 +608,7 @@ export function App() {
           )}
           {activeView === "settings" && (
             <SettingsView
+              backends={snapshot.backends}
               config={snapshot.config}
               telemetry={snapshot.telemetry}
               messages={t}

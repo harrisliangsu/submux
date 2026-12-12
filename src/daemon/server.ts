@@ -1,3 +1,4 @@
+import { steeringAllowed } from "../shared/supervision.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -1033,9 +1034,13 @@ export class DaemonServer {
           resolvedPolicy.permission = finalPermission;
         }
 
-        if (parsed.steerable && resolvedPolicy.backend !== "codex") {
-          throw new SubmuxError("INVALID_REQUEST", "Live steering requires a Codex route. No run was started.", 409);
+        const settings = latestConfig.supervision;
+        const method = finalProbe?.steeringMethod;
+        const permitted = steeringAllowed(settings, method);
+        if (parsed.steerable && !permitted) {
+          throw new SubmuxError("INVALID_REQUEST", "Steering is unavailable for this route under current settings. No run started.", 409);
         }
+        const steerable = parsed.steerable ?? (settings.steering === "always" && permitted);
 
         // Re-verify session and target step non-obsolescence right before committing any
         // piggybacked plan/planPatch so failed requests never mutate plans or kill active runs.
@@ -1108,7 +1113,8 @@ export class DaemonServer {
 
         const enqueued = this.scheduler.enqueue({
           requestFingerprint: fingerprint,
-          steerable: parsed.steerable,
+          steerable,
+          steeringMethod: steerable ? method : undefined,
           prompt: parsed.prompt,
           cwd: parsed.cwd,
           ...(resolvedPolicy.profileId !== undefined
@@ -1209,10 +1215,12 @@ export class DaemonServer {
           ...(parsed.batchId ? { batchId: parsed.batchId } : {}),
           ...(parsed.planId ? { planId: parsed.planId } : {}),
           until: parsed.until,
-          waitMs: parsed.waitMs,
+          waitMs: parsed.waitMs ?? (parsed.watch ? this.scheduler.getConfig().supervision.watchIntervalMs : 0),
           signal: waitAbort.signal
         });
-        sendJson(res, 200, result);
+        sendJson(res, 200, parsed.watch
+          ? { ...result, watchIntervalMs: this.scheduler.getConfig().supervision.watchIntervalMs }
+          : result);
         return;
       }
 
