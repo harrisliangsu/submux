@@ -29,8 +29,8 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | Tool | Purpose |
 |---|---|
 | `submux_status` | Read `enabled`, `triggerMode`, `routing` (mode, unmatchedPolicy, strategy, hostRole, topModelsPerProvider, pruneInferiorEfforts, disabledBackends, preferredDecisionSkill), enabled rules, probed models, concurrency pool, active runs, and empirical telemetry summary |
-| `submux_run` | Enqueue a new run or resume an existing `sessionId`; supports `profile`, `requestId`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
-| `submux_wait` | Wait for `runIds` or `batchId` (`until: "all" \| "any"`, `waitMs`: `0` or `50..150000`); never acquires concurrency slots and never kills runs on caller cancellation |
+| `submux_run` | Submit a wave with `runs`, enqueue a new run or resume an existing `sessionId`. It supports `profile`, `requestId`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
+| `submux_wait` | Wait for `runIds`, `planId` or `batchId`, or page through one result with `resultOffset` (`until: "all" \| "any"`, `waitMs`: `0` or `50..150000`); never acquires concurrency slots and never kills runs on caller cancellation |
 | `submux_cancel` | Atomically cancel a `queued` run (0 execution starts) or terminate a `running` run via process-group `SIGTERM` → grace → `SIGKILL` |
 | `submux_open_ui` | Open the SEP-1865 MCP App (`ui://submux/app.html`) in `aux_pane` or `global` sidebar view (accepts `{}`) |
 
@@ -40,8 +40,33 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 - For local advice, add `task: { prompt, permission?, targetPaths?, writePaths?, independentPaths?, independentReview?, explicit? }` and `cwd`. Supply `explicit: true` only when the user requested delegation. With `task` or `planId`, catalogs default to off. Set `includeModels: true` to probe. The built-in rules and bounded repository inspection do not invoke external classifiers.
 - Read `recommendation.action` (`direct`, `single`, `plan`) and `reason`. Mark `independentPaths` only for separable assignments. The host reviews the draft, supplies a precise prompt per step and owns final verification. Advice neither reserves capacity nor changes the permission ceiling.
 - Inspect `submux_status({ planId })` for a `checkpoint` even after failure. Its suggested action covers the earliest unfinished wave. Inspect `verify` or `recover` via original run IDs, check output, then accept steps or revise dependencies through `planPatch`. `dispatch` lists candidate steps. `handoff` references accepted dependencies, with no automatic copying of output. Summaries are bounded to 32 entries per category. Queued or active work stays in `waiting`. `not_found` means the plan is absent. Never replay a write solely because a record is missing.
-- Assign a unique `requestId` (1–128 characters after trimming) to each logical single-run submission. Repeating the same parsed work with the same ID returns the original run with `deduplicated: true`, including after a daemon restart. You may change `async` and `waitMs`. A changed task with the same ID returns HTTP 409. The daemon stores hashes with the run. Clearing the run also clears its protection. A `batchId` groups runs for waiting and does not deduplicate them.
+- Assign a unique `requestId` (1–128 characters after trimming) to each logical single-run submission. Repeating the same parsed work with the same ID returns the original run with `deduplicated: true`, including after a daemon restart. You may change `async` and `waitMs`. A changed task with the same ID returns HTTP 409. The daemon stores hashes with the run. Clearing the run also clears its protection. For individual submissions a `batchId` only groups runs for waiting.
 - For a new turn use a new request ID and the existing `sessionId`. Reuse of the native thread requires the same backend, normalized workspace and observed installation (executable path and reported provider list). Account changes invisible to the CLI probe cannot be detected. A changed installation while queued requires a fresh submission.
+
+### Workspace advice and parallel dispatch
+
+With `cwd`, status limits run, lock and plan details to that normalized workspace. A plan outside that scope yields `checkpoint.action: "not_found"`. Load totals remain global. Omitting `cwd` keeps the global view. This filter is a context aid, not access control.
+
+For an explicitly read-only task, the host can keep a set of named files together when all are measured, at most 1,200 lines and 40 KiB total. The advice excludes sensitive or complex work, write scopes, requests for independent review, and explicit delegation. The normal small-work rule still applies. These recommendations do not constrain dispatch.
+
+Use `submux_run` with `runs` for 1–12 independent assignments. Each item carries its own prompt and may override shared defaults such as `cwd`, `permission`, model or paths. Put `stepId` and `sessionId` on individual items. Attach an optional plan or patch once. The first accepted item applies it. Jobs enter the regular scheduler in order and share one wait of up to 120 seconds by default. Set `waitMs` to fit the host budget, or use `async: true` or `waitMs: 0` for immediate receipts. The single-run default remains non-blocking.
+
+```json
+{
+  "cwd": ".",
+  "permission": "read-only",
+  "requestId": "review-42-wave-1",
+  "waitMs": 15000,
+  "runs": [
+    { "prompt": "Check queue fairness", "targetPaths": ["src/daemon/scheduler.ts"] },
+    { "prompt": "Check lock scope", "targetPaths": ["src/daemon/workspace-lock.ts"] }
+  ]
+}
+```
+
+- Supply a unique wave `requestId` before sending. The MCP server derives a stable key per item position. If omitted, the wave uses `batchId` as its key, generating one when neither ID was given. A generated key cannot protect a retry if the response was lost. Use a fresh request ID for a different wave.
+- Submission can succeed partially. Errors include `phase`, `batchId`, acknowledged `runs` and, during enqueue, zero-based `failedIndex`. The failed request may itself have reached the daemon. Retry the **same ordered wave** with the same key while the records remain available. Recovered receipts appear in `deduplicatedRunIds`. Never automatically repeat writes after clearing history. A wait failure only affects observation.
+- A large response may return `truncated: true` with compact receipts. Use `submux_wait` with one original ID in `runIds` and `resultOffset: 0`. Append `resultText` and pass back `nextResultOffset` when present. Offsets use UTF-16 code units. Wait completion covers dispatched runs only. Consult the plan checkpoint for verification and undispatched work.
 
 ### App-Only Tools (`visibility: ["app"]`, hidden from LLMs)
 

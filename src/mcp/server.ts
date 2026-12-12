@@ -37,6 +37,7 @@ import {
   type RunStreamEvent
 } from "../shared/types.js";
 import { DelegationTaskSchema, delegationGuide, planCheckpoint, recommendDelegation } from "./delegation.js";
+import { WaveItemSchema, dispatchWave } from "./wave.js";
 import { DaemonClient } from "./daemon-client.js";
 
 export const SUBMUX_APP_RESOURCE_URI = "ui://submux/app.html";
@@ -93,15 +94,51 @@ function createFallbackAppHtml(): string {
 </html>`;
 }
 
-function summarizeRunForCompactPayload(run: RunRecord): RunRecord {
-  const copy: RunRecord = { ...run };
-  if (copy.resultText && copy.resultText.length > MAX_INLINE_TEXT_CHARS) {
-    copy.resultText = `${copy.resultText.slice(0, MAX_INLINE_TEXT_CHARS)}\n...[truncated; call app_get_run_detail for full output]`;
+type RunPage = RunRecord & { nextResultOffset?: number };
+
+function resultPage(run: RunRecord, offset = 0): RunPage {
+  const copy: RunPage = { ...run };
+  const text = run.resultText;
+  if (text !== undefined && (offset || text.length > MAX_INLINE_TEXT_CHARS)) {
+    let end = Math.min(text.length, offset + MAX_INLINE_TEXT_CHARS);
+    // The cursor counts UTF-16 code units. Never split a surrogate pair.
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end--;
+    copy.resultText = text.slice(offset, end);
+    if (end < text.length) copy.nextResultOffset = end;
   }
   if (copy.diffSummary && copy.diffSummary.length > MAX_INLINE_TEXT_CHARS) {
-    copy.diffSummary = `${copy.diffSummary.slice(0, MAX_INLINE_TEXT_CHARS)}\n...[truncated]`;
+    copy.diffSummary = copy.diffSummary.slice(0, MAX_INLINE_TEXT_CHARS) + "\n...[truncated]";
   }
   return copy;
+}
+
+function summarizeRunForCompactPayload(run: RunRecord): RunPage {
+  return resultPage(run);
+}
+
+// Preserve receipts before dropping details. The model cannot call app-only tools.
+function formatRunResult(payload: Record<string, unknown> & { runs?: RunPage[]; run?: RunPage }) {
+  if (Buffer.byteLength(JSON.stringify(payload)) <= MAX_TOOL_RESULT_BYTES) return formatSuccess(payload);
+  const { runs, run, plan, plans, session: _session, sessions: _sessions, ...status } = payload;
+  const receipt = (r: RunPage) => ({
+    runId: r.runId, sessionId: r.sessionId, status: r.status, stepId: r.stepId, planId: r.planId
+  });
+  const compact = {
+    ...status, truncated: true,
+    ...(plan ? { planId: (plan as PlanRecord).planId } : {}),
+    ...(plans ? { planIds: (plans as PlanRecord[]).map(p => p.planId) } : {}),
+    ...(runs ? { runs: runs.map(receipt) } : {}),
+    ...(run ? { run: receipt(run) } : {}),
+    note: "Read each output with submux_wait using runIds: [runId] and resultOffset: 0."
+  };
+  // An explicit single-page read must progress even if plan or prompt metadata is huge.
+  const only = run ?? (runs?.length === 1 ? runs[0] : undefined);
+  if (only?.resultText !== undefined) {
+    const page = { ...receipt(only), resultText: only.resultText, nextResultOffset: only.nextResultOffset };
+    return formatSuccess({ ...compact, ...(run ? { run: page } : { runs: [page] }),
+      note: "Metadata omitted. Continue with nextResultOffset if present." });
+  }
+  return formatSuccess(compact);
 }
 
 function stripRunHeavyFieldsForSnapshot(run: RunRecord): RunRecord {
@@ -677,7 +714,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .trim()
           .min(1)
           .optional()
-          .describe("Optional workspace path to inspect its normalized workspace lock key.")
+          .describe("Filter active task, plan and lock details to this workspace. Capacity counts remain global.")
       },
       annotations: {
         readOnlyHint: true
@@ -703,8 +740,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             permission: p.permission
           }));
 
+        const workspace = args.cwd ? resolveWorkspaceKey(args.cwd) : undefined;
+        const inScope = (entry: { workspaceKey?: string }) =>
+          !workspace || entry.workspaceKey === workspace.workspaceKey;
         const activeRuns = snapshot.runs
-          .filter((r) => isActiveRunStatus(r.status))
+          .filter((r) => inScope(r) && isActiveRunStatus(r.status))
           .map(summarizeRunForCompactPayload);
 
         const decisionProvider = snapshot.config.routing.decisionProvider;
@@ -716,7 +756,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
               }
             : undefined;
 
-        const activePlans = (snapshot.plans ?? [])
+        const scopedPlans = (snapshot.plans ?? []).filter(inScope);
+        const activePlans = scopedPlans
           .filter((p) => p.status === "active" || p.horizon === "rolling")
           .map((p) => ({
             planId: p.planId,
@@ -736,7 +777,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             }))
           }));
 
-        const plan = args.planId ? snapshot.plans?.find(p => p.planId === args.planId) : undefined;
+        const plan = args.planId ? scopedPlans.find(p => p.planId === args.planId) : undefined;
         const recommendation = args.task ? await recommendDelegation(snapshot, args.cwd, args.task) : undefined;
         return formatSuccess({
           enabled: snapshot.config.enabled,
@@ -769,14 +810,16 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           },
           permissionCeiling: snapshot.config.defaults.permissionCeiling,
           allowCallerOverride: snapshot.config.defaults.allowCallerOverride,
-          concurrency: snapshot.concurrency,
+          concurrency: {
+            ...snapshot.concurrency, activeLocks: snapshot.concurrency.activeLocks.filter(inScope)
+          },
           enabledProfiles,
           activeRuns,
           ...(activePlans.length > 0 ? { activePlans } : {}),
           ...(snapshot.telemetry && snapshot.telemetry.totalRuns > 0
             ? { telemetry: snapshot.telemetry }
             : {}),
-          ...(args.cwd ? { workspace: resolveWorkspaceKey(args.cwd) } : {}),
+          ...(workspace ? { workspace } : {}),
           ...(backends ? { backends } : {})
         });
       } catch (err) {
@@ -799,15 +842,18 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .describe(
             "Operation mode: 'run' (default, dispatches a subagent run with optional piggybacked plan/planPatch) or 'sync_plan' (updates Plan/Host step status or applies planPatch without spawning a subagent)."
           ),
+        runs: z.array(WaveItemSchema).min(1).max(12).optional().describe(
+          "Dispatch independent steps in order under one plan. Set a unique requestId for the wave. Keep items in the same order on retry. Defaults to one shared 120s wait unless async or waitMs is set."
+        ),
         requestId: RequestIdSchema.optional().describe(
-          "Unique per single run. Reuse for an identical retry while run history is retained. Use batchId to group different runs."
+          "Unique per single run or wave. Reuse for an identical retry while run history is retained. Use batchId to group different runs."
         ),
         prompt: z
           .string()
           .trim()
           .min(1)
           .optional()
-          .describe("Task instruction for the subagent (required when op is 'run')."),
+          .describe("Task instruction for a single run. For a wave put prompts inside runs."),
         cwd: z
           .string()
           .trim()
@@ -936,6 +982,15 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args, extra) => {
       try {
+        if (args.runs) {
+          if (args.op === "sync_plan") {
+            throw new SubmuxError("INVALID_REQUEST", "sync_plan cannot dispatch runs.");
+          }
+          const { op: _op, ...wave } = args;
+          const result = await dispatchWave(daemonClient, { ...wave, runs: args.runs }, extra.signal);
+          const response = formatRunResult({ ...result, runs: result.runs.map(summarizeRunForCompactPayload) });
+          return "error" in result ? { ...response, isError: true } : response;
+        }
         if (args.op === "sync_plan") {
           const synced = await daemonClient.syncPlan(
             {
@@ -998,7 +1053,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
 
         const shouldWait = !args.async && args.waitMs !== undefined && args.waitMs > 0;
         if (!shouldWait) {
-          return formatSuccess({
+          return formatRunResult({
             run: summarizeRunForCompactPayload(enqueued.run),
             session: enqueued.session,
             ...(enqueued.deduplicated ? { deduplicated: true } : {}),
@@ -1025,7 +1080,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
               : undefined) ??
             waited.plans?.[0] ??
             enqueued.plan;
-          return formatSuccess({
+          return formatRunResult({
             run: summarizeRunForCompactPayload(latestRun),
             session: enqueued.session,
             ...(enqueued.deduplicated ? { deduplicated: true } : {}),
@@ -1045,7 +1100,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             const detail = await daemonClient
               .getRunDetail(enqueued.run.runId)
               .catch(() => ({ run: enqueued.run }));
-            return formatSuccess({
+            return formatRunResult({
               run: summarizeRunForCompactPayload(detail.run),
               session: enqueued.session,
               ...(enqueued.deduplicated ? { deduplicated: true } : {}),
@@ -1072,6 +1127,9 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       description:
         "Wait for one or more runs (by runIds, batchId, or planId) until all or any reach a terminal state. Never acquires concurrency slots; cancelling this call only stops waiting and never cancels background runs.",
       inputSchema: {
+        resultOffset: z.number().int().nonnegative().optional().describe(
+          "Resume a single run's resultText with its nextResultOffset. Use 0 for a fresh page after a compact receipt."
+        ),
         runIds: z
           .array(z.string().trim().min(1))
           .min(1)
@@ -1112,6 +1170,9 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           );
         }
 
+        if (args.resultOffset !== undefined && (args.runIds?.length !== 1 || args.batchId || args.planId)) {
+          throw new SubmuxError("INVALID_REQUEST", "Read result pages with exactly one run ID.");
+        }
         const until = args.until ?? "all";
         const waitMs = args.waitMs ?? 0;
 
@@ -1126,11 +1187,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             },
             { signal: extra.signal }
           );
-          return formatSuccess({
+          return formatRunResult({
             done: result.done,
             timedOut: result.timedOut,
             aborted: result.aborted,
-            runs: result.runs.map(summarizeRunForCompactPayload),
+            runs: result.runs.map(r => resultPage(r, args.resultOffset)),
             ...(result.plans && result.plans.length > 0 ? { plans: result.plans } : {})
           });
         } catch (waitErr) {
@@ -1145,11 +1206,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
                 waitMs: 0
               })
               .catch(() => ({ done: false, timedOut: false, aborted: true, runs: [] }));
-            return formatSuccess({
+            return formatRunResult({
               done: snapshot.done,
               timedOut: false,
               aborted: true,
-              runs: snapshot.runs.map(summarizeRunForCompactPayload)
+              runs: snapshot.runs.map(r => resultPage(r, args.resultOffset))
             });
           }
           throw waitErr;

@@ -51,6 +51,23 @@ describe("delegation preview", () => {
     expect(await decide("bundle.ts")).toMatchObject({ action: "single" });
   });
 
+  it("keeps bounded, known reads together but preserves explicit reviews and larger assignments", async () => {
+    const targetPaths = ["one", "two", "three", "four", "five"];
+    for (const file of targetPaths) fs.writeFileSync(path.join(cwd, file), "sample\n".repeat(175));
+    const advise = (extra = {}) => recommendDelegation(snapshot, cwd, {
+      prompt: "Inspect these named files", permission: "read-only", targetPaths, independentPaths: true, ...extra
+    });
+    expect(await advise()).toMatchObject({ action: "direct", reason: "named_read", lines: 875 });
+    for (const opts of [{ explicit: true }, { independentReview: true }, { prompt: "Audit all deadlocks" },
+      { permission: "workspace-write", writePaths: targetPaths }]) {
+      expect((await advise(opts)).action).not.toBe("direct");
+    }
+    fs.appendFileSync(path.join(cwd, "one"), "x".repeat(41000));
+    expect((await advise()).action).not.toBe("direct");
+    fs.writeFileSync(path.join(cwd, "one"), "x\n".repeat(501));
+    expect((await advise()).action).not.toBe("direct");
+  });
+
   it("only splits independent disjoint scopes, bounded by free slots, without dropping paths", async () => {
     const writePaths = ["one.ts", "two.ts", "three.ts"];
     const task = { prompt: "Implement a toggle", writePaths, explicit: true };
