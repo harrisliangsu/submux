@@ -685,10 +685,10 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args) => {
       try {
-        const snapshot = await daemonClient.getSnapshot();
         const includeModels = args.includeModels ?? !(args.task || args.planId);
+        const snapshot = await daemonClient.getSnapshot({ view: "status", includeModels });
         const backends = includeModels
-          ? await daemonClient.probeBackends({ force: false })
+          ? snapshot.backends ?? (await daemonClient.probeBackends({ force: false }))
           : undefined;
 
         const enabledProfiles = snapshot.config.profiles

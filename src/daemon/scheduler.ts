@@ -396,8 +396,8 @@ export class RunScheduler {
     return this.store.getEvents(runId, opts);
   }
 
-  public listRuns(): RunRecord[] {
-    return this.store.listRuns().map((r) => this.decorateRun(r));
+  public listRuns(options?: { activeOnly?: boolean }): RunRecord[] {
+    return this.store.listRuns(options).map((r) => this.decorateRun(r));
   }
 
   public listPlans(): PlanRecord[] {
@@ -497,7 +497,7 @@ export class RunScheduler {
     return tx.completeCancellation();
   }
 
-  public getSnapshot(): DaemonSnapshot {
+  public getSnapshot(view: "full" | "status" = "full"): DaemonSnapshot {
     return {
       config: this.getConfig(),
       concurrency: {
@@ -507,8 +507,8 @@ export class RunScheduler {
         serializeSameWorkspaceWrites: this.config.concurrency.serializeSameWorkspaceWrites,
         activeLocks: this.workspaceLocks.getActiveLocks()
       },
-      runs: this.listRuns(),
-      sessions: this.store.listSessions(),
+      runs: this.listRuns({ activeOnly: view === "status" }),
+      sessions: view === "status" ? [] : this.store.listSessions(),
       plans: this.store.listPlans(),
       ...(this.telemetry ? { telemetry: this.telemetry.getSummary() } : {})
     };

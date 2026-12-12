@@ -1477,8 +1477,10 @@ export class RunStore {
     return result;
   }
 
-  public listRuns(): RunRecord[] {
-    return Array.from(this.runs.values())
+  public listRuns(options: { activeOnly?: boolean } = {}): RunRecord[] {
+    const runs = Array.from(this.runs.values());
+    // Skip terminal results before cloning potentially large prompts and output.
+    return (options.activeOnly ? runs.filter((r) => isActiveRunStatus(r.status)) : runs)
       .map((r) => cloneRecord(r))
       .sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt));
   }
