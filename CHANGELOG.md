@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.22.0
+
+- **Reuse host decisions.** When self-evolution is on, a plan update can supply acceptance or rejection for a completed worker. Performance separates host decisions, withdrawals and unknowns from user ratings. Disable this source independently in Settings. Your host keeps control of the plan.
+- **Refresh only what needs checking.** Agents can show the previous catalog while missing, expired or unavailable entries update in the background. Adjust the interval or force a check of one entry or the whole list.
+- **Verify both changes offline.** Run `submux bench quality` for six recorded coding runs and a collector replay. Run `submux bench refresh` to compare the two refresh actions with simulated agents.
+
 ## 0.21.0
 
 - **Weigh time, tokens and feedback together.** Optional local reviews compare one worker with two. The Performance view shows both changes and rating coverage. Your host keeps both groups and decides what to run.

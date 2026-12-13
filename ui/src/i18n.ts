@@ -80,6 +80,9 @@ const performanceZh = {
   local: "本地历史", indexed: "已入库事件", pending: "待落盘", errors: "写入异常", failure: "历史读取失败",
   ready: "已同步", unavailable: "索引暂不可用，保留本地记录", syncing: "正在同步", fresh: "暂无记录",
   evolution: "自进化", interval: "复盘周期", minimum: "最少匹配批次", last: "上次复盘", batches: "批次", changes: "建议调整",
+  planFeedback: "自动采集计划验收", planHelp: "复用主 Agent 对已完成步骤的验收或退回。关闭后停止采集和使用这些记录，保留手动评价。",
+  verdictTitle: "主 Agent 验收", accepted: "已验收", failedReview: "未通过", revoked: "已撤回", unverified: "未确认",
+  verdictHelp: "按当前区间内已完成的执行统计。未确认包括没有验收记录的任务。用户评分单独保留。",
   crossTask: "同项目跨任务建议", comparisons: "可比任务", transfers: "跨任务建议", withdrawn: "跨任务撤回", next: "下次检查",
   crossTaskHelp: "按路由档位权衡同项目实测耗时和 Token。失败或负反馈会撤回建议，主 Agent 决定是否采纳。",
   comparisonTitle: "单人执行与双人分组对照", comparisonNote: "显示当前建议的历史变化。负数表示减少，Token 包含缓存。正向反馈不代表最终验收。",
@@ -422,6 +425,12 @@ export interface UiMessages {
     title: string;
     probing: string;
     refreshProbe: string;
+    refreshDue: string;
+    rechecking: string;
+    checked: string;
+    freshness: string;
+    refreshHelp: string;
+    refreshNotice: (n: number) => string;
     refreshOne: (name: string) => string;
     refreshLabel: string;
     available: string;
@@ -1058,7 +1067,11 @@ const ZH_CN: UiMessages = {
   agents: {
     title: "Agent 后端",
     probing: "探测中...",
-    refreshProbe: "刷新全部",
+    refreshProbe: "强制刷新全部",
+    refreshDue: "增量刷新", rechecking: "复查中 · 上次结果", checked: "上次探测",
+    freshness: "Agent 目录缓存时间",
+    refreshHelp: "增量刷新只检查过期、缺失或不可用的 Agent。执行前仍会检查可用性。",
+    refreshNotice: n => n ? "正在后台检查 " + n + " 个 Agent" : "目录仍在有效期内，已复用现有记录",
     refreshOne: name => "仅刷新 " + name,
     refreshLabel: "刷新",
     available: "已就绪",
@@ -1266,6 +1279,9 @@ const EN: UiMessages = {
     local: "Local history", indexed: "Events indexed", pending: "Pending writes", errors: "Write errors", failure: "History unavailable",
     ready: "In sync", unavailable: "Index unavailable. Local journal retained", syncing: "Syncing", fresh: "No history",
     evolution: "Self-evolution", interval: "Review interval", minimum: "Minimum matching batches",
+    planFeedback: "Capture plan decisions", planHelp: "Use the host's existing decisions on completed steps. Turn off to stop collection and use. Manual ratings remain available.",
+    verdictTitle: "Host verification", accepted: "Accepted", failedReview: "Failed", revoked: "Withdrawn", unverified: "Unconfirmed",
+    verdictHelp: "Completed runs in the selected window. Unconfirmed includes runs without a recorded decision. User ratings are separate.",
     crossTask: "Cross-task advice in this project", comparisons: "Comparable tasks", transfers: "Cross-task suggestions",
     withdrawn: "Cross-task withdrawals", next: "Next check",
     crossTaskHelp: "Weigh time and tokens in this project using your routing strategy. Failures or negative feedback withdraw advice. The host decides.",
@@ -1798,7 +1814,11 @@ const EN: UiMessages = {
   agents: {
     title: "Agent Backends",
     probing: "Probing...",
-    refreshProbe: "Refresh all",
+    refreshProbe: "Force refresh all",
+    refreshDue: "Refresh changes", rechecking: "Checking · last result", checked: "Last check",
+    freshness: "Agent catalog cache duration",
+    refreshHelp: "Refresh changes checks expired, missing or unavailable agents. Execution still checks availability.",
+    refreshNotice: n => n ? "Checking agents in the background · " + n : "Reused current catalog entries",
     refreshOne: name => "Refresh " + name + " only",
     refreshLabel: "Refresh",
     available: "Ready",

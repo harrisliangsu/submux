@@ -244,6 +244,10 @@ export class DaemonClient {
     return res.config;
   }
 
+  public async refreshCatalog(): Promise<{ backends: Record<string, BackendProbeResult>; pending: string[] }> {
+    return this.requestJson("POST", "/api/backends/probe", { body: { incremental: true } });
+  }
+
   public async probeBackends(opts: {
     force?: boolean;
     backend?: string;

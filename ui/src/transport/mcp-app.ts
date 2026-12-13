@@ -85,7 +85,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.21.0" },
+      { name: "submux", version: "0.22.0" },
       {},
       { autoResize: true }
     );
@@ -228,6 +228,10 @@ export class McpAppTransport implements TransportAdapter {
   public async saveConfig(config: SubmuxConfig, configRevision?: string): Promise<SubmuxConfig> {
     const res = await this.callTool<{ config: SubmuxConfig }>("app_save_config", { config, configRevision });
     return res.config;
+  }
+
+  public async refreshCatalog(): Promise<string[]> {
+    return (await this.callTool<{ pending?: string[] }>("app_probe_backends", { incremental: true })).pending ?? [];
   }
 
   public async probeBackends(force = false, backend?: string): Promise<Record<string, BackendProbeResult>> {

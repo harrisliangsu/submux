@@ -78,10 +78,10 @@ export function AgentsView({
   const a = messages.agents;
   const pm = messages.profiles;
 
-  const handleProbe = async (backend?: string): Promise<void> => {
-    setProbing(backend ?? "*");
+  const handleProbe = async (backend?: string, force = true): Promise<void> => {
+    setProbing(force ? backend ?? "*" : "due");
     try {
-      await onProbeBackends(true, backend);
+      await onProbeBackends(force, backend);
     } finally {
       setProbing(undefined);
     }
@@ -390,6 +390,11 @@ export function AgentsView({
                 </button>
               </>
             )}
+            <button type="button" id="btn-refresh-catalog" className="smx-btn smx-btn-primary"
+              disabled={!!probing} title={a.refreshHelp}
+              onClick={() => void handleProbe(undefined, false)}>
+              {probing === "due" ? a.probing : a.refreshDue}
+            </button>
             <button
               type="button"
               id="btn-probe-backends"
@@ -454,7 +459,7 @@ export function AgentsView({
                         {(status === "ready" || status === "unauthenticated" || status === "error") && (
                           <span className="smx-dot" />
                         )}
-                        {busy && !probe ? a.probing : statusText}
+                        {busy ? (probe ? a.rechecking : a.probing) : statusText}
                       </span>
                       {probe?.version && (
                         <span className="smx-muted smx-mono">{probe.version}</span>
@@ -482,8 +487,11 @@ export function AgentsView({
                       <button type="button" className="smx-btn smx-probe-one"
                         aria-label={a.refreshOne(agent.name)} title={a.refreshOne(agent.name)}
                         disabled={!!probing || busy} onClick={() => void handleProbe(agent.id)}>
-                        {busy ? a.probing : "↻ " + (probe?.probeMs === undefined ? a.refreshLabel : formatPerfMs(probe.probeMs))}
+                        {busy ? a.refreshLabel : "↻ " + (probe?.probeMs === undefined ? a.refreshLabel : formatPerfMs(probe.probeMs))}
                       </button>
+                      {probe?.probedAt && <time className="smx-muted" dateTime={probe.probedAt}>
+                        {a.checked} {messages.performance.date(probe.probedAt)}
+                      </time>}
                       {probe && status !== "not_installed" ? (
                         <>
                           {probe.binaryPath && (

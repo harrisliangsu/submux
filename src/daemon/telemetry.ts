@@ -1,12 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TelemetryRecordSchema } from "../shared/schema.js";
+import { acceptedClosure } from "../shared/plan-evidence.js";
 import { Evolution } from "./evolution.js";
 import { HistoryIndex } from "./history-index.js";
 import { HistoryWriter } from "./history-writer.js";
 import type {
   SubmuxConfig,
   HistoryHealth,
+  PlanRecord,
+  SyncPlanRequest,
   RoutingDecision,
   RunFeedback,
   RunRecord,
@@ -78,6 +81,7 @@ export class TelemetryLedger {
   private index?: HistoryIndex;
   private writer?: HistoryWriter;
   private reviewAt?: number;
+  private planFeedback = false;
   private evolution = new Evolution(() => this.listRecent(200), report => {
     this.reviewAt = Date.parse(report.at);
     if (this.writer) this.writer.recordReview(report);
@@ -98,7 +102,16 @@ export class TelemetryLedger {
     }
   }
 
-  public configure(config: SubmuxConfig) {
+  public configure(config: SubmuxConfig, plans?: () => PlanRecord[]) {
+    const wasEnabled = this.planFeedback;
+    this.planFeedback = config.evolution.enabled && config.evolution.planFeedback !== false;
+    // On restart or opt-in, reconsider prior evidence against still-open plans.
+    // No explicit input here, so this can only withdraw obsolete decisions.
+    if (!wasEnabled && this.planFeedback && plans && this.listRecent(200).some(r => r.planVerdict)) {
+      try {
+        for (const plan of plans()) this.recordPlan(plan);
+      } catch { /* Unavailable history must not block startup or configuration. */ }
+    }
     this.evolution.configure(config);
   }
 
@@ -181,6 +194,36 @@ export class TelemetryLedger {
     return entry;
   }
 
+  // Called only after a plan transaction commits. Neither a successful process
+  // nor text in a worker's output supplies a host decision.
+  public recordPlan(plan: PlanRecord, input?: SyncPlanRequest) {
+    if (!this.planFeedback) return;
+    const declared = new Map([...(input?.plan?.steps ?? []), ...(input?.planPatch?.updateSteps ?? [])]
+      .filter(s => s.status !== undefined).map(s => [s.stepId, s.status]));
+    const valid = acceptedClosure(plan.steps);
+    const submittedAt = new Date().toISOString();
+    for (const step of plan.steps) {
+      for (const runId of step.runIds) {
+        const row = this.current().get(runId);
+        if (!row || row.kind !== "run_outcome" || row.status !== "completed" || !row.executionStarted) continue;
+        const prior = row.planVerdict?.status;
+        const latest = step.executor === "submux" && step.latestRunId === runId;
+        const explicit = latest && declared.get(step.stepId) === step.status;
+        const accepted = latest && valid.has(step.stepId);
+        const status = explicit && accepted ? "accepted"
+          : explicit && step.status === "failed" ? "failed"
+          : (prior === "accepted" && !accepted) || (prior === "failed" && latest && step.status !== "failed")
+            ? "withdrawn" : undefined;
+        if (!status || status === prior) continue;
+        this.appendLine(TelemetryRecordSchema.parse({
+          kind:"plan_verdict", recordedAt:submittedAt, runId, sessionId:row.sessionId, turnIndex:row.turnIndex,
+          backend:row.backend, model:row.model, reasoningEffort:row.reasoningEffort,
+          permission:row.permission, status:row.status, planVerdict:{status, submittedAt, revision:plan.revision}
+        }));
+      }
+    }
+  }
+
   public readAllEntries(): TelemetryRecord[] {
     if (!fs.existsSync(this.filePath)) {
       return [];
@@ -244,6 +287,9 @@ export class TelemetryLedger {
     if (this.writer) this.writer.append(line);
     else fs.appendFileSync(this.filePath, line, { encoding: "utf8", mode: 0o600 });
     index.add(entry);
-    this.evolution.changed(entry);
+    if (entry.kind === "plan_verdict") {
+      const row = index.get(entry.runId);
+      if (row) this.evolution.changed({ ...row, kind: "plan_verdict" });
+    } else this.evolution.changed(entry);
   }
 }

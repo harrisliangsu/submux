@@ -1,0 +1,388 @@
+[
+  {
+    "version": "0.21.0",
+    "build": "d2caba38041c0a1a6cabf2397b0ace899329964043464f511da93d9df9df01c4",
+    "model": "gpt-6.2-sol",
+    "reasoningEffort": "medium",
+    "permission": "workspace-write",
+    "strategy": "quality",
+    "trials": [
+      {
+        "round": 1,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 422,
+              "probeMs": 416,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 2,
+              "processStartMs": 37,
+              "firstEventMs": 668,
+              "runningMs": 162700,
+              "totalMs": 162702
+            },
+            "usage": {
+              "inputTokens": 84627,
+              "outputTokens": 795,
+              "cachedInputTokens": 69760,
+              "totalTokens": 85422
+            }
+          }
+        ],
+        "wallMs": 163171,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            42,
+            43
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1194,
+        "review": {
+          "expected": "accepted",
+          "captured": null,
+          "rated": false,
+          "traffic": {
+            "submux_status": 1,
+            "submux_run": 2,
+            "submux_wait": 6
+          }
+        }
+      },
+      {
+        "round": 2,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 15,
+              "probeMs": 13,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 1,
+              "processStartMs": 28,
+              "firstEventMs": 164,
+              "runningMs": 165536,
+              "totalMs": 165537
+            },
+            "usage": {
+              "inputTokens": 84755,
+              "outputTokens": 979,
+              "cachedInputTokens": 70272,
+              "totalTokens": 85734
+            }
+          }
+        ],
+        "wallMs": 165624,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            43,
+            43
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1150,
+        "review": {
+          "expected": "accepted",
+          "captured": null,
+          "rated": false,
+          "traffic": {
+            "submux_status": 1,
+            "submux_run": 2,
+            "submux_wait": 6
+          }
+        }
+      },
+      {
+        "round": 3,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 15,
+              "probeMs": 14,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 1,
+              "processStartMs": 29,
+              "firstEventMs": 152,
+              "runningMs": 115123,
+              "totalMs": 115124
+            },
+            "usage": {
+              "inputTokens": 70849,
+              "outputTokens": 869,
+              "cachedInputTokens": 56320,
+              "totalTokens": 71718
+            }
+          }
+        ],
+        "wallMs": 115212,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            43,
+            44
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1162,
+        "review": {
+          "expected": "accepted",
+          "captured": null,
+          "rated": false,
+          "traffic": {
+            "submux_status": 1,
+            "submux_run": 2,
+            "submux_wait": 4
+          }
+        }
+      }
+    ]
+  },
+  {
+    "version": "0.22.0",
+    "build": "efd2df82467d4885723a78b593dd4083f50c9f8235dee3d20b875fb75b623c57",
+    "model": "gpt-6.2-sol",
+    "reasoningEffort": "medium",
+    "permission": "workspace-write",
+    "strategy": "quality",
+    "trials": [
+      {
+        "round": 1,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 402,
+              "probeMs": 397,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 3,
+              "processStartMs": 43,
+              "firstEventMs": 3231,
+              "runningMs": 63299,
+              "totalMs": 63302
+            },
+            "usage": {
+              "inputTokens": 84343,
+              "outputTokens": 686,
+              "cachedInputTokens": 63744,
+              "totalTokens": 85029
+            }
+          }
+        ],
+        "wallMs": 63759,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            42,
+            43
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1071,
+        "review": {
+          "expected": "accepted",
+          "captured": "accepted",
+          "rated": false,
+          "traffic": {
+            "submux_status": 1,
+            "submux_run": 2,
+            "submux_wait": 3
+          }
+        }
+      },
+      {
+        "round": 2,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 14,
+              "probeMs": 12,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 0,
+              "processStartMs": 28,
+              "firstEventMs": 149,
+              "runningMs": 56881,
+              "totalMs": 56881
+            },
+            "usage": {
+              "inputTokens": 71567,
+              "outputTokens": 766,
+              "cachedInputTokens": 52864,
+              "totalTokens": 72333
+            }
+          }
+        ],
+        "wallMs": 56935,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            43,
+            42
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1077,
+        "review": {
+          "expected": "accepted",
+          "captured": "accepted",
+          "rated": false,
+          "traffic": {
+            "submux_status": 1,
+            "submux_run": 2,
+            "submux_wait": 2
+          }
+        }
+      },
+      {
+        "round": 3,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 2,
+              "probeMs": 0,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 0,
+              "processStartMs": 29,
+              "firstEventMs": 146,
+              "runningMs": 59496,
+              "totalMs": 59496
+            },
+            "usage": {
+              "inputTokens": 68852,
+              "outputTokens": 833,
+              "cachedInputTokens": 52352,
+              "totalTokens": 69685
+            }
+          }
+        ],
+        "wallMs": 59562,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            44,
+            44
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1096,
+        "review": {
+          "expected": "accepted",
+          "captured": "accepted",
+          "rated": false,
+          "traffic": {
+            "submux_status": 1,
+            "submux_run": 2,
+            "submux_wait": 2
+          }
+        }
+      }
+    ]
+  }
+]

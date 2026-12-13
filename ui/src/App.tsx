@@ -204,6 +204,17 @@ export function App() {
     return () => clearTimeout(timer);
   }, [activeView, mode, snapshot, refreshSnapshot]);
 
+  // Web receives changes via SSE. An idle, open directory still needs a
+  // freshness check when there are no queue events.
+  const catalogSeconds = snapshot?.config.ui?.catalogRefreshSeconds ?? 60;
+  useEffect(() => {
+    if (mode !== "http-daemon" || activeView !== "agents") return;
+    const timer = setInterval(() => {
+      if (!document.hidden && pendingSnapshot.current === null) void refreshSnapshot();
+    }, catalogSeconds * 1000);
+    return () => clearInterval(timer);
+  }, [mode, activeView, catalogSeconds, refreshSnapshot]);
+
   const handleSaveConfig = useCallback(
     async (nextConfig: SubmuxConfig): Promise<boolean> => {
       const transport = transportRef.current;
@@ -255,6 +266,12 @@ export function App() {
       if (!transport) return;
       setError(null);
       try {
+        if (!force && !backend) {
+          const pending = await transport.refreshCatalog();
+          await refreshSnapshot();
+          showNotice(t.agents.refreshNotice(pending.length));
+          return;
+        }
         const probed = await transport.probeBackends(force, backend);
         setBackends(prev => ({ ...prev, ...probed }));
         await refreshSnapshot();
@@ -263,7 +280,7 @@ export function App() {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [refreshSnapshot, showNotice, t.app.noticeProbeUpdated]
+    [refreshSnapshot, showNotice, t.app.noticeProbeUpdated, t.agents.refreshNotice]
   );
 
   const handleCancelRun = useCallback(

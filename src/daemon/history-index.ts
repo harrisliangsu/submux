@@ -23,10 +23,23 @@ export class HistoryIndex {
   private cached?: TelemetrySummary;
   private counts = { completedRuns: 0, unstartedRuns: 0, positiveFeedback: 0, negativeFeedback: 0 };
 
+  get(id: string) { return this.runs.get(id); }
+
   add(row: TelemetryRecord) {
     this.entries++;
-    this.cached = undefined;
     const prior = this.runs.get(row.runId);
+    if (row.kind === "plan_verdict") {
+      // Host decisions never increment execution counts or substitute for user ratings.
+      if (!prior || !row.planVerdict) return;
+      const next = { ...prior, planVerdict: row.planVerdict };
+      this.runs.set(row.runId, next);
+      for (const list of [this.recent, this.executed]) {
+        const i = list.indexOf(prior);
+        if (i >= 0) list[i] = next;
+      }
+      return;
+    }
+    this.cached = undefined;
     if (prior) {
       this.change(prior, -1);
       const next = row.kind === "run_feedback" ? { ...prior, feedback: row.feedback }

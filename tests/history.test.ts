@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { indexHistory } from "../src/daemon/history-worker.js";
 import { TelemetryLedger } from "../src/daemon/telemetry.js";
 import { batchSpan, distribution, elapsed } from "../src/shared/performance.js";
-import { createDefaultConfig, SubmuxConfigSchema } from "../src/shared/schema.js";
+import { createDefaultConfig, PlanRecordSchema, SubmuxConfigSchema, SyncPlanRequestSchema } from "../src/shared/schema.js";
 import { summarizeModelExecutions } from "../src/shared/routing-score.js";
 import type { RunRecord } from "../src/shared/types.js";
 
@@ -84,6 +84,51 @@ describe("local performance", () => {
 });
 
 describe("journal and asynchronous SQLite import", () => {
+  it("replays only committed verdicts and never promotes a stale acceptance on opt-in or retry", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const cfg = createDefaultConfig();
+    const ledger = new TelemetryLedger(dir);
+    const updatedAt = new Date().toISOString();
+    const step = { stepId:"edit", title:"private-step", runIds:["r1"], latestRunId:"r1", updatedAt };
+    const plan = PlanRecordSchema.parse({ planId:"private-id", title:"private-title", createdAt:updatedAt, updatedAt,
+      steps:[{ ...step, status:"accepted" }] });
+    const req = SyncPlanRequestSchema.parse({ planPatch:{updateSteps:[{stepId:"edit",status:"accepted"}]} });
+    ledger.recordRunOutcome(run(1));
+    ledger.recordPlan(plan, req);
+    expect(ledger.listRecent()[0]?.planVerdict).toBeUndefined();
+    cfg.evolution.enabled = true;
+    ledger.configure(cfg, () => [plan]);
+    ledger.recordPlan(plan);
+    expect(ledger.listRecent()[0]?.planVerdict).toBeUndefined();
+    const summary = ledger.getSummary();
+    ledger.recordPlan(plan, req);
+    expect(ledger.getSummary()).toBe(summary);
+    ledger.recordFeedback(run(1), { rating:"negative", tags:[], submittedAt:updatedAt });
+    expect(await indexHistory(ledger.filePath)).toBe(3);
+    cfg.evolution.planFeedback = false;
+    ledger.configure(cfg);
+    const retry = PlanRecordSchema.parse({ ...plan, revision:2, steps:[
+      { ...step, status:"running", runIds:["r1","r2"], latestRunId:"r2" }
+    ] });
+    ledger.recordPlan(retry);
+    expect(ledger.listRecent()[0]?.planVerdict?.status).toBe("accepted");
+    const replay = new TelemetryLedger(dir);
+    cfg.evolution.planFeedback = true;
+    replay.configure(cfg, () => [retry]);
+    expect(replay.listRecent()[0]).toMatchObject({ planVerdict:{status:"withdrawn",revision:2},
+      feedback:{rating:"negative"} });
+    replay.recordPlan(retry);
+    expect(await indexHistory(ledger.filePath)).toBe(4);
+    const db = new DatabaseSync(path.join(dir, "history.sqlite"), { readOnly:true });
+    try {
+      expect(db.prepare("SELECT run_id, verdict, latest_rating FROM outcomes JOIN plan_verdicts USING(run_id)").all())
+        .toEqual([{run_id:"r1",verdict:"withdrawn",latest_rating:"negative"}]);
+    } finally { db.close(); }
+    expect(fs.readFileSync(ledger.filePath,"utf8")).not.toMatch(/private-|hidden-/);
+    await ledger.close();
+    await replay.close();
+  });
+
   it("commits checkpoints with rows, resumes after a torn line, and rebuilds a replaced journal", async () => {
     const { DatabaseSync } = await import("node:sqlite");
     const ledger = new TelemetryLedger(dir);

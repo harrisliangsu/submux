@@ -188,9 +188,13 @@ Each distinct training scope needs a two-worker observation and a later single-w
 | Economy | Every scope used fewer tokens |
 | Fast | Every scope finished sooner |
 | Balanced | Neither combined time nor token volume increased and at least one decreased |
-| Quality, flagship | The balanced conditions hold and every measured worker has positive feedback |
+| Quality, flagship | The balanced conditions hold and each worker has a positive user rating or explicit host acceptance |
 
-The Performance view plots both changes and reports positive rating coverage. Unrated results remain unknown. Completion, scope audits and positive feedback alone cannot establish user acceptance. A preview with `reason: "cross_task_history"` includes the comparison count and original candidate groups. The host controls grouping, execution and verification. See [the paired trials](../benchmarks/README.md#multiple-objectives-and-agent-discovery).
+**Plan decisions.** When learning is enabled, the host can already mark a completed step `accepted` or `failed` in its existing plan update. Submux links that decision to the latest completed worker. Acceptance needs an intact chain of accepted prerequisites. A new attempt, a superseded step or a broken dependency can withdraw the evidence. A rejection can invalidate related advice immediately. Workers outside a plan and steps without a decision stay unknown. Submux never infers success from a process exit, a test log or a worker's own claim.
+
+Performance shows host decisions separately from user ratings. A worker counts once, with negative feedback taking precedence. These measures describe coverage and cannot establish user satisfaction. Turn off **Capture plan decisions** in Settings to stop collecting and using this source while keeping the rest of local review enabled. Existing history stays local until cleared.
+
+A preview with `reason: "cross_task_history"` includes the comparison count and original candidate groups. The host controls grouping, execution and verification. See [the paired trials](../benchmarks/README.md#multiple-objectives-and-agent-discovery).
 
 Disabling learning drops the advice immediately and stops collecting new per-path fingerprints. Re-enabling can use eligible records from earlier enabled periods. **Clear Records** removes historical evidence. Existing empirical routing and explicit comparisons retain their own controls.
 

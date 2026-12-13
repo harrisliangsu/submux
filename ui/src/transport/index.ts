@@ -43,6 +43,7 @@ export interface TransportAdapter {
     opts?: { afterSeq?: number; limit?: number }
   ): Promise<RunDetailResponse>;
   saveConfig(config: SubmuxConfig, configRevision?: string): Promise<SubmuxConfig>;
+  refreshCatalog(): Promise<string[]>;
   probeBackends(force?: boolean, backend?: string): Promise<Record<string, BackendProbeResult>>;
   cancelRun(runId: string): Promise<{ cancelled: boolean; run: RunRecord }>;
   clearFinished(): Promise<{ removedRunIds: string[]; removedSessionIds: string[] }>;

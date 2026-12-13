@@ -1359,7 +1359,8 @@ export class RunStore {
 
     this.runs.set(runId, next);
     const nowIso = new Date().toISOString();
-    this.syncPlanStepFromRunInMemory(next, nowIso);
+    // A manual rating must not undo a host's verification or replanning.
+    if (!patch.feedback || patch.status !== undefined) this.syncPlanStepFromRunInMemory(next, nowIso);
 
     const session = this.sessions.get(existing.sessionId);
     if (session) {

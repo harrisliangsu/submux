@@ -16,6 +16,8 @@ const usage = [
   "submux bench evolution [--json]             Recompute observed worker counts, timing and external grades",
   "submux bench transfer [--json]              Check cross-task advice and recompute held-out results",
   "submux bench objectives [--json]            Replay balanced advice and score paired worker measurements",
+  "submux bench quality [--json]               Regrade host decisions and replay local collection offline",
+  "submux bench refresh [--live] [--json]       Compare full and incremental refresh with warm catalogs",
   "submux bench catalog [--live] [--json]       Measure simulated discovery or probe installed CLIs with --live",
   "submux bench startup [--json]               Time a cold console request with simulated backend probes",
   "submux bench planning [--json]              Replay host plans and changing dependencies offline",
@@ -45,6 +47,22 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "quality" && !args.length) {
+    const { qualityTrial } = await import("./lib/quality-trial.mjs");
+    const result = await qualityTrial();
+    if (json) return console.log(JSON.stringify(result, null, 2));
+    console.log("Recorded host checks and capture by version");
+    console.table(result.recorded);
+    console.log("Scripted replay on this build");
+    return console.table([result.replay]);
+  }
+  if (cmd === "refresh" && (!args.length || (args.length === 1 && args[0] === "--live"))) {
+    const { refreshTrial } = await import("./lib/refresh-trial.mjs");
+    const result = await refreshTrial(args[0] === "--live");
+    if (json) return console.log(JSON.stringify(result, null, 2));
+    console.log(result.simulated ? "Scripted probes, milliseconds" : "Installed CLI probes, milliseconds");
+    return console.table(result.arms.map(({ samples, ...arm }) => arm));
+  }
   if (cmd === "catalog" && (!args.length || (args.length === 1 && args[0] === "--live"))) {
     const { catalogTrial } = await import("./lib/catalog-trial.mjs");
     const result = await catalogTrial(args[0] === "--live");

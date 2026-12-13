@@ -351,7 +351,9 @@ export class DaemonServer {
   private readonly server: http.Server;
   private readonly sseClients = new Set<http.ServerResponse>();
   private catalogRefresh?: DaemonSnapshot["catalogRefresh"];
-  private nextCatalogCheck = 0;
+  private readonly catalogReaders = new Set<string>();
+  private readonly catalogErrors = new Map<string, number>();
+  private nextSeedAttempt = 0;
   private catalogNotice?: ReturnType<typeof setTimeout>;
 
   private lock?: DaemonLock;
@@ -544,7 +546,13 @@ export class DaemonServer {
       probes,
       this.capabilities
     );
-    if (!result.seeded) return;
+    if (!result.seeded) {
+      // No usable agent yet. An automatic snapshot must not restart a complete
+      // warm-up on every progress event. Manual refresh can still retry now.
+      this.nextSeedAttempt = Date.now() + (result.config.ui.catalogRefreshSeconds ?? 60) * 1000;
+      return;
+    }
+    if (this.catalogRefresh === "failed") this.catalogRefresh = undefined;
     if (result.changed) {
       const saved = this.store.saveConfig(result.config);
       this.scheduler.updateConfig(saved);
@@ -601,18 +609,47 @@ export class DaemonServer {
 
   // The console never awaits CLI discovery. A slow adapter must not serialize
   // subsequent app calls behind a full probe on the host's MCP connection.
-  private refreshConsoleCatalog(): void {
-    if (!this.adapters || this.catalogRefresh === "refreshing" || this.catalogRefresh === "initializing" ||
-        Date.now() < this.nextCatalogCheck) return;
-    this.catalogRefresh = this.store.isFreshConfigPendingSeed() ? "initializing" : "refreshing";
-    void this.ensureAllBackendsProbed(this.notifyCatalog).then(() => {
-      this.catalogRefresh = undefined;
-    }, () => {
-      this.catalogRefresh = "failed";
-    }).finally(() => {
-      this.nextCatalogCheck = Date.now() + 60_000;
-      this.notifyCatalog();
-    });
+  private refreshConsoleCatalog(seconds = 60, manual = false): void {
+    const registry = this.adapters;
+    if (!registry || this.catalogRefresh === "initializing" || this.closing) return;
+    if (this.store.isFreshConfigPendingSeed()) {
+      // A new profile must see the complete inventory exactly once.
+      if (!manual && this.nextSeedAttempt > Date.now()) return;
+      this.catalogRefresh = "initializing";
+      void registry.probeAll({ force: manual, onProgress: this.notifyCatalog }).then(backends => {
+        this.maybeSeedFreshConfig(backends);
+        this.catalogRefresh = undefined;
+      }).catch(() => {
+        this.catalogRefresh = "failed";
+        this.nextSeedAttempt = Date.now() + 60_000;
+      }).finally(this.notifyCatalog);
+      return;
+    }
+
+    // Each backend has its own clock. A blocked provider cannot delay the next
+    // check of an unrelated entry. Join pending discovery, even on a manual retry.
+    const pending = new Set(registry.pendingIds());
+    for (const id of registry.listIds()) {
+      if (this.catalogReaders.has(id)) continue;
+      const cached = registry.getCachedProbe(id);
+      const current = registry.isCurrent(id, seconds * 1000);
+      const retry = manual && (this.catalogErrors.has(id) || !cached?.available || !current);
+      if (!pending.has(id) && !retry && (current ||
+          (this.catalogErrors.get(id) ?? 0) > Date.now())) continue;
+      this.catalogReaders.add(id);
+      void registry.probe(id, { force: retry && !pending.has(id) }).then(
+        () => {
+          // Adapters may preserve an older ready result on a transient error.
+          // Keep its original age and avoid an SSE retry loop on that same result.
+          if (registry.isCurrent(id, seconds * 1000)) this.catalogErrors.delete(id);
+          else this.catalogErrors.set(id, Date.now() + 15_000);
+        },
+        () => this.catalogErrors.set(id, Date.now() + 60_000)
+      ).finally(() => {
+        this.catalogReaders.delete(id);
+        this.notifyCatalog();
+      });
+    }
   }
 
   private getCapabilitiesSnapshot(config: SubmuxConfig): CapabilityCatalogSnapshot {
@@ -712,14 +749,18 @@ export class DaemonServer {
         const statusOnly = url.searchParams.get("view") === "status";
         const consoleView = url.searchParams.get("view") === "console";
         const includeModels = !statusOnly || url.searchParams.get("includeModels") === "true";
-        if (consoleView) this.refreshConsoleCatalog();
         // Model-visible status and the full API still wait for valid profiles.
         const backends = consoleView ? this.adapters?.getAllCachedProbes()
           : this.adapters && (includeModels || this.store.isFreshConfigPendingSeed())
           ? await this.ensureAllBackendsProbed() : undefined;
         const snapshot = this.scheduler.getSnapshot(statusOnly ? "status" : "full");
-        if (consoleView && this.catalogRefresh) snapshot.catalogRefresh = this.catalogRefresh;
-        if (consoleView && this.catalogRefresh && this.adapters) snapshot.catalogPending = this.adapters.pendingIds();
+        if (consoleView && this.adapters) {
+          this.refreshConsoleCatalog(snapshot.config.ui.catalogRefreshSeconds);
+          const pending = this.adapters.pendingIds();
+          if (pending.length) snapshot.catalogPending = pending;
+          const progress = this.catalogRefresh ?? (pending.length ? "refreshing" : this.catalogErrors.size ? "failed" : undefined);
+          if (progress) snapshot.catalogRefresh = progress;
+        }
         if (statusOnly && snapshot.config.evolution.enabled) snapshot.adjustments = this.telemetry.adjustments();
         snapshot.configRevision = configRevision(snapshot.config);
         if (includeModels && backends) snapshot.backends = backends;
@@ -814,7 +855,7 @@ export class DaemonServer {
       }
 
       if (method === "POST" && pathname === "/api/backends/probe") {
-        const raw = (await readJsonBody(req)) as { force?: boolean; backend?: string };
+        const raw = (await readJsonBody(req)) as { force?: boolean; backend?: string; incremental?: boolean };
         const force = raw.force === true;
         if (!this.adapters) {
           sendJson(res, 200, { backends: {} });
@@ -823,12 +864,19 @@ export class DaemonServer {
         if (typeof raw.backend === "string" && raw.backend.trim()) {
           const id = raw.backend.trim();
           const probed = await this.adapters.probe(id, { force });
+          this.catalogErrors.delete(id);
           this.notifyCatalog();
           sendJson(res, 200, { backends: { [id]: probed } });
           return;
         }
+        if (!force && raw.incremental === true) {
+          this.refreshConsoleCatalog(this.scheduler.getConfig().ui.catalogRefreshSeconds, true);
+          sendJson(res, 200, { backends: this.adapters.getAllCachedProbes(), pending: this.adapters.pendingIds() });
+          return;
+        }
         const backends = await this.adapters.probeAll({ force, onProgress: this.notifyCatalog });
         this.maybeSeedFreshConfig(backends);
+        this.catalogErrors.clear();
         if (this.catalogRefresh === "failed") this.catalogRefresh = undefined;
         sendJson(res, 200, { backends });
         return;
@@ -1290,9 +1338,9 @@ export class DaemonServer {
         if (url.searchParams.get("view") === "performance") {
           const recent = this.telemetry.listRecent(Math.min(100, limit)).filter(r => r.kind === "run_outcome")
             .map(({ recordedAt, runId, batchKey, status, backend, model, reasoningEffort,
-              executionStarted, timing, usage, activity, attempt, scopeResult }) => ({
+              executionStarted, timing, usage, activity, attempt, scopeResult, planVerdict }) => ({
               recordedAt, runId, batchKey, status, backend, model, reasoningEffort,
-              executionStarted, timing, usage, activity, attempt, scopeResult
+              executionStarted, timing, usage, activity, attempt, scopeResult, planVerdict
             }));
           sendJson(res, 200, { recent, health: this.telemetry.health() });
           return;

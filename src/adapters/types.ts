@@ -102,11 +102,16 @@ export interface BackendAdapter {
 export class AdapterRegistry {
   private readonly adapters = new Map<string, BackendAdapter>();
   private readonly cachedProbes = new Map<string, BackendProbeResult>();
+  private readonly checkedAt = new Map<string, number>();
   private readonly inFlightProbes = new Map<string, Promise<BackendProbeResult>>();
   private readonly inFlightForcedProbes = new Map<string, Promise<BackendProbeResult>>();
 
   public register(adapter: BackendAdapter): void {
     this.adapters.set(adapter.id, adapter);
+    this.cachedProbes.delete(adapter.id);
+    this.checkedAt.delete(adapter.id);
+    this.inFlightProbes.delete(adapter.id);
+    this.inFlightForcedProbes.delete(adapter.id);
   }
 
   public get(backendId: string): BackendAdapter | undefined {
@@ -123,6 +128,13 @@ export class AdapterRegistry {
 
   public getAllCachedProbes(): Record<string, BackendProbeResult> {
     return Object.fromEntries(this.cachedProbes.entries());
+  }
+
+  /** Console freshness only. Execution and model discovery always use probe(). */
+  public isCurrent(id: string, maxAgeMs: number): boolean {
+    const checked = this.checkedAt.get(id);
+    const age = checked === undefined ? Infinity : Date.now() - checked;
+    return age >= 0 && age < maxAgeMs;
   }
 
   public pendingIds(): string[] {
@@ -176,7 +188,11 @@ export class AdapterRegistry {
         const probeMs = previous?.probedAt === result.probedAt && !opts?.force
           ? previous.probeMs : Math.round(performance.now() - started);
         result = { ...result, probeMs };
-        if (this.inFlightProbes.get(backendId) === run) this.cachedProbes.set(backendId, result);
+        if (this.inFlightProbes.get(backendId) === run && this.adapters.get(backendId) === adapter) {
+          this.cachedProbes.set(backendId, result);
+          // A TTL hit must not extend the lifetime of an old catalog.
+          if (opts?.force || previous?.probedAt !== result.probedAt) this.checkedAt.set(backendId, Date.now());
+        }
         return result;
       })
       .finally(() => {

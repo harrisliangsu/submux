@@ -66,6 +66,9 @@ function Detail({ active, rows, messages, choose }: {
       <dt>{t.processStartMs}</dt><dd>{time(timing?.processStartMs)}</dd>
       <dt>{t.firstEventMs}</dt><dd>{time(timing?.firstEventMs)}</dd>
       {span !== undefined && <><dt>{t.batch} · {t.totalMs}</dt><dd>{time(span)}</dd></>}
+      {active.planVerdict && <><dt>{t.verdictTitle}</dt><dd>
+        {{ accepted:t.accepted, failed:t.failedReview, withdrawn:t.revoked }[active.planVerdict.status]}
+      </dd></>}
       <dt>{t.tools}</dt><dd>{active.activity?.toolCalls ?? "—"}</dd>
     </dl>
     <div className="perf-tokens">{([["inputs", usage?.inputTokens], ["cached", usage?.cachedInputTokens], ["outputs", usage?.outputTokens]] as const)
@@ -120,6 +123,10 @@ export function PerformanceView({ transport, snapshot, messages, onSettings }: P
     return () => observer.disconnect();
   }, [limit, active?.runId, rows.length]);
   const complete = rows.filter(r => r.status === "completed").length;
+  const decisions = [
+    ["accepted", t.accepted], ["failed", t.failedReview], ["withdrawn", t.revoked], ["unknown", t.unverified]
+  ].map(([key, label]) => ({ key, label, count:rows.filter(r => r.status === "completed" &&
+    (r.planVerdict?.status ?? "unknown") === key).length }));
   const stats = measurements.map(key => ({ key, ...distribution(rows, key) }));
   const overall = stats[0]!.samples ? stats[0]! : stats.at(-1)!;
   const max = Math.max(1, ...rows.map(r => elapsed(r.timing, "duration") ?? r.timing?.totalMs ?? 0));
@@ -163,6 +170,15 @@ export function PerformanceView({ transport, snapshot, messages, onSettings }: P
           </div>
         </div>
       </section>
+      {complete > 0 && (rows.some(r => r.planVerdict) || (learning && snapshot.config.evolution.planFeedback !== false)) &&
+        <section className="smx-panel perf-verdicts">
+          <h2 className="smx-section-title">{t.verdictTitle}</h2>
+          <div className="perf-verdict-bar" aria-hidden="true">{decisions.map(d =>
+            <i key={d.key} data-verdict={d.key} style={{width:(100 * d.count / complete) + "%"}} />)}</div>
+          <div className="perf-parts">{decisions.map(d =>
+            <span key={d.key}><i data-verdict={d.key} />{d.label} <b>{d.count}</b></span>)}</div>
+          <small>{t.verdictHelp}</small>
+        </section>}
       <div className="perf-grid">
         <section className="smx-panel">
           <h2 className="smx-section-title">{t.phases}</h2>
@@ -180,7 +196,9 @@ export function PerformanceView({ transport, snapshot, messages, onSettings }: P
       {review.objectives.map((item, index) => (
         <div className="perf-comparison" key={index}>
           <div><strong>{messages.profiles.autoStrategies[item.strategy].label}</strong>
-            <small>{item.rated ? t.positive + " " + item.rated + "/" + item.workers : t.unknown}</small>
+            <small>{[item.rated ? t.positive + " " + item.rated + "/" + item.workers : "",
+              item.accepted ? t.verdictTitle + " " + item.accepted + "/" + item.workers : ""]
+              .filter(Boolean).join(" · ") || t.unknown}</small>
           </div>
           {([["time", item.timeSavedPct], ["tokens", item.tokensSavedPct]] as const).map(([key, saving]) =>
             <div key={key}>

@@ -77,6 +77,8 @@ submux ui
 
 用 `submux bench objectives` 对比时间、Token 和测试结果。在 Agents 页可单独刷新一个后端，用 `submux bench catalog` [测量探测耗时](benchmarks/README.md#multiple-objectives-and-agent-discovery)。
 
+用 `submux bench quality` 核对主 Agent 的验收记录，用 `submux bench refresh` 离线对比全量和增量刷新。
+
 `submux bench planning` 验证技术分组与依赖变化。`submux bench supervision` 用模拟执行器验证七种 Agent 的进度检查与实时引导。
 
 ### 可复现同族模型基准评测（`3×` 独立复测 · `N = 36` 配对 / `72` 次真机执行）

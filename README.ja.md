@@ -75,6 +75,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 `submux bench objectives` で時間、トークン数、テスト結果を比較できます。Agents で個別に更新し、`submux bench catalog` で[検出時間を計測](benchmarks/README.md#multiple-objectives-and-agent-discovery)できます。
 
+`submux bench quality` でホストの検証結果の記録を確認し、`submux bench refresh` で全件更新と差分更新をオフラインで比較できます。
+
 `submux bench planning` は作業のグループ分けと依存関係を検証します。`submux bench supervision` は7 種類のエージェントの模擬ワーカーで進捗確認と実行中の指示変更を検証します。
 
 ### 再現可能な同系モデルベンチマーク（`3×` 反復・`N = 36` ペア / `72` 回実測）

@@ -46,7 +46,8 @@ export function historyFields(run: RunRecord, policy?: Policy) {
 type Policy = Pick<SubmuxConfig, "evolution"> & Pick<SubmuxConfig["routing"], "strategy" | "mode">;
 
 function adverseFeedback(row: TelemetryRecord) {
-  return row.feedback?.rating === "negative" || row.feedback?.tags?.includes("low_quality");
+  return row.planVerdict?.status === "failed" || row.feedback?.rating === "negative" ||
+    row.feedback?.tags?.includes("low_quality");
 }
 
 function usable(row: TelemetryRecord) {
@@ -168,7 +169,8 @@ function counts(adjustments: ScopeAdjustment[]) {
 export function reviewHistory(records: TelemetryRecord[], policy: Pick<Policy, "evolution" | "strategy">, now: number) {
   const waves = new Map<string, TelemetryRecord[]>(), blocked = new Set<string>();
   const partial = new Set<string>();
-  const recent = records.filter(r => {
+  const enabled = policy.evolution.planFeedback !== false;
+  const recent = records.map(r => !enabled && r.planVerdict ? { ...r, planVerdict: undefined } : r).filter(r => {
     const age = now - Date.parse(r.recordedAt);
     const eligible = r.scopeKeys && age >= 0 && age < horizon;
     if (r.batchKey && !eligible) partial.add(r.batchKey);
@@ -261,10 +263,20 @@ export class Evolution {
       // restart or an unrelated settings change cannot accelerate learning.
       const records = this.recent();
       const newer = (r: TelemetryRecord) => Date.parse(r.recordedAt) > at ||
-        !!(r.feedback && Date.parse(r.feedback.submittedAt) > at);
+        !!(r.feedback && Date.parse(r.feedback.submittedAt) > at) ||
+        !!(policy.evolution.planFeedback !== false && r.planVerdict && Date.parse(r.planVerdict.submittedAt) > at);
       this.anchor = at;
       this.last = reviewHistory(records.filter(r => !newer(r)), policy, at);
-      for (const row of records) if (newer(row)) this.changed(row);
+      for (const row of records) {
+        if (!newer(row)) continue;
+        // Replay revocations as revocations even though the index has merged
+        // them into completed outcomes. Ignore this source entirely on opt-out.
+        const verdict = policy.evolution.planFeedback === false ? undefined : row.planVerdict;
+        this.changed({ ...row, planVerdict: verdict });
+        if (verdict?.status === "withdrawn" && Date.parse(verdict.submittedAt) > at) {
+          this.changed({ ...row, kind: "plan_verdict" });
+        }
+      }
       this.schedule(at + this.period - now);
     } else {
       this.review();
@@ -293,8 +305,9 @@ export class Evolution {
   changed(row: TelemetryRecord) {
     this.dirty = true;
     const last = this.last;
-    if (last && row.scopeKeys && (row.kind === "run_feedback" ? adverseFeedback(row) : !usable(row) ||
-        (row.shapeKeys && !cleanChange(row)))) {
+    const invalidate = row.kind === "plan_verdict" ? row.planVerdict?.status !== "accepted"
+      : row.kind === "run_feedback" ? adverseFeedback(row) : !usable(row) || (row.shapeKeys && !cleanChange(row));
+    if (last && row.scopeKeys && invalidate) {
       // Failures in other workspaces must not invalidate unrelated advice.
       last.adjustments = last.adjustments.filter(a =>
         !last.scopes.get(a.key)?.some(p => row.scopeKeys!.includes(p)) &&

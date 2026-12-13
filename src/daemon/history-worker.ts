@@ -25,6 +25,11 @@ export async function indexHistory(file: string, review?: HistoryHealth["review"
       CREATE INDEX IF NOT EXISTS history_time ON events(recorded_at);
       CREATE TABLE IF NOT EXISTS cursor(id INTEGER PRIMARY KEY, source TEXT, bytes INTEGER, tail TEXT);
       CREATE TABLE IF NOT EXISTS reviews(at TEXT PRIMARY KEY, summary TEXT);
+      CREATE VIEW IF NOT EXISTS plan_verdicts AS SELECT v.run_id,
+        json_extract(v.data, '$.planVerdict.status') AS verdict, v.recorded_at
+        FROM events v WHERE v.kind='plan_verdict' AND v.position=(
+          SELECT MAX(p.position) FROM events p WHERE p.kind='plan_verdict' AND p.run_id=v.run_id
+        );
       CREATE VIEW IF NOT EXISTS outcomes AS SELECT e.*,
         (SELECT f.rating FROM events f WHERE f.run_id=e.run_id AND f.rating IS NOT NULL
          ORDER BY position DESC LIMIT 1) AS latest_rating
