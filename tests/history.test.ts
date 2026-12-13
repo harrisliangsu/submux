@@ -70,7 +70,10 @@ describe("local performance", () => {
   it("upgrades legacy settings without enabling learning or storing per-file fingerprints", () => {
     const cfg = createDefaultConfig();
     const config = SubmuxConfigSchema.parse({ ...cfg, evolution: undefined });
-    expect(config.evolution).toEqual({ enabled: false, minBatches: 2, intervalSeconds: 60 });
+    expect(config.evolution).toEqual({ enabled: false, minBatches: 2, intervalSeconds: 86400 });
+    for (const intervalSeconds of [10, 60, 455, 86400, 604800]) {
+      expect(SubmuxConfigSchema.parse({ ...cfg, evolution: { intervalSeconds } }).evolution.intervalSeconds).toBe(intervalSeconds);
+    }
     const ledger = new TelemetryLedger(dir);
     ledger.configure(config);
     ledger.recordRunOutcome({ ...run(1), writePaths: ["private-file"], lockMode: "shared-cooperative" });

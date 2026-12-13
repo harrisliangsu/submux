@@ -71,6 +71,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 **Performance** で実行ごとのタイムライン、各段階のパーセンタイル、トークン数を確認できます。[自己改善](docs/features.md#local-delegation-review)は初期状態でオフです。設定で定期的なローカル分析を有効にできます。`submux bench history` でローカル性能を測定し、`submux bench evolution` で実行結果を再集計できます。
 
+既定の間隔は1日で、変更できます。タスク間の提案は個別に無効化できます。エージェントの読み込み中もキューを表示します。`submux bench startup` と `submux bench transfer` で[計測を再現](benchmarks/README.md#cross-task-advice-and-console-startup)できます。
+
 `submux bench planning` は作業のグループ分けと依存関係を検証します。`submux bench supervision` は7 種類のエージェントの模擬ワーカーで進捗確認と実行中の指示変更を検証します。
 
 ### 再現可能な同系モデルベンチマーク（`3×` 反復・`N = 36` ペア / `72` 回実測）

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.19.0";
+export const SUBMUX_VERSION = "0.20.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -322,7 +322,8 @@ export const DEFAULT_SUPERVISION_CONFIG = SupervisionConfigSchema.parse({});
 
 export const EvolutionConfigSchema = z.strictObject({
   enabled: z.boolean().default(false),
-  intervalSeconds: z.number().int().min(10).max(86400).default(60),
+  crossTask: z.boolean().optional(),
+  intervalSeconds: z.number().int().min(10).max(7 * 86400).default(86400),
   minBatches: z.number().int().min(2).max(20).default(2)
 });
 export const DEFAULT_EVOLUTION_CONFIG = EvolutionConfigSchema.parse({});
@@ -833,6 +834,8 @@ export const TelemetryRecordSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   batchKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   scopeKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(8).optional(),
+  shapeKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(8).optional(),
+  changedScope: z.boolean().optional(),
   scopeResult: z.enum(["clean", "drift", "unknown"]).optional(),
   attempt: z.number().int().positive().optional(),
   executionStarted: z.boolean().optional(),

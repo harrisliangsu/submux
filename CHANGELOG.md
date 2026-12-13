@@ -4,6 +4,13 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.20.0
+
+- **Open the queue sooner.** The MCP App and web console show work while agent discovery runs. A slow response can now finish without the next poll discarding it.
+- **Reuse evidence across tasks.** After you enable learning, paired results on separate scopes in one project can inform a new assignment. The preview names the measured saving and keeps both candidate groups. The host decides. Turn cross-task advice off separately in Settings.
+- **Review daily by default.** Choose an interval between 10 seconds and 7 days. Existing values survive upgrades. Restarts respect the previous review time. Learning remains off by default.
+- **Check the trade-off.** Run `submux bench startup` and `submux bench transfer`. On three held-out edits the driver used 44.38% fewer total tokens and took 14.48% longer. Both builds passed all 24 external checks.
+
 ## 0.19.0
 
 - **See where time goes.** Select a run in Performance to inspect admission, backend probes, routing, queueing, execution, process registration, first event and token counts. The view works with learning off.

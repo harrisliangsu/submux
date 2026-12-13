@@ -28,7 +28,7 @@ const IGNORED_DIRS = new Set([
   "target"
 ]);
 
-const CODE_EXTENSIONS = new Set([
+export const CODE_EXTENSIONS: ReadonlySet<string> = new Set([
   ".ts",
   ".tsx",
   ".js",

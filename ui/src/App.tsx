@@ -44,6 +44,8 @@ export function App() {
 
   const transportRef = useRef<TransportAdapter | null>(null);
   const snapshotSeqRef = useRef(0);
+  const pendingSnapshot = useRef<number | null>(null);
+  const liveDirty = useRef(false);
   const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const resolvedLocale = useMemo(
@@ -69,6 +71,7 @@ export function App() {
     const transport = transportRef.current;
     if (!transport) return;
     const reqSeq = ++snapshotSeqRef.current;
+    pendingSnapshot.current = reqSeq;
     try {
       const next = await transport.getSnapshot();
       // Discard out-of-order / stale snapshot responses superseded by a newer save or poll.
@@ -82,6 +85,13 @@ export function App() {
       if (reqSeq !== snapshotSeqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      if (pendingSnapshot.current === reqSeq) {
+        pendingSnapshot.current = null;
+        if (liveDirty.current && transportRef.current === transport) {
+          liveDirty.current = false;
+          void refreshSnapshot();
+        }
+      }
       if (reqSeq === snapshotSeqRef.current) {
         setLoading(false);
       }
@@ -123,7 +133,8 @@ export function App() {
       unsubs.push(
         transport.onLiveUpdate(() => {
           if (!cancelled) {
-            void refreshSnapshot();
+            if (pendingSnapshot.current !== null) liveDirty.current = true;
+            else void refreshSnapshot();
           }
         })
       );
@@ -139,20 +150,19 @@ export function App() {
       );
     }
 
+    let connecting = true;
     const bootstrap = async (): Promise<void> => {
       try {
         await transport.connect();
         if (cancelled) return;
         await refreshSnapshot();
-        const probed = await transport.probeBackends(false).catch(() => ({}));
-        if (!cancelled && Object.keys(probed).length > 0) {
-          setBackends(probed);
-        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : String(err));
           setLoading(false);
         }
+      } finally {
+        connecting = false;
       }
     };
 
@@ -162,7 +172,9 @@ export function App() {
     const pollInterval =
       mode === "mcp-app"
         ? setInterval(() => {
-            if (!cancelled) {
+            // A slow bridge can take longer than a poll interval. Never
+            // invalidate the only response that can make the queue usable.
+            if (!cancelled && !connecting && pendingSnapshot.current === null) {
               void refreshSnapshot();
             }
           }, 2_500)
@@ -170,6 +182,9 @@ export function App() {
 
     return () => {
       cancelled = true;
+      snapshotSeqRef.current++;
+      pendingSnapshot.current = null;
+      liveDirty.current = false;
       if (pollInterval) clearInterval(pollInterval);
       for (const unsub of unsubs) unsub();
       transport.disconnect();
@@ -427,6 +442,7 @@ export function App() {
     );
   }
 
+  const initializing = snapshot?.catalogRefresh === "initializing";
   const activeCount = snapshot
     ? snapshot.concurrency.running + snapshot.concurrency.queued
     : 0;
@@ -466,7 +482,7 @@ export function App() {
                 id="btn-toggle-locale"
                 className="smx-btn smx-btn-ghost"
                 title={t.app.switchLangTitle}
-                disabled={saving}
+                disabled={saving || initializing}
                 onClick={() =>
                   void handleSaveConfig({
                     ...snapshot.config,
@@ -483,6 +499,7 @@ export function App() {
                 <input
                   id="toggle-global-enabled"
                   type="checkbox"
+                  disabled={initializing}
                   checked={snapshot.config.enabled}
                   onChange={(e) =>
                     void handleSaveConfig({
@@ -571,6 +588,12 @@ export function App() {
         <div className="smx-panel smx-muted">{t.app.connecting}</div>
       ) : snapshot ? (
         <>
+          {snapshot.catalogRefresh && (initializing || activeView === "agents" || activeView === "profiles") && (
+            <div className="smx-panel smx-muted" role="status">
+              {snapshot.catalogRefresh === "failed" ? t.app.catalogFailed :
+                initializing ? t.app.initializing : t.app.refreshing}
+            </div>
+          )}
           {activeView === "queue" && (
             <QueueView
               snapshot={snapshot}
@@ -583,7 +606,7 @@ export function App() {
               onSubmitFeedback={handleSubmitFeedback}
             />
           )}
-          {activeView === "profiles" && (
+          {activeView === "profiles" && !initializing && (
             <ProfilesView
               config={snapshot.config}
               backends={backends}
@@ -599,7 +622,7 @@ export function App() {
               onRefreshSnapshot={refreshSnapshot}
             />
           )}
-          {activeView === "agents" && (
+          {activeView === "agents" && !initializing && (
             <AgentsView
               config={snapshot.config}
               backends={backends}
@@ -615,7 +638,7 @@ export function App() {
             <PerformanceView transport={transportRef.current} snapshot={snapshot} messages={t}
               onSettings={() => setActiveView("settings")} />
           )}
-          {activeView === "settings" && (
+          {activeView === "settings" && !initializing && (
             <SettingsView
               backends={snapshot.backends}
               config={snapshot.config}

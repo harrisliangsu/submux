@@ -64,7 +64,13 @@ export function resolveUiLocale(configured?: UiLocale, hostLocale?: string): Res
   return detectBrowserLocale();
 }
 
+function timestamp(locale: ResolvedLocale) {
+  const format = new Intl.DateTimeFormat(locale, { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", second:"2-digit" });
+  return (iso: string) => Number.isFinite(Date.parse(iso)) ? format.format(new Date(iso)) : "—";
+}
+
 const performanceZh = {
+  date: timestamp("zh-CN"),
   title: "性能", overview: "运行耗时", latest: "最近", runs: "次运行", duration: "接收到完成",
   admissionMs: "入队前", decisionMs: "路由决策", queuedMs: "排队", runningMs: "执行", totalMs: "入队到完成",
   probeMs: "后端探测", routingMs: "路由",
@@ -73,8 +79,12 @@ const performanceZh = {
   completed: "完成率", empty: "还没有结束的运行。首个结果返回后，时间线将显示在这里。",
   local: "本地历史", indexed: "已入库事件", pending: "待落盘", errors: "写入异常", failure: "历史读取失败",
   ready: "已同步", unavailable: "索引暂不可用，保留本地记录", syncing: "正在同步", fresh: "暂无记录",
-  evolution: "自进化", interval: "复盘间隔（秒）", minimum: "最少匹配批次", last: "上次复盘", batches: "批次", changes: "建议调整",
-  about: "开启后，定期复盘本机近期执行记录。相同写入范围反复排队或消耗大量输入时，可建议合并分工。关闭后立即恢复原建议。",
+  evolution: "自进化", interval: "复盘周期", minimum: "最少匹配批次", last: "上次复盘", batches: "批次", changes: "建议调整",
+  crossTask: "同项目跨任务建议", comparisons: "可比任务", transfers: "跨任务建议", withdrawn: "跨任务撤回", next: "下次检查",
+  crossTaskHelp: "多组对照均显示单人更省时或更省 Token 时，向类似任务提供建议。主 Agent 决定是否采纳。",
+  durationLabel: (n: number) => n % 86400 === 0 ? n / 86400 + " 天" : n % 3600 === 0 ? n / 3600 + " 小时" :
+    n % 60 === 0 ? n / 60 + " 分钟" : n + " 秒",
+  about: "定期复盘本机记录。重复分工经常排队或消耗大量输入时，可建议合并。关闭后立即恢复原建议。",
   live: "进行中", select: "选择一次运行", history: "已结束的运行，按完成时间排列。选择柱形查看详情。",
   legacy: "缺少入队前计时，仅显示入队后的耗时", batch: "可见批次跨度", inputs: "输入", cached: "缓存", outputs: "输出",
   wait: "等待复盘", count: "次", tools: "工具调用", stage: "阶段", details: "每列代表一次运行，左侧最早", older: "上一条", newer: "下一条",
@@ -102,6 +112,9 @@ export interface UiMessages {
     tabsAriaLabel: string;
     dismiss: string;
     connecting: string;
+    initializing: string;
+    refreshing: string;
+    catalogFailed: string;
     snapshotFailedBeforeCode: string;
     snapshotFailedAfterCode: string;
     retry: string;
@@ -532,6 +545,9 @@ const ZH_CN: UiMessages = {
     tabsAriaLabel: "Submux 视图切换",
     dismiss: "关闭",
     connecting: "正在连接 submux 守护进程...",
+    initializing: "首次使用，正在检测可用的 Agent 并准备默认设置。任务队列已可用。",
+    refreshing: "正在后台检测 Agent 和模型，列表会自动更新。",
+    catalogFailed: "Agent 列表更新失败。可在 Agents 页重新检测。",
     snapshotFailedBeforeCode: "无法加载守护进程快照，请确认 ",
     snapshotFailedAfterCode: " 正在运行。",
     retry: "重试",
@@ -1234,6 +1250,7 @@ const ZH_CN: UiMessages = {
 
 const EN: UiMessages = {
   performance: {
+    date: timestamp("en"),
     title: "Performance", overview: "Run duration", latest: "Last", runs: "runs", duration: "Receipt to finish",
     admissionMs: "Before queue", decisionMs: "Routing", queuedMs: "Queue", runningMs: "Execution", totalMs: "Queue to finish",
     probeMs: "Backend probes", routingMs: "Routing",
@@ -1242,7 +1259,15 @@ const EN: UiMessages = {
     completed: "Completion", empty: "No finished runs yet. The first result will appear here.",
     local: "Local history", indexed: "Events indexed", pending: "Pending writes", errors: "Write errors", failure: "History unavailable",
     ready: "In sync", unavailable: "Index unavailable. Local journal retained", syncing: "Syncing", fresh: "No history",
-    evolution: "Self-evolution", interval: "Review interval (seconds)", minimum: "Minimum matching batches",
+    evolution: "Self-evolution", interval: "Review interval", minimum: "Minimum matching batches",
+    crossTask: "Cross-task advice in this project", comparisons: "Comparable tasks", transfers: "Cross-task suggestions",
+    withdrawn: "Cross-task withdrawals", next: "Next check",
+    crossTaskHelp: "Suggest one worker on similar new tasks when it saved time or tokens on different file sets. The host decides.",
+    durationLabel: n => {
+      const [scale, unit] = n % 86400 === 0 ? [86400,"day"] : n % 3600 === 0 ? [3600,"hour"] :
+        n % 60 === 0 ? [60,"minute"] : [1,"second"];
+      return n / scale + " " + unit + (n === scale ? "" : "s");
+    },
     last: "Last review", batches: "Batches", changes: "Adjustments",
     about: "Review recent local runs periodically. Repeated queue delays or heavy input use on the same write scopes may suggest a single owner. Turn off to restore standard advice immediately.",
     live: "Live", select: "Select a run", history: "Finished runs by completion time. Select a bar to inspect it.",
@@ -1270,6 +1295,9 @@ const EN: UiMessages = {
     tabsAriaLabel: "Submux views",
     dismiss: "Dismiss",
     connecting: "Connecting to submux daemon...",
+    initializing: "Detecting agents and preparing first-run defaults. You can already use the queue.",
+    refreshing: "Checking agents and models in the background. The list will update automatically.",
+    catalogFailed: "Could not refresh the catalog. Try scanning again in Agents.",
     snapshotFailedBeforeCode: "Unable to load daemon snapshot. Ensure ",
     snapshotFailedAfterCode: " is running.",
     retry: "Retry",

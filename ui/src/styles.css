@@ -1880,10 +1880,12 @@ body {
   opacity: 0.65;
 }
 
+#panel-settings-evolution .smx-setting-info,
 #panel-settings-supervision .smx-setting-info {
   flex: 1 1 180px;
 }
 
+#panel-settings-evolution .smx-select,
 #panel-settings-supervision .smx-select {
   width: 180px;
   max-width: 100%;

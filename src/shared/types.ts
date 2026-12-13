@@ -368,6 +368,7 @@ export interface ScopeAdjustment {
   batches: number;
   reason: "input_heavy" | "queue_heavy";
   expiresAt: number;
+  transfer?: { comparisons: number; minSavingPct: number; observed: string[] };
 }
 
 export interface HistoryHealth {
@@ -376,7 +377,8 @@ export interface HistoryHealth {
   pendingEvents: number;
   writeErrors: number;
   review?: { at: string; samples: number; batches: number; adjustments: number;
-    inputHeavy: number; queueHeavy: number; followups: number; reverted: number };
+    inputHeavy: number; queueHeavy: number; followups: number; reverted: number;
+    transfers?: number; comparisons?: number; withdrawn?: number; nextAt?: string };
 }
 
 export type PerformanceSample = Pick<TelemetryRecord,
@@ -388,6 +390,8 @@ export interface PerformanceHistory {
 }
 
 export interface DaemonSnapshot {
+  /** Console only. A new installation can display runs before profile seeding finishes. */
+  catalogRefresh?: "initializing" | "refreshing" | "failed";
   /** Only carried between daemon and MCP on status. Never part of model or UI history. */
   adjustments?: ScopeAdjustment[];
   configRevision?: string;

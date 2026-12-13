@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pathKeys, reviewHistory } from "../src/daemon/evolution.js";
+import { pathKeys, reviewHistory, shapeKeys } from "../src/daemon/evolution.js";
 import { TelemetryLedger } from "../src/daemon/telemetry.js";
 import { resolveWorkspaceKey } from "../src/daemon/workspace-lock.js";
 import { recommendDelegation } from "../src/mcp/delegation.js";
@@ -50,6 +50,81 @@ function observations() {
 }
 
 describe("local review", () => {
+  it("keeps a daily boundary through unrelated edits, a daemon restart and a shorter custom interval", async () => {
+    vi.useFakeTimers({ toFake:["Date","setInterval","clearInterval"] });
+    vi.setSystemTime(now - 60_000);
+    const c = config();
+    c.evolution.intervalSeconds = 86400;
+    const ledger = new TelemetryLedger(dir, { background:true });
+    ledger.configure(c);
+    const next = ledger.health().review!.nextAt;
+    vi.advanceTimersByTime(60_000);
+    for (let i=0; i<4; i++) ledger.recordRunOutcome(sample(i));
+    ledger.configure({ ...c, ui:{locale:"en"} });
+    expect(ledger.health().review?.nextAt).toBe(next);
+    expect(ledger.adjustments()).toEqual([]);
+    await ledger.close();
+    const restarted = new TelemetryLedger(dir);
+    restarted.configure(c);
+    expect(restarted.adjustments()).toEqual([]);
+    vi.advanceTimersByTime(86_400_000 - 60_001);
+    expect(restarted.adjustments()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(restarted.adjustments()).toHaveLength(1);
+    restarted.configure(config());
+    expect(Date.parse(restarted.health().review!.nextAt!)-Date.now()).toBe(10000);
+    await restarted.clearHistory();
+    expect(fs.existsSync(restarted.filePath + ".review")).toBe(false);
+    await restarted.close();
+  });
+
+  it("learns only from distinct verified pairs with same-worker savings, leaving all candidate groups to the host", async () => {
+    vi.useFakeTimers({ toFake:["Date"] });
+    vi.setSystemTime(now);
+    const c = config();
+    const workspace = resolveWorkspaceKey(dir).workspaceKey;
+    const policy = { evolution:c.evolution, strategy:c.routing.strategy };
+    const names = [["a.ts","b.ts"], ["c.ts","d.ts"]];
+    const fixture = observations();
+    function row(i:number, paths:string[], batch:boolean): TelemetryRecord {
+      return { ...fixture[0]!, runId:"run"+i, sessionId:"session"+i,
+        recordedAt:new Date(now - (10-i)*3000).toISOString(),
+        batchKey:batch ? "batch"+Math.floor(i/3) : undefined, shapeKeys:shapeKeys(workspace, paths, "coding", c.routing),
+        scopeKeys:pathKeys(workspace, paths), scopeResult:"clean", changedScope:true };
+    }
+    const rows = names.flatMap((paths,i)=>[row(i*3,[paths[0]!],true), row(i*3+1,[paths[1]!],true), row(i*3+2,paths,false)]);
+    const analyze = (data:TelemetryRecord[]) => reviewHistory(data,policy,now);
+    const result = analyze(rows);
+    expect(result.review).toMatchObject({ adjustments:1, comparisons:2, transfers:1 });
+    const snap: DaemonSnapshot = { config:c, adjustments:result.adjustments, runs:[], sessions:[],
+      concurrency:{running:0,queued:0,maxConcurrent:2,serializeSameWorkspaceWrites:true,activeLocks:[]} };
+    const task = { prompt:"Implement", independentPaths:true, taskScenario:"coding" as const,
+      taskComplexity:"medium" as const, writePaths:targets, permission:"workspace-write" as const };
+    const advice = await recommendDelegation(snap, dir, task);
+    expect(advice).toMatchObject({action:"single", reason:"cross_task_history",
+      split:{decision:"consider",groups:[[0],[1]]}, evolution:{comparisons:2,minSavingPct:50}});
+    expect(JSON.stringify(advice)).not.toMatch(/[a-f0-9]{64}/);
+    expect(advice).toMatchObject({ hint: expect.stringContaining("may take longer") });
+    for (const override of [{explicit:true},{taskComplexity:"high" as const},{estimates:{directMs:5,workerMs:1,coordinationMs:1}},
+      {taskScenario:"testing" as const},{independentReview:true},{assignment:"host" as const},{keepTogether:[[0,1]]}]) {
+      expect((await recommendDelegation(snap,dir,{...task,...override})).reason).not.toBe("cross_task_history");
+    }
+    const other = path.join(dir,"other");
+    fs.mkdirSync(other);
+    for (const file of targets) fs.copyFileSync(path.join(dir,file),path.join(other,file));
+    expect((await recommendDelegation(snap,other,task)).reason).toBe("host_planning");
+    expect(analyze(rows.slice(0,5)).adjustments).toEqual([]);
+    for (const patch of [{sessionId:"session0"},{scopeResult:"drift"},{scopeResult:"unknown"},
+      {changedScope:false},{model:"other"},{feedback:{rating:"negative"}},{status:"failed"},{usage:{}},
+      {usage:{totalTokens:20200}},{shapeKeys:undefined},{attempt:2}]) {
+      expect(analyze([...rows.slice(0,5),{...rows[5],...patch} as TelemetryRecord]).adjustments).toEqual([]);
+    }
+    const later = row(6,targets,false);
+    expect(analyze([...rows,later]).review.transfers).toBe(1);
+    expect(analyze([...rows,{...later,usage:{totalTokens:25000}}]).review).toMatchObject({transfers:0,withdrawn:1});
+    expect(reviewHistory(rows,{...policy,evolution:{...c.evolution,crossTask:false}},now).adjustments).toEqual([]);
+    expect(reviewHistory(rows,policy,now + 30*86400000).adjustments).toEqual([]);
+  });
   it("reviews on a timer, replays once on restart, respects host intent, and forgets immediately", async () => {
     vi.useFakeTimers({ toFake: ["Date","setInterval","clearInterval"] });
     vi.setSystemTime(now);
