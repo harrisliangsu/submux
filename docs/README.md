@@ -13,6 +13,7 @@ Maintained documentation map for **submux**. Update the topic document that owns
 | [host-setup.md](host-setup.md) | Multi-host integration guide for Antigravity/`agy`, Codex, Kimi Code, Grok Build, OpenCode, and generic stdio MCP clients |
 | [reference.md](reference.md) | CLI commands, MCP model-visible & app-only tool contracts, `~/.submux/config.json` schema, and loopback HTTP/SSE endpoints |
 | [delegation-study.md](delegation-study.md) | Repository trials, how to reproduce them and which conclusions the data supports |
+| [delegation-cues.md](delegation-cues.md) | How to isolate guidance from deadline effects and replay the pilot |
 | [architecture-review.md](architecture-review.md) | What the current evidence supports, known failure boundaries, and priorities for the next iteration |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Deep technical design, process topology, scheduler state machine, and security boundary architecture |
 | [development.md](development.md) | Local development workflow, test suite layout, single-file UI bundling, localization (`ui/src/i18n.ts`), and verification standards |

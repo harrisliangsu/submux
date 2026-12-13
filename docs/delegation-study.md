@@ -9,6 +9,8 @@ npx -y submux@0.24.0 bench study --json
 
 The [calibration](../benchmarks/results/study-pilot-v0.24.0.json) and [holdout](../benchmarks/results/study-holdout-v0.24.0.json) files contain recorded observations. The command computes results from individual issues. The public files omit prompts, replies, plans, paths, accounts and patch contents. They support independent arithmetic checks. Regrading requires private predictions. Fresh generations may differ.
 
+The follow-up [two-issue pilot](delegation-cues.md) isolates automatic guidance and host time receipts with a longer budget. Its observations are separate from these cohorts.
+
 ## Findings
 
 **Automatic delegation showed no on-time advantage in either cohort.** The automatic arm started no workers. In the holdout, all six plugin sessions initialized MCP and none queried status or submitted a job. The comparison measures availability. It cannot tell us how well workers would have done on those issues.

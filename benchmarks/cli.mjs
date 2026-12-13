@@ -9,6 +9,7 @@ const usage = [
   "submux bench export FILE --out PUBLIC.json  Strip free text, patches, paths and run identifiers",
   "submux bench delegation [--json]            Recompute real host and worker observations offline",
   "submux bench study [FILE [FILE]] [--json]   Audit three-arm repository trials offline, including non-use",
+  "submux bench cues [A B] [--json]            Pair the two discovery and clock panels offline",
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
   "submux bench supervision [--json]           Exercise progress checks and live message receipts",
   "submux bench granularity [--json]           Check handoff decisions and scope boundaries offline",
@@ -28,6 +29,7 @@ const usage = [
   "submux bench run swebench [--study [holdout] | --instances IDS | --count 12] [--seed N] [--python PATH] [--dry-run] [--out FILE]",
   "submux bench grade --out FILE [--dry-run] [--python PATH]  Validate or regrade saved SWE-bench patches",
   "--study or --study holdout selects six fixed issues, three arms, no retries and a default 300 s per run.",
+  "--study cues-a and --study cues-b each run two fixed issues in three arms with no retries, default 900 s.",
   "--with-explicit adds a third host run per task requesting delegation and disables retries.",
   "--allow-submux-tools grants the plugin arms status, run and wait only, for this session.",
   "Live run options include --host-model, --strategy, --host-role, --max-concurrent, --timeout-ms and --macos-keychain.",
@@ -49,6 +51,13 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "cues" && (!args.length || args.length === 2)) {
+    const { cueReport, formatCues } = await import("./lib/cue-report.mjs");
+    const [a, b] = args.length ? args.map(load) :
+      ["a", "b"].map(key => load(new URL("./results/cues-" + key + "-v0.25.0.json", import.meta.url)));
+    const result = cueReport(a, b);
+    return console.log(json ? JSON.stringify(result, null, 2) : formatCues(result));
+  }
   if (cmd === "study" && args.length <= 2) {
     const { studyReport, formatStudy } = await import("./lib/study-report.mjs");
     const samples = args.length ? args.map(load) :

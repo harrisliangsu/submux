@@ -332,6 +332,7 @@ export async function runIsolatedAgyTask({
   hostModel = "gemini-4-neon-high",
   timeoutMs = 420_000,
   allowSubmuxTools = false,
+  shareHostDeadline = false,
   maxZeroTokenRetries = 2,
   cooldownBeforeMs = 3_000
 }) {
@@ -348,6 +349,7 @@ export async function runIsolatedAgyTask({
       sandbox,
       hostModel,
       allowSubmuxTools,
+      shareHostDeadline,
       timeoutMs: Math.max(1, timeoutMs - (Date.now() - started))
     });
     const backoffMs = (zeroTokenRetries + 1) * 8_000;
@@ -376,10 +378,19 @@ async function runIsolatedAgyTaskOnce({
   cwd,
   sandbox,
   hostModel = "gemini-4-neon-high",
+  shareHostDeadline,
   allowSubmuxTools = false,
   timeoutMs = 420_000
 }) {
   const startedAtMs = Date.now();
+  if (shareHostDeadline && sandbox.mode === "treatment") {
+    // Only this disposable plugin process receives the outer job's deadline.
+    const config = path.join(sandbox.homeDir, ".gemini/config/plugins/submux/mcp_config.json");
+    const settings = JSON.parse(fs.readFileSync(config, "utf8"));
+    const mcp = settings.mcpServers.submux;
+    mcp.env = { ...mcp.env, SUBMUX_HOST_DEADLINE_MS: String(startedAtMs + timeoutMs) };
+    fs.writeFileSync(config, JSON.stringify(settings));
+  }
   // Session-only grants for the isolated plugin's namespaced server. Never
   // expand to other tools, the host account or a blanket permission bypass.
   const allow = ["status", "run", "wait"].map(name => "mcp(submux_submux/submux_" + name + ")");

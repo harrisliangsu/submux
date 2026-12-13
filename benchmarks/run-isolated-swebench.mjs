@@ -2,7 +2,7 @@
 // Paired SWE-bench Verified runs with isolated CLI settings and Docker scoring.
 // Generation runs on the host. See benchmarks/README.md for the trust boundary.
 import { loadPairs, patchDigest, writePredictions } from "./lib/saved-pairs.mjs";
-import { armOrder, arms, holdout, promptFor, repositoryStudy } from "./lib/repository-study.mjs";
+import { armOrder, arms, cueCondition, cueIssues, holdout, promptFor, repositoryStudy } from "./lib/repository-study.mjs";
 import { observations, protocol, readCatalog, validateOptions, writeReport } from "./lib/protocol.mjs";
 import { SUBMUX_VERSION } from "../dist/shared/schema.js";
 import { execFileSync } from "node:child_process";
@@ -51,6 +51,10 @@ function parseArgs(argv) {
       if (opts.study) throw new Error("Select one study cohort.");
       opts.study = repositoryStudy;
       if (argv[i + 1] === "holdout") { opts.study = holdout; i++; }
+      if (["cues-a", "cues-b"].includes(argv[i + 1])) {
+        opts.study = cueIssues;
+        opts.cuePanel = argv[++i].slice(-1);
+      }
     }
     else if (a === "--max-concurrent" && argv[i + 1]) opts.maxConcurrent = Number(argv[++i]);
     else if (a === "--dry-run") opts.dryRun = true;
@@ -72,9 +76,9 @@ function parseArgs(argv) {
       throw new Error("--study uses a fixed sample. Use --with-explicit for custom selections.");
     }
     opts.instances = Object.keys(opts.study);
-    opts.seed = 20261213;
+    opts.seed = opts.cuePanel ? 20261214 : 20261213;
     opts.withExplicit = true;
-    if (!argv.includes("--timeout-ms")) opts.timeoutMs = 300000;
+    if (!argv.includes("--timeout-ms")) opts.timeoutMs = opts.cuePanel ? 900000 : 300000;
   }
   return opts;
 }
@@ -528,6 +532,9 @@ export async function main(argv) {
   console.log(`Host Model (pinned identically): ${opts.hostModel}`);
   for (const [index, inst] of instances.entries()) {
     console.log(" ", armOrder(index, opts.withExplicit).join(" -> "));
+    if (opts.cuePanel) console.log(cueCondition(opts.cuePanel, inst.instance_id, "treatment").candidate
+      ? "  Auto: short rule. Explicit: original rule with host clock."
+      : "  Original rule, no clock.");
     console.log(
       `  - ${inst.instance_id.padEnd(28)} | ${inst.stratum.padEnd(20)} | repo=${inst.repo} (gold: ${inst.gold_files}f / ${inst.gold_changed_lines}L)`
     );
@@ -601,6 +608,7 @@ export async function main(argv) {
         continue;
       }
       if (buildDigest() !== buildSha256) throw new Error("Build changed during the run.");
+      const cues = opts.cuePanel && cueCondition(opts.cuePanel, inst.instance_id, armMode);
       const sandbox = createIsolatedSandbox({
         mode: armMode === "control" ? "control" : "treatment", macosKeychain: opts.macosKeychain,
         traceMcp: !!opts.withExplicit, catalog,
@@ -611,6 +619,10 @@ export async function main(argv) {
       });
       let workDir, baseSha, cleaned = false;
       try {
+        if (cues?.legacyRule) {
+          fs.copyFileSync(new URL("./fixtures/antigravity-v0.24.0.md", import.meta.url),
+            path.join(sandbox.homeDir, ".gemini/config/plugins/submux/rules/AGENTS.md"));
+        }
         ({ workDir, baseSha } = materializeTestbed(imageId, "issue"));
         const snapshot = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: workDir, encoding: "utf8" }).trim();
         if (tree && tree !== snapshot) throw new Error("Initial worktrees differ across arms.");
@@ -619,6 +631,7 @@ export async function main(argv) {
         console.log(`  -> Running [${armMode.toUpperCase()}] on ${inst.instance_id}...`);
         const run = await runIsolatedAgyTask({
           prompt: promptFor(armMode, prompt),
+          shareHostDeadline: cues?.deadline,
           allowSubmuxTools: opts.allowSubmuxTools,
           ...(opts.withExplicit ? { maxZeroTokenRetries: 0 } : {}),
           cwd: workDir,

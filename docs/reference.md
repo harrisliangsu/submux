@@ -22,6 +22,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench compare BEFORE AFTER [--json]` | Compare builds under matching conditions, including control drift |
 | `submux bench export FILE --out PUBLIC.json` | Project a completed run onto the fixed public schema |
 | `submux bench study [FILE [FILE]] [--json]` | Recompute [repository trials](delegation-study.md) from bundled or local three-arm SWE-bench observations. Two files produce separate summaries and a combined result only under matching settings. |
+| `submux bench cues [A B] [--json]` | Compare [the paired trials](delegation-cues.md) offline from the package or two reports. Run `bench run swebench --study cues-a` and `--study cues-b` for six new host runs each. Each host has 900 seconds by default. |
 | `submux bench delegation [--json]` | Audit real host calls, workers, delivered changes and elapsed times in the bundled three-arm trials offline |
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
@@ -55,6 +56,12 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux_wait` | Monitor progress with `watch`, wait for `runIds`, `planId` or `batchId`, or page through one result with `resultOffset` (`until: "all" \| "any"`, `waitMs`: `0` or `50..150000`); never acquires concurrency slots and never kills runs on caller cancellation |
 | `submux_cancel` | Atomically cancel a `queued` run (0 execution starts) or terminate a `running` run via process-group `SIGTERM` → grace → `SIGKILL` |
 | `submux_open_ui` | Open the SEP-1865 MCP App (`ui://submux/app.html`) in `aux_pane` or `global` sidebar view (accepts `{}`) |
+
+### Optional host deadline
+
+A host can attach `_meta["io.github.harrisliangsu/hostDeadlineMs"]` to a single `tools/call` request. Pass an integer Unix timestamp in milliseconds. For a dedicated one-job stdio process, the launcher can set `SUBMUX_HOST_DEADLINE_MS` in that process's environment instead. Use 13 decimal digits. Omit both to disable. A request value takes precedence, including an invalid value, which suppresses the hint for that request. Leave the process variable unset on shared or persistent clients.
+
+When supplied, `submux_status`, `submux_run` and `submux_wait` add `hostBudget` to their receipts. For example, `{"remainingMs":42000,"note":"Includes verification and reply."}` means 42 seconds remained when the server prepared its response. This field uses the host's wall clock and excludes subsequent transport delay. It stays at zero after expiry. It never changes `waitMs`, worker timeouts, permissions or cancellation. Only the host decides how to use it. No model input or extra request is needed.
 
 ### Delegation, retries and follow-ups
 

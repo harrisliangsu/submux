@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const stages = [
-  "loaded", "initialized", "status", "direct", "single", "plan", "submit", "wait", "submit_error", "wait_error"
+  "loaded", "initialized", "status", "direct", "single", "plan", "submit", "wait", "submit_error", "wait_error",
+  "deadline", "budget"
 ];
 
 export function observeMcp(home, dataDir) {

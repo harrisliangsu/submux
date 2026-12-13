@@ -23,7 +23,8 @@ const arm = z.object({
   toolEvents: z.object({ status: count, run: count, wait: count, cancel: count, failed: count, unnamed: count,
     deniedActions: count.optional(), submuxDenied: count.optional() }).nullable(),
   hostOutcome: z.enum(["timeout", "answered", "empty", "launch_error", "no_activity", "interrupted"]).optional(),
-  mcpStages: z.object(Object.fromEntries(stages.map(k => [k, count]))).nullish(),
+  mcpStages: z.object(Object.fromEntries(stages.map(k =>
+    [k, ["deadline", "budget"].includes(k) ? count.optional() : count]))).nullish(),
   writes: z.object({ sourceFiles: count, testFiles: count, testsOk: z.boolean(), testsPassed: count.nullable() }).nullish(),
   usageIncomplete: z.boolean().nullable(), retryMs: count, retries: count,
   delegatedRunCount: count, hostTokens: tokens, childTokens: z.array(child),
@@ -43,6 +44,7 @@ const runtime = z.object({
   platform: z.enum(["darwin", "linux", "win32"]), arch: z.enum(["arm64", "x64", "arm", "ia32", "riscv64"]),
   node: version, agy: version.nullable(), codex: version.nullable(),
   catalogSha256: hash.nullable(), catalogPinned: z.literal(true).optional(),
+  cuePanel: z.enum(["a", "b"]).optional(),
   allowSubmuxTools: z.boolean().optional(), macosKeychain: z.boolean(), empiricalCalibration: z.literal(false),
   ids: z.array(task), datasetSha256: hash.optional(), harnessVersion: version.optional()
 });
