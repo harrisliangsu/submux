@@ -75,6 +75,8 @@ Open **Performance** to inspect per-run timing, percentiles and token usage. [Se
 
 The review interval defaults to one day. Disable cross-task suggestions independently. The queue opens while agents load. Try `submux bench startup` and `submux bench transfer` for [measurements](benchmarks/README.md#cross-task-advice-and-console-startup).
 
+Use `submux bench objectives` to compare elapsed time, token volume and test results. In Agents, refresh one entry or [measure discovery](benchmarks/README.md#multiple-objectives-and-agent-discovery) with `submux bench catalog`.
+
 `submux bench planning` checks technical grouping and dependencies. `submux bench supervision` tests live steering with a scripted worker.
 
 ### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)

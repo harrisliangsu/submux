@@ -363,12 +363,22 @@ export interface RoutingPreviewResult {
   decision: RoutingDecision;
 }
 
+export interface ObjectiveEvidence {
+  strategy: AutoRoutingStrategy;
+  timeSavedPct: number;
+  tokensSavedPct: number;
+  rated: number;
+  workers: number;
+  quality: "unknown" | "partial" | "positive";
+}
+
 export interface ScopeAdjustment {
   key: string;
   batches: number;
-  reason: "input_heavy" | "queue_heavy";
+  reason: "input_heavy" | "queue_heavy" | "paired";
+  objectives?: ObjectiveEvidence;
   expiresAt: number;
-  transfer?: { comparisons: number; minSavingPct: number; observed: string[] };
+  transfer?: { comparisons: number; minSavingPct?: number; observed: string[] };
 }
 
 export interface HistoryHealth {
@@ -378,7 +388,8 @@ export interface HistoryHealth {
   writeErrors: number;
   review?: { at: string; samples: number; batches: number; adjustments: number;
     inputHeavy: number; queueHeavy: number; followups: number; reverted: number;
-    transfers?: number; comparisons?: number; withdrawn?: number; nextAt?: string };
+    transfers?: number; comparisons?: number; withdrawn?: number; nextAt?: string;
+    objectives?: ObjectiveEvidence[]; tradeoffs?: number; qualityHolds?: number };
 }
 
 export type PerformanceSample = Pick<TelemetryRecord,
@@ -392,6 +403,7 @@ export interface PerformanceHistory {
 export interface DaemonSnapshot {
   /** Console only. A new installation can display runs before profile seeding finishes. */
   catalogRefresh?: "initializing" | "refreshing" | "failed";
+  catalogPending?: string[];
   /** Only carried between daemon and MCP on status. Never part of model or UI history. */
   adjustments?: ScopeAdjustment[];
   configRevision?: string;

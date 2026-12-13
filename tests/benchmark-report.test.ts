@@ -13,6 +13,14 @@ const read = (file: string) => JSON.parse(fs.readFileSync("benchmarks/results/" 
 const sample = () => read("composite-api-v2.json");
 
 describe("paired evaluation", () => {
+  it("keeps a standalone probe alive during its last retry delay", () => {
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e",
+      "import { sleepMs } from './dist/adapters/process-utils.js'; await sleepMs(5); console.log('ready')"
+    ], { encoding:"utf8", timeout:5000 });
+    expect(run.status).toBe(0);
+    expect(run.stdout.trim()).toBe("ready");
+  });
+
   it("recalculates local review trials without counting training launches or hiding partial grades", async () => {
     const { evolutionTrial } = await import(root + "lib/evolution-trial.mjs");
     const rows = evolutionTrial();
@@ -225,6 +233,21 @@ describe("packaged benchmark entry points", () => {
       expect(row.revalidate.includes("b")).toBe(row.state !== "accepted");
     }
   }, 30000);
+
+  it("replays the current strategy against both measured alternatives on all three edits", () => {
+    const result = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "objectives", "--json"],
+      { encoding: "utf8", timeout: 15000 });
+    expect(result.status, result.stderr).toBe(0);
+    const { selected, current } = JSON.parse(result.stdout);
+    expect(current.choices).toHaveLength(3);
+    expect(current.choices[0]).toMatchObject({ workers:1, objectives:{
+      timeSavedPct:23.4, tokensSavedPct:46.1, quality:"unknown", rated:0
+    } });
+    expect(selected).toMatchObject([
+      { evaluated:3, launches:6, behaviorPasses:24, totalTokens:464005, wallMs:230391 },
+      { evaluated:3, launches:3, behaviorPasses:24, totalTokens:236468, wallMs:176007 }
+    ]);
+  });
 
   it("keeps offline policy controls separate from the held-out worker measurements", () => {
     const result = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "transfer", "--json"],

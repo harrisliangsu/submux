@@ -73,6 +73,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 既定の間隔は1日で、変更できます。タスク間の提案は個別に無効化できます。エージェントの読み込み中もキューを表示します。`submux bench startup` と `submux bench transfer` で[計測を再現](benchmarks/README.md#cross-task-advice-and-console-startup)できます。
 
+`submux bench objectives` で時間、トークン数、テスト結果を比較できます。Agents で個別に更新し、`submux bench catalog` で[検出時間を計測](benchmarks/README.md#multiple-objectives-and-agent-discovery)できます。
+
 `submux bench planning` は作業のグループ分けと依存関係を検証します。`submux bench supervision` は7 種類のエージェントの模擬ワーカーで進捗確認と実行中の指示変更を検証します。
 
 ### 再現可能な同系モデルベンチマーク（`3×` 反復・`N = 36` ペア / `72` 回実測）

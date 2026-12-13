@@ -15,6 +15,8 @@ const usage = [
   "submux bench history [--json]               Measure local journal, status and restart on synthetic history",
   "submux bench evolution [--json]             Recompute observed worker counts, timing and external grades",
   "submux bench transfer [--json]              Check cross-task advice and recompute held-out results",
+  "submux bench objectives [--json]            Replay balanced advice and score paired worker measurements",
+  "submux bench catalog [--live] [--json]       Measure simulated discovery or probe installed CLIs with --live",
   "submux bench startup [--json]               Time a cold console request with simulated backend probes",
   "submux bench planning [--json]              Replay host plans and changing dependencies offline",
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
@@ -43,6 +45,21 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "catalog" && (!args.length || (args.length === 1 && args[0] === "--live"))) {
+    const { catalogTrial } = await import("./lib/catalog-trial.mjs");
+    const result = await catalogTrial(args[0] === "--live");
+    if (json) return console.log(JSON.stringify(result, null, 2));
+    console.log(result.simulated ? "Simulated agents, milliseconds" : "Installed CLI probes, milliseconds");
+    return console.table(result.summary);
+  }
+  if (cmd === "objectives" && !args.length) {
+    const { objectiveTrial } = await import("./lib/objective-trial.mjs");
+    const result = await objectiveTrial();
+    if (json) return console.log(JSON.stringify(result, null, 2));
+    console.log("Balanced policy replay against paired measurements. Both arms used executor", result.executor);
+    return console.table(result.selected.map(({label, launches, wallMs, totalTokens, uncachedInput, behaviorPasses, checks}) =>
+      ({ policy:label, launches, wallMs, totalTokens, uncachedInput, behaviorPasses, checks })));
+  }
   if (cmd === "startup" && !args.length) {
     const { startupTrial } = await import("./lib/startup-trial.mjs");
     const result = await startupTrial();

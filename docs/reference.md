@@ -25,6 +25,8 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
 | `submux bench benefit [FILE\|--example] [--json]` | Replay paired scenarios or compare all five strategies on your [measured pairs](#use-paired-observations) or a bundled example offline |
+| `submux bench objectives [--json]` | Replay balanced advice and recompute [paired time, token and test results](../benchmarks/README.md#multiple-objectives-and-agent-discovery) |
+| `submux bench catalog [--live] [--json]` | Measure discovery, forced Codex refresh and reread. Only `--live` invokes installed CLIs and may contact providers. |
 | `submux bench startup [--json]` | Measure cold queue and catalog availability over MCP with delayed local adapters |
 | `submux bench transfer [--json]` | Replay cross-task policy cases and recompute [held-out worker results](../benchmarks/README.md#cross-task-advice-and-console-startup) |
 | `submux bench history [--json]` | Time cold start, warm reads, status HTTP, appends and shutdown using a disposable daemon |
@@ -99,6 +101,8 @@ Use `submux_run` with `runs` for 1–12 independent assignments. Each item carri
 - A large response may return `truncated: true` with compact receipts. Use `submux_wait` with one original ID in `runIds` and `resultOffset: 0`. Append `resultText` and pass back `nextResultOffset` when present. Offsets use UTF-16 code units. Wait completion covers dispatched runs only. Consult the plan checkpoint for verification and undispatched work.
 
 ### Compare delegation and local work
+
+With [local review](features.md#local-delegation-review) enabled, `local_history` or `cross_task_history` can include `recommendation.evolution.objectives`. The optional `timeSavedPct` and `tokensSavedPct` describe past savings relative to two-worker totals. A negative saving means an increase. The chart shows the corresponding change with the opposite sign. `rated` counts positive ratings among `workers`, with `quality` set to `unknown`, `partial` or `positive`. The signal `paired` comes from measured comparisons. `minSavingPct` appears for cross-task matches only if the smallest per-scope reduction rounds down to at least 1% in time (fast) or tokens (other strategies). The original `split.groups` remain available for a different choice.
 
 Advice never starts a worker, changes the schedule or rewrites a host plan. Keep a focused task local if passing context and checking the answer would cost more than the work. Delegate an independent review when requested, even if it takes longer. For distinct outputs, compare the work that could overlap with the cost of assigning and verifying it.
 
@@ -193,6 +197,8 @@ The Git audit is bounded. Even a clean audit can cover an empty change set. Miss
 
 `app_get_snapshot`, `app_get_run_detail`, `app_save_config`, `app_probe_backends`, `app_cancel_run`, `app_clear_finished`, `app_open_web_ui`, `app_submit_feedback`, `app_get_telemetry`, `app_reset_telemetry`, `app_get_capabilities`, `app_sync_benchmarks`, `app_preview_routing`, `app_replay_routing`.
 
+Use `app_probe_backends({ force: true, backend: "codex" })` to refresh one backend. Omit `backend` for the whole catalog. Merge the returned entries by ID. Optional `probeMs` measures registry discovery time. A cache hit retains the previous measurement.
+
 ### MCP Resource
 
 - URI: `ui://submux/app.html`
@@ -239,9 +245,9 @@ All `/api/*` endpoints require `Authorization: Bearer <token>` from `~/.submux/d
 
 - `GET /health` — Daemon version, PID, uptime, active run/connection counts
 - `GET /api/snapshot` — Full UI snapshot (`config`, `backends`, `concurrency`, `sessions`, `runs`, `capabilities`, `telemetry`, `decisionTools`)
-- `GET /api/snapshot?view=console` — Queue and settings with cached backends. The app requests this via `app_get_snapshot({ cached: true })`. Optional `catalogRefresh` reports `initializing`, `refreshing` or `failed`. First-run profile seeding finishes before the UI enables edits. Without `cached`, the app tool still waits for discovery.
+- `GET /api/snapshot?view=console` — Queue and settings with cached backends. The app requests this via `app_get_snapshot({ cached: true })`. Optional `catalogRefresh` reports `initializing`, `refreshing` or `failed`. `catalogPending` lists outstanding agent IDs during background discovery. First-run profile seeding finishes before the UI enables edits. Without `cached`, the app tool still waits for discovery.
 - `GET /api/snapshot?view=status` — MCP status view with queued and running work, plans, configuration, concurrency and telemetry. It returns an empty `sessions` list and omits UI capabilities and local decision tools. Append `&includeModels=true` for backend catalogs. Older daemons may return a full snapshot.
-- `GET /api/events` — Server-Sent Events stream (`ready`, `queue_updated`, `run_started`, `run_event`, `run_finished`, `config_updated`)
+- `GET /api/events` — Server-Sent Events stream (`ready`, `queue_updated`, `run_started`, `run_event`, `run_finished`, `config_updated`, `backends_updated`)
 - `GET /api/config` · `PUT /api/config` — Read or save validated `SubmuxConfig`. Send the returned `ETag` as `If-Match` to avoid overwriting other edits. Snapshots include the same digest as `configRevision` for `app_save_config`. A stale revision returns HTTP 412 with `CONFIG_CONFLICT`. Reload and reapply your edit. Older clients that omit the precondition can still write unconditionally.
 - `POST /api/backends/probe` — Probe all or a single Agent CLI adapter
 - `POST /api/runs` · `POST /api/runs/wait` · `GET /api/runs/:runId` · `POST /api/runs/:runId/steer` (JSON body with `requestId` and `prompt`) · `POST /api/runs/:runId/cancel` · `POST /api/runs/:runId/feedback` · `POST /api/runs/clear-finished`

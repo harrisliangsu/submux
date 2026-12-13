@@ -102,3 +102,26 @@
 @media (prefers-reduced-motion: reduce) {
   .perf * { animation: none; transition: none }
 }
+
+.perf-comparison {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) repeat(2, minmax(0, 1.3fr));
+  align-items: center;
+  gap: 10px 20px;
+  margin: 14px 0;
+}
+.perf-delta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px }
+.perf-delta-track {
+  height: 7px;
+  background: var(--smx-border-subtle);
+  position: relative;
+  margin: 6px 0 2px;
+  border-radius: 4px;
+}
+.perf-delta-track::before { content: ""; position: absolute; left: 50%; inset-block: -2px; border-left: 1px solid var(--smx-text-muted) }
+.perf-delta-track i { position: absolute; right: 50%; height: 100%; background: var(--smx-success); border-radius: 4px 0 0 4px }
+.perf-delta-track i[data-increase="true"] { left: 50%; right: auto; background: var(--smx-warning); border-radius: 0 4px 4px 0 }
+@media (max-width: 600px) {
+  .perf-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px }
+  .perf-comparison > div:first-child { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px }
+}

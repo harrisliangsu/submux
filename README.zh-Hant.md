@@ -73,6 +73,8 @@ submux ui
 
 預設每天檢視一次，週期可調，可單獨關閉跨任務建議。主控台先顯示佇列，在背景載入 Agent。用 `submux bench startup` 和 `submux bench transfer` [重現測試](benchmarks/README.md#cross-task-advice-and-console-startup)。
 
+用 `submux bench objectives` 比較時間、Token 和測試結果。在 Agents 頁面可單獨重新整理一個後端，用 `submux bench catalog` [測量探測時間](benchmarks/README.md#multiple-objectives-and-agent-discovery)。
+
 `submux bench planning` 驗證技術分組與相依關係變化。`submux bench supervision` 用模擬執行器驗證七種 Agent 的進度檢查與即時引導。
 
 ### 可重現同族模型基準評測（`3×` 獨立複測 · `N = 36` 配對 / `72` 次實機執行）

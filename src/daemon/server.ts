@@ -352,6 +352,7 @@ export class DaemonServer {
   private readonly sseClients = new Set<http.ServerResponse>();
   private catalogRefresh?: DaemonSnapshot["catalogRefresh"];
   private nextCatalogCheck = 0;
+  private catalogNotice?: ReturnType<typeof setTimeout>;
 
   private lock?: DaemonLock;
   private startedAtMs = 0;
@@ -578,11 +579,22 @@ export class DaemonServer {
     return this.adapters.probeAll({ force: false, exclude });
   }
 
-  private async ensureAllBackendsProbed(): Promise<Record<string, BackendProbeResult>> {
+  private notifyCatalog = () => {
+    if (!this.sseClients.size || this.closing || this.catalogNotice) return;
+    // Coalesce adapters that complete together into a single console read.
+    this.catalogNotice = setTimeout(() => {
+      this.catalogNotice = undefined;
+      if (!this.closing) {
+        for (const client of this.sseClients) writeSseEvent(client, "backends_updated", {});
+      }
+    }, 80).unref();
+  };
+
+  private async ensureAllBackendsProbed(onProgress?: (id: string) => void): Promise<Record<string, BackendProbeResult>> {
     if (!this.adapters) return {};
     // Always delegate to probeAll({ force: false }) so each adapter's in-memory TTL cache
     // (60s default) serves instant hits while properly expiring stale auth/model states.
-    const probes = await this.adapters.probeAll({ force: false });
+    const probes = await this.adapters.probeAll({ force: false, ...(onProgress ? { onProgress } : {}) });
     this.maybeSeedFreshConfig(probes);
     return probes;
   }
@@ -593,15 +605,13 @@ export class DaemonServer {
     if (!this.adapters || this.catalogRefresh === "refreshing" || this.catalogRefresh === "initializing" ||
         Date.now() < this.nextCatalogCheck) return;
     this.catalogRefresh = this.store.isFreshConfigPendingSeed() ? "initializing" : "refreshing";
-    void this.ensureAllBackendsProbed().then(() => {
+    void this.ensureAllBackendsProbed(this.notifyCatalog).then(() => {
       this.catalogRefresh = undefined;
     }, () => {
       this.catalogRefresh = "failed";
     }).finally(() => {
       this.nextCatalogCheck = Date.now() + 60_000;
-      if (!this.closing) {
-        for (const client of this.sseClients) writeSseEvent(client, "backends_updated", {});
-      }
+      this.notifyCatalog();
     });
   }
 
@@ -709,6 +719,7 @@ export class DaemonServer {
           ? await this.ensureAllBackendsProbed() : undefined;
         const snapshot = this.scheduler.getSnapshot(statusOnly ? "status" : "full");
         if (consoleView && this.catalogRefresh) snapshot.catalogRefresh = this.catalogRefresh;
+        if (consoleView && this.catalogRefresh && this.adapters) snapshot.catalogPending = this.adapters.pendingIds();
         if (statusOnly && snapshot.config.evolution.enabled) snapshot.adjustments = this.telemetry.adjustments();
         snapshot.configRevision = configRevision(snapshot.config);
         if (includeModels && backends) snapshot.backends = backends;
@@ -812,10 +823,11 @@ export class DaemonServer {
         if (typeof raw.backend === "string" && raw.backend.trim()) {
           const id = raw.backend.trim();
           const probed = await this.adapters.probe(id, { force });
+          this.notifyCatalog();
           sendJson(res, 200, { backends: { [id]: probed } });
           return;
         }
-        const backends = await this.adapters.probeAll({ force });
+        const backends = await this.adapters.probeAll({ force, onProgress: this.notifyCatalog });
         this.maybeSeedFreshConfig(backends);
         if (this.catalogRefresh === "failed") this.catalogRefresh = undefined;
         sendJson(res, 200, { backends });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { STRATEGY_WEIGHTS } from "../shared/routing-score.js";
+import { weightedSaving } from "../shared/routing-score.js";
 import { isTerminalRunStatus, type RunRecord, type SubmuxConfig } from "../shared/types.js";
 
 const Outcome = z.object({
@@ -35,10 +35,6 @@ function median(values: number[]) {
   const i = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[i]! : sorted[i - 1]! / 2 + sorted[i]! / 2;
 }
-
-// Express both differences on the same bounded scale. Swapping the arms
-// changes the sign, and a very long run cannot outweigh the rest by itself.
-const relative = (a: number, b: number) => (a - b) / Math.max(a, b);
 
 export function compareOutcomes(input: z.infer<typeof ComparisonSchema>, groups: number[][],
   routing: SubmuxConfig["routing"]) {
@@ -87,10 +83,8 @@ export function compareOutcomes(input: z.infer<typeof ComparisonSchema>, groups:
   const gain = strategy === "fast" ? speed : strategy === "economy" ? volume :
     speed === volume ? speed : 0;
   if (gain && known && strategy !== "balanced") {
-    const weights = STRATEGY_WEIGHTS[strategy];
-    const weighted = pairs.map(({ direct: a, delegated: b }) =>
-      weights.speed * relative(a.wallMs, b.wallMs) +
-      weights.cost * relative(a.totalTokens!, b.totalTokens!));
+    const weighted = pairs.map(({ direct: a, delegated: b }) => weightedSaving(strategy,
+      { wallMs: a.wallMs, totalTokens: a.totalTokens! }, { wallMs: b.wallMs, totalTokens: b.totalTokens! }));
     // A small win on the primary metric can come with a much larger loss
     // on the other. Keep the existing scope advice when they disagree.
     if (advantage(weighted) !== gain) return { ...summary, prefer: "neutral", reason: "tradeoff" };

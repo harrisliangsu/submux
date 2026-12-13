@@ -60,6 +60,16 @@ export const STRATEGY_WEIGHTS: Record<
   flagship: TIER_PROFILES.flagship.weights
 };
 
+// Unitless, bounded and symmetric when the two alternatives are swapped.
+// A token is a volume measure. There is no inferred price or acceptance here.
+export function weightedSaving(strategy: AutoRoutingStrategy,
+  baseline: { wallMs: number; totalTokens: number }, alternative: { wallMs: number; totalTokens: number }) {
+  const weights = STRATEGY_WEIGHTS[strategy];
+  const relative = (a: number, b: number) => (a - b) / Math.max(a, b);
+  return weights.speed * relative(baseline.wallMs, alternative.wallMs) +
+    weights.cost * relative(baseline.totalTokens, alternative.totalTokens);
+}
+
 function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value * 10) / 10));
 }

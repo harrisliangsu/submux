@@ -28,10 +28,9 @@ export function canReuseLastReadyProbe(
 
 export function sleepMs(ms: number): Promise<void> {
   if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref?.();
-  });
+  // This delay is part of an awaited retry or cleanup. In a standalone
+  // CLI there may be no other live handle after the first process exits.
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export interface ProbeCommandResult {

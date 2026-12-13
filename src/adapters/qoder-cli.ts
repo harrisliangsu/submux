@@ -306,10 +306,15 @@ export class QoderCliAdapter implements BackendAdapter {
       return structuredClone(res);
     }
 
-    const ver = await runProbeCommand(binaryPath, ["--version"], {
-      timeoutMs: Math.min(8_000, this.probeTimeoutMs),
-      env: this.env
-    });
+    const probeListOnce = () =>
+      runProbeCommand(binaryPath, ["--list-models"], {
+        timeoutMs: this.probeTimeoutMs,
+        env: this.env
+      });
+    const [ver, firstList] = await Promise.all([
+      runProbeCommand(binaryPath, ["--version"], { timeoutMs: Math.min(8_000, this.probeTimeoutMs), env: this.env }),
+      probeListOnce()
+    ]);
     if (ver.code !== 0) {
       if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
         const preserved = structuredClone(this.lastReadyProbe.result);
@@ -338,13 +343,7 @@ export class QoderCliAdapter implements BackendAdapter {
     }
     const version = ver.stdout.trim().split(/\r?\n/)[0]?.trim() || "unknown";
 
-    const probeListOnce = () =>
-      runProbeCommand(binaryPath, ["--list-models"], {
-        timeoutMs: this.probeTimeoutMs,
-        env: this.env
-      });
-
-    let listRun = await probeListOnce();
+    let listRun = firstList;
     let combinedList = `${listRun.stdout}\n${listRun.stderr}`;
     let looksUnauth = !listRun.timedOut && QODER_AUTH_ERR_RE.test(combinedList);
     let models =

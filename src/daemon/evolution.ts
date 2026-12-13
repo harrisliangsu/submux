@@ -3,7 +3,7 @@ import path from "node:path";
 import { CODE_EXTENSIONS, isSensitiveRepoPath } from "./repo-facts.js";
 import type { HistoryHealth, RunRecord, ScopeAdjustment, SubmuxConfig, TelemetryRecord } from "../shared/types.js";
 import { executionKey } from "../shared/routing-score.js";
-import { batchSpan } from "../shared/performance.js";
+import { assessObjectives, compareScope } from "./objectives.js";
 
 const horizon = 30 * 86_400_000;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -45,10 +45,14 @@ export function historyFields(run: RunRecord, policy?: Policy) {
 
 type Policy = Pick<SubmuxConfig, "evolution"> & Pick<SubmuxConfig["routing"], "strategy" | "mode">;
 
+function adverseFeedback(row: TelemetryRecord) {
+  return row.feedback?.rating === "negative" || row.feedback?.tags?.includes("low_quality");
+}
+
 function usable(row: TelemetryRecord) {
   return row.kind === "run_outcome" && row.executionStarted === true && row.status === "completed" &&
     row.permission === "workspace-write" && row.turnIndex === 1 && (row.attempt ?? 1) === 1 &&
-    row.feedback?.rating !== "negative" && row.scopeResult !== "drift";
+    !adverseFeedback(row) && row.scopeResult !== "drift";
 }
 
 // These are costs observed on the worker side. Neither completion nor token volume
@@ -66,44 +70,32 @@ function signal(rows: TelemetryRecord[], strategy: Policy["strategy"]): ScopeAdj
       usage.inputTokens >= Math.max(8000, usage.outputTokens * 20))) return "input_heavy";
 }
 
-// An exact-scope follow-up is observational, not proof that a host used the advice.
-// Withdraw a suggestion on a regression; never use a partial token sum as a saving.
-function followupCheck(history: TelemetryRecord[][], recent: TelemetryRecord[], reason: ScopeAdjustment["reason"]) {
+// Compare only a later, fresh turn covering the same union of paths. The
+// absence of a measurement must not make a completed run look cheaper.
+function followups(history: TelemetryRecord[][], recent: TelemetryRecord[]) {
   const sample = history[0]![0]!;
   const scope = hash(history[0]!.flatMap(r => r.scopeKeys!).sort());
   const last = Math.max(...history.flat().map(r => Date.parse(r.recordedAt)));
-  const later = recent.filter(r => !r.batchKey && usable(r) && executionKey(r) === executionKey(sample) &&
-    hash(r.scopeKeys) === scope && Date.parse(r.recordedAt) - (r.timing?.totalMs ?? Infinity) >= last);
-  const budgets = history.map(pair => reason === "input_heavy"
-    ? pair.reduce((sum, r) => sum + (r.usage?.totalTokens ?? NaN), 0)
-    : batchSpan(pair, pair[0]!) ?? NaN).sort((a, b) => a - b);
-  const baseline = budgets[Math.ceil(budgets.length / 2) - 1]!;
-  const reverted = later.some(r => {
-    const value = resource(r, reason);
-    return !budgets.every(Number.isFinite) || !value || value >= baseline;
-  });
-  return { reverted, count: later.length, later, baseline };
+  return recent.filter(r => !r.batchKey && usable(r) && executionKey(r) === executionKey(sample) &&
+    hash(r.scopeKeys) === scope && Date.parse(r.recordedAt) - (r.timing?.totalMs ?? 0) >= last);
 }
 
 type Opportunity = {
   pair: TelemetryRecord[];
   history: TelemetryRecord[][];
-  reason?: ScopeAdjustment["reason"];
-  check?: ReturnType<typeof followupCheck>;
+  later?: TelemetryRecord[];
+  measured?: ReturnType<typeof compareScope>;
 };
 
 function cleanChange(row: TelemetryRecord) {
   return usable(row) && row.changedScope === true && row.scopeResult === "clean";
 }
 
-function resource(row: TelemetryRecord, reason: ScopeAdjustment["reason"]) {
-  return reason === "input_heavy" ? row.usage?.totalTokens : row.timing?.totalMs;
-}
-
-// One vote per distinct partition, no matter how often it was repeated.
-// Require both execution styles on each scope before transferring the signal.
-function reviewTransfers(opportunities: Opportunity[], recent: TelemetryRecord[], minimum: number,
-  adjustments: ScopeAdjustment[], scopes: Map<string, string[]>, shapes: Map<string, string[]>) {
+// One vote per independent scope. Unpaired observations can invalidate a
+// suggestion, but cannot increase the sample count or improve the score.
+function reviewTransfers(opportunities: Opportunity[], recent: TelemetryRecord[],
+  policy: Pick<Policy, "evolution" | "strategy">, adjustments: ScopeAdjustment[],
+  scopes: Map<string, string[]>, shapes: Map<string, string[]>) {
   const families = new Map<string, Opportunity[]>();
   for (const item of opportunities) {
     if (!item.pair.every(row => row.shapeKeys)) continue;
@@ -112,48 +104,65 @@ function reviewTransfers(opportunities: Opportunity[], recent: TelemetryRecord[]
     family.push(item);
     families.set(key, family);
   }
-  let comparisons = 0, withdrawn = 0;
+  let comparisons = 0, withdrawn = 0, tradeoffs = 0, qualityHolds = 0;
+  const { strategy } = policy;
   for (const [key, family] of families) {
-    const confirmed = family.filter(x => x.check?.count);
+    const confirmed = family.filter(x => x.later?.length);
     comparisons += confirmed.length;
-    if (confirmed.length < minimum) continue;
-    const reason = confirmed[0]!.reason!;
+    if (confirmed.length < policy.evolution.minBatches) continue;
     const parts = confirmed[0]!.pair.map(r => hash(r.shapeKeys));
     const whole = hash(confirmed[0]!.pair.flatMap(r => r.shapeKeys!).sort());
     const related = [...parts, whole];
-    const rows = confirmed.flatMap(x => [...x.history.flat(), ...x.check!.later]);
+    const rows = confirmed.flatMap(x => [...x.history.flat(), ...x.later!]);
     const observed = confirmed.flatMap(x => x.pair.flatMap(r => r.scopeKeys!));
     const sameWorker = executionKey(rows[0]!);
+    const pairs = confirmed.flatMap(x => x.measured ?? []);
     if (new Set(observed).size !== observed.length ||
         new Set(rows.map(r => r.sessionId)).size !== rows.length ||
-        family.some(x => x.reason !== reason || !x.check) ||
+        family.some(x => !x.later) || pairs.length !== confirmed.length ||
         rows.some(r => !cleanChange(r) || executionKey(r) !== sameWorker) ||
         recent.some(r => r.shapeKeys && related.includes(hash(r.shapeKeys)) && !cleanChange(r))) {
       withdrawn++;
       continue;
     }
-    const baseline = Math.min(...confirmed.map(x => x.check!.baseline));
-    const last = Math.max(...rows.map(r => Date.parse(r.recordedAt)));
-    // Do not promote held-out single runs to new paired observations.
-    const regression = recent.some(r => {
-      if (r.batchKey || !r.shapeKeys || hash(r.shapeKeys) !== whole || Date.parse(r.recordedAt) <= last ||
-          executionKey(r) !== sameWorker) return false;
-      const value = resource(r, reason);
-      return !value || value >= baseline;
-    });
-    if (regression || confirmed.some(x => x.check!.reverted)) {
+    const { evidence, hold } = assessObjectives(pairs, strategy);
+    if (hold) {
+      if (hold === "quality") qualityHolds++;
+      else tradeoffs++;
       withdrawn++;
       continue;
     }
-    const minSavingPct = Math.floor(100 * Math.min(...confirmed.flatMap(x =>
-      x.check!.later.map(r => 1 - resource(r, reason)! / x.check!.baseline))));
+    const last = Math.max(...rows.map(r => Date.parse(r.recordedAt)));
+    const regression = recent.some(r => {
+      if (r.batchKey || !r.shapeKeys || hash(r.shapeKeys) !== whole || Date.parse(r.recordedAt) <= last ||
+          executionKey(r) !== sameWorker) return false;
+      const wallMs = r.timing?.totalMs, totalTokens = r.usage?.totalTokens;
+      if (!wallMs || !totalTokens) return true;
+      return !!assessObjectives(pairs.map(p => ({ ...p, single: { wallMs, totalTokens } })), strategy).hold;
+    });
+    if (regression) {
+      withdrawn++;
+      continue;
+    }
+    const metric = strategy === "fast" ? "wallMs" : "totalTokens";
+    const minSavingPct = Math.floor(100 * Math.min(...pairs.map(p => 1 - p.single[metric] / p.groups[metric])));
     scopes.set(key, observed);
     shapes.set(key, related);
-    adjustments.push({ key, reason, batches: confirmed.reduce((n,x) => n + x.history.length, 0),
+    const signals = confirmed.flatMap(item => item.history.map(batch => signal(batch, strategy)));
+    const reason = signals[0] && signals.every(s => s === signals[0]) ? signals[0] : "paired";
+    adjustments.push({ key, reason, objectives: evidence,
+      batches: confirmed.reduce((n,x) => n + x.history.length, 0),
       expiresAt: Math.min(...rows.map(r => Date.parse(r.recordedAt))) + horizon,
-      transfer: { comparisons: confirmed.length, minSavingPct, observed } });
+      transfer: { comparisons: pairs.length, ...(minSavingPct > 0 ? { minSavingPct } : {}), observed } });
   }
-  return { comparisons, withdrawn, transfers: shapes.size };
+  return { comparisons, withdrawn, transfers: shapes.size, tradeoffs, qualityHolds };
+}
+
+function counts(adjustments: ScopeAdjustment[]) {
+  return { adjustments: adjustments.length,
+    inputHeavy: adjustments.filter(a => a.reason === "input_heavy").length,
+    queueHeavy: adjustments.filter(a => a.reason === "queue_heavy").length,
+    objectives: adjustments.flatMap(a => a.objectives ?? []) };
 }
 
 export function reviewHistory(records: TelemetryRecord[], policy: Pick<Policy, "evolution" | "strategy">, now: number) {
@@ -189,36 +198,43 @@ export function reviewHistory(records: TelemetryRecord[], policy: Pick<Policy, "
   const scopes = new Map<string, string[]>();
   const shapes = new Map<string, string[]>();
   const opportunities: Opportunity[] = [];
-  let followups = 0, reverted = 0;
+  let followupCount = 0, reverted = 0;
   for (const [key, history] of groups) {
     const rows = history.flat();
     const item: Opportunity = { history, pair: history[0]! };
     opportunities.push(item);
     if (rows.some(r => r.scopeKeys!.some(p => blocked.has(p))) ||
         new Set(rows.map(r => r.sessionId)).size !== rows.length || new Set(rows.map(executionKey)).size !== 1) continue;
-    const reasons = history.map(pair => signal(pair, policy.strategy));
-    const reason = reasons[0];
-    if (reason && reasons.every(x => x === reason)) {
-      const check = followupCheck(history, recent, reason);
-      if (rows.every(r => r.shapeKeys) &&
-          history.every(pair => partitionKey(pair.map(r => r.shapeKeys!)) === partitionKey(item.pair.map(r => r.shapeKeys!))) &&
-          check.later.every(r => r.shapeKeys && hash(r.shapeKeys) === hash(item.pair.flatMap(x => x.shapeKeys!).sort()))) {
-        item.check = check;
-        item.reason = reason;
-      }
-      if (history.length < policy.evolution.minBatches) continue;
-      followups += check.count;
-      if (check.reverted) { reverted++; continue; }
-      scopes.set(key, history[0]!.flatMap(r => r.scopeKeys!));
-      adjustments.push({ key, batches: history.length, reason,
-        expiresAt: Math.min(...rows.map(r => Date.parse(r.recordedAt))) + horizon });
+    const later = followups(history, recent);
+    const measured = compareScope(history, later);
+    if (rows.every(r => r.shapeKeys) &&
+        history.every(pair => partitionKey(pair.map(r => r.shapeKeys!)) === partitionKey(item.pair.map(r => r.shapeKeys!))) &&
+        later.every(r => r.shapeKeys && hash(r.shapeKeys) === hash(item.pair.flatMap(x => x.shapeKeys!).sort()))) {
+      item.later = later;
+      item.measured = measured;
     }
+    if (history.length < policy.evolution.minBatches) continue;
+    const reasons = history.map(pair => signal(pair, policy.strategy));
+    const repeated = reasons[0] && reasons.every(x => x === reasons[0]) ? reasons[0] : undefined;
+    // Exact scopes may also have a measured result even without a queue or
+    // input heuristic. Require a verified edit before using that new path.
+    if (!repeated && (!measured || ![...rows, ...later].every(cleanChange))) continue;
+    const reason = repeated ?? "paired";
+    followupCount += later.length;
+    const verdict = measured && assessObjectives([measured], policy.strategy);
+    if (later.length && (!verdict || verdict.hold ||
+        new Set([...rows, ...later].map(r => r.sessionId)).size !== rows.length + later.length)) {
+      reverted++;
+      continue;
+    }
+    scopes.set(key, history[0]!.flatMap(r => r.scopeKeys!));
+    adjustments.push({ key, batches: history.length, reason, ...(verdict ? { objectives: verdict.evidence } : {}),
+      expiresAt: Math.min(...rows.map(r => Date.parse(r.recordedAt))) + horizon });
   }
   const transfer = policy.evolution.crossTask !== false
-    ? reviewTransfers(opportunities, recent, policy.evolution.minBatches, adjustments, scopes, shapes) : undefined;
-  const inputHeavy = adjustments.filter(a => a.reason === "input_heavy").length;
+    ? reviewTransfers(opportunities, recent, policy, adjustments, scopes, shapes) : undefined;
   return { scopes, shapes, adjustments, review: { ...transfer, at: new Date(now).toISOString(), samples: recent.length, batches,
-    adjustments: adjustments.length, inputHeavy, queueHeavy: adjustments.length - inputHeavy, followups, reverted } };
+    ...counts(adjustments), followups: followupCount, reverted } };
 }
 
 export class Evolution {
@@ -277,16 +293,14 @@ export class Evolution {
   changed(row: TelemetryRecord) {
     this.dirty = true;
     const last = this.last;
-    if (last && row.scopeKeys && (row.kind === "run_feedback" ? row.feedback?.rating === "negative" : !usable(row) ||
+    if (last && row.scopeKeys && (row.kind === "run_feedback" ? adverseFeedback(row) : !usable(row) ||
         (row.shapeKeys && !cleanChange(row)))) {
       // Failures in other workspaces must not invalidate unrelated advice.
       last.adjustments = last.adjustments.filter(a =>
         !last.scopes.get(a.key)?.some(p => row.scopeKeys!.includes(p)) &&
         !(row.shapeKeys && last.shapes.get(a.key)?.includes(hash(row.shapeKeys))));
-      last.review = { ...last.review, adjustments: last.adjustments.length,
-        ...(last.review.transfers === undefined ? {} : { transfers: last.adjustments.filter(a => a.transfer).length }),
-        inputHeavy: last.adjustments.filter(a => a.reason === "input_heavy").length,
-        queueHeavy: last.adjustments.filter(a => a.reason === "queue_heavy").length };
+      last.review = { ...last.review, ...counts(last.adjustments),
+        ...(last.review.transfers === undefined ? {} : { transfers: last.adjustments.filter(a => a.transfer).length }) };
     }
   }
 
