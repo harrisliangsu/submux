@@ -32,6 +32,19 @@ afterEach(async () => {
 });
 
 describe("daemon ownership", () => {
+  it("shares overlapping connection attempts and retries a failed warmup", async () => {
+    const dataDir = tempDir();
+    const lock = await daemon(dataDir).start();
+    const ensureDaemon = vi.fn(async () => lock).mockRejectedValueOnce(new Error("starting"));
+    const client = new DaemonClient({ dataDir, ensureDaemon });
+    try {
+      await expect(Promise.all([client.connect(), client.connect()])).rejects.toThrow("starting");
+      expect(ensureDaemon).toHaveBeenCalledTimes(1);
+      expect(await Promise.all([client.connect(), client.connect()])).toEqual([lock, lock]);
+      expect(ensureDaemon).toHaveBeenCalledTimes(2);
+    } finally { client.close(); }
+  });
+
   it("keeps ownership while an authenticated request is still uploading", async () => {
     const dataDir = tempDir();
     const server = daemon(dataDir);

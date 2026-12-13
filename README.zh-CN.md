@@ -81,24 +81,24 @@ submux ui
 
 `submux bench planning` 验证技术分组与依赖变化。`submux bench supervision` 用模拟执行器验证七种 Agent 的进度检查与实时引导。
 
-### 可复现同族模型基准评测（`3×` 独立复测 · `N = 36` 配对 / `72` 次真机执行）
+### 历史路由实验 · v0.7.2 · 12 × 3
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 同族模型复测对比图（36 组配对 / 72 次执行）：通过率持平 34/36，总耗时 -18.1% (p=0.029)，输出 Token -29.2%，同族费用 -8.3%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 同族模型复测对比图（36 组配对 / 72 次执行）：通过率持平 34/36，总耗时 -18.1%，输出 Token -29.2%，同族费用 -8.3%" />
   </picture>
 </p>
 
-在独立开源固件 `benchmarks/fixtures/mini-ledger` 上对 12 道客观自动判分题执行 **3 轮独立交替复测（`36` 组配对 / `72` 次 Codex 真机执行）**，跨任务与跨轮次双交替顺序，**同一 Codex CLI 与 OpenAI Codex 模型族**、关闭历史埋点先验：
+在开源样例 `benchmarks/fixtures/mini-ledger` 上对 12 道客观自动判分题执行 **3 轮交替复测（`36` 组配对 / `72` 次 Codex 真机执行）**，跨任务与跨轮次双交替顺序，**同一 Codex CLI 与 OpenAI Codex 模型族**、关闭历史埋点先验：
 
 | 对照配置 | 通过率（护栏） | 总墙钟耗时 | 中位数单题耗时 | 输出 Token | 同族归一化费用 |
 |---|---:|---:|---:|---:|---:|
 | Control（固定 `gpt-6.2-sol @ xhigh`） | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85`（`1.00x`） |
 | **Treatment（`submux v0.7.2` 均衡档 · Top-4）** | **`34/36 (94.4%)`** | **`1854.9s`（`-18.1%` / `1.22x`）** | **`49.6s`（`-8.1%`）** | **`82,776`（`-29.2%`）** | **`2,174.33`（`-8.3%`）** |
 
-> **统计置信度与诚实说明**：3 轮全部通过率精确持平（`11/12=11/12`、`11/12=11/12`、`12/12=12/12`），**25/36 组更快**（双侧精确符号检验 `p = 0.029`），**34/36 组输出 Token 更低**（`p < 1e-6`），且 Treatment 组 `0/36` 超时（Control 组 `1/36` 超时）。完整逐轮统计、多 CLI 混合池实测与一行复现命令（`node benchmarks/run-same-family.mjs --runs 3`）：[benchmarks/README.md](benchmarks/README.md)。
+> 同一批 12 道题各跑 3 轮。按题合计，10 道用时更短。通过次数 1 道增加、10 道持平、1 道减少。1 道用量缺失。现有样本无法证明质量等价，也不能由此推断当前版本委派的收益。 [复算与样本边界](benchmarks/README.md#task-level-reanalysis) · [架构审查与下一步](docs/architecture-review.md)
 
 ---
 

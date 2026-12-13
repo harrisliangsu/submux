@@ -402,6 +402,8 @@ export interface PerformanceHistory {
   health?: HistoryHealth;
 }
 
+export type ConsolePanel = "queue" | "profiles" | "agents" | "performance" | "settings";
+
 export interface DaemonSnapshot {
   /** Console only. A new installation can display runs before profile seeding finishes. */
   catalogRefresh?: "initializing" | "refreshing" | "failed";

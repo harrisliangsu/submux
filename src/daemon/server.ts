@@ -2,6 +2,7 @@ import { steeringAllowed } from "../shared/supervision.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import type { AddressInfo } from "node:net";
 import { ZodError } from "zod";
 import type { AdapterRegistry } from "../adapters/types.js";
@@ -302,6 +303,11 @@ function configRevision(config: SubmuxConfig): string {
   return crypto.createHash("sha256").update(JSON.stringify(config)).digest("hex");
 }
 
+function seedTargets({ defaults, concurrency, profiles }: SubmuxConfig) {
+  const { backend, model, reasoningEffort } = defaults;
+  return { backend, model, reasoningEffort, profiles, backendLimits: concurrency.backendLimits };
+}
+
 function fingerprintSubmission(req: EnqueueRunRequest) {
   const { requestId, waitMs, async, op, ...payload } = req;
   if (!requestId) return undefined;
@@ -488,7 +494,11 @@ export class DaemonServer {
     this.idleMonitor.evaluate();
 
     // Warm only eligible routing adapters. First-run seeding still needs the full inventory.
-    if (this.adapters) {
+    if (this.adapters && this.store.isFreshConfigPendingSeed()) {
+      // Share the first complete pass with the console. Re-probing every fast
+      // backend when the directory opens would reset its progress to zero.
+      this.refreshConsoleCatalog();
+    } else if (this.adapters) {
       void this.probeRoutingBackends(this.scheduler.getConfig()).catch(() => {
         // Probe failures are captured inside each BackendProbeResult.
       });
@@ -748,13 +758,15 @@ export class DaemonServer {
       if (method === "GET" && pathname === "/api/snapshot") {
         const statusOnly = url.searchParams.get("view") === "status";
         const consoleView = url.searchParams.get("view") === "console";
-        const includeModels = !statusOnly || url.searchParams.get("includeModels") === "true";
+        const panel = consoleView ? url.searchParams.get("panel") : null;
+        const coreOnly = panel === "queue" || panel === "performance";
+        const includeModels = !coreOnly && (!statusOnly || url.searchParams.get("includeModels") === "true");
         // Model-visible status and the full API still wait for valid profiles.
-        const backends = consoleView ? this.adapters?.getAllCachedProbes()
+        const backends = coreOnly ? undefined : consoleView ? this.adapters?.getAllCachedProbes()
           : this.adapters && (includeModels || this.store.isFreshConfigPendingSeed())
           ? await this.ensureAllBackendsProbed() : undefined;
-        const snapshot = this.scheduler.getSnapshot(statusOnly ? "status" : "full");
-        if (consoleView && this.adapters) {
+        const snapshot = this.scheduler.getSnapshot(statusOnly ? "status" : panel ? "panel" : "full");
+        if (consoleView && !coreOnly && this.adapters) {
           this.refreshConsoleCatalog(snapshot.config.ui.catalogRefreshSeconds);
           const pending = this.adapters.pendingIds();
           if (pending.length) snapshot.catalogPending = pending;
@@ -764,9 +776,9 @@ export class DaemonServer {
         if (statusOnly && snapshot.config.evolution.enabled) snapshot.adjustments = this.telemetry.adjustments();
         snapshot.configRevision = configRevision(snapshot.config);
         if (includeModels && backends) snapshot.backends = backends;
-        if (!statusOnly) {
+        if (!statusOnly && !coreOnly && panel !== "settings") {
           snapshot.capabilities = this.getCapabilitiesSnapshot(snapshot.config);
-          snapshot.decisionTools = discoverLocalDecisionTools();
+          if (!panel || panel === "profiles") snapshot.decisionTools = discoverLocalDecisionTools();
         }
         sendJson(res, 200, snapshot);
         return;
@@ -900,7 +912,11 @@ export class DaemonServer {
         if (expected && expected !== "*" && expected !== `"${configRevision(this.scheduler.getConfig())}"`) {
           throw new SubmuxError("CONFIG_CONFLICT", "Settings changed in another client. Refresh and try again.", 412);
         }
-        const saved = this.store.saveConfig(validated);
+        // Saving a preference on first open must not cancel initial discovery.
+        // Explicit edits to a field the seeder owns always win.
+        const keepFreshSeedPending = this.store.isFreshConfigPendingSeed() && !!expected &&
+          isDeepStrictEqual(seedTargets(validated), seedTargets(this.scheduler.getConfig()));
+        const saved = this.store.saveConfig(validated, { keepFreshSeedPending });
         this.scheduler.updateConfig(saved);
         this.idleMonitor.touch();
         const revision = configRevision(saved);

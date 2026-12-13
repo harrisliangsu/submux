@@ -58,6 +58,7 @@ afterEach(async () => {
 async function setupMcpHarness(options: {
   signedOut?: () => boolean;
   probeGate?: Promise<void>;
+  additionalProbe?: BackendAdapter["probe"];
   executor?: (prompt: string) => Promise<RunExecutionResult>;
   uiHtmlPath?: string;
 } = {}) {
@@ -105,6 +106,7 @@ async function setupMcpHarness(options: {
 
   const adapters = new AdapterRegistry();
   adapters.register(mockAdapter);
+  if (options.additionalProbe) adapters.register({ ...mockAdapter, id: "pi", probe: options.additionalProbe });
 
   const daemon: DaemonServer = createDaemonServer({
     dataDir,
@@ -240,13 +242,12 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
 
   it("streams fast catalog entries and refreshes a single agent without waiting for the rest", async () => {
     const gate = createDeferred();
-    const { client, adapters } = await setupMcpHarness({ probeGate: gate.promise });
-    const slow = vi.spyOn(adapters.get("codex")!, "probe");
     const fast = vi.fn(async (): Promise<BackendProbeResult> => ({
       backend:"pi", available:true, status:"ready", models:[], supportedPermissions:["read-only"],
       probedAt:new Date().toISOString()
     }));
-    adapters.register({ ...adapters.get("codex")!, id:"pi", probe:fast });
+    const { client, adapters } = await setupMcpHarness({ probeGate: gate.promise, additionalProbe: fast });
+    const slow = vi.spyOn(adapters.get("codex")!, "probe");
     const snapshot = async () => parseToolJson<DaemonSnapshot>(
       await client.callTool({name:"app_get_snapshot", arguments:{cached:true}}));
     try {
@@ -269,6 +270,50 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(full.catalogPending).toBeUndefined();
   });
 
+  it("serves the open panel while discovery is pending and keeps first-run seeding on preference saves", async () => {
+    const gate = createDeferred();
+    const { client, daemon, daemonClient } = await setupMcpHarness({ probeGate: gate.promise });
+    const get = async (panel: string) => parseToolJson<DaemonSnapshot>(await client.callTool({
+      name: "app_get_snapshot", arguments: { cached: true, panel }
+    }));
+    try {
+      for (const panel of ["queue", "performance"]) {
+        const core = await get(panel);
+        expect(core.runs).toEqual([]);
+        for (const key of ["catalogPending", "catalogRefresh", "backends", "capabilities", "decisionTools"]) {
+          expect(core).not.toHaveProperty(key);
+        }
+      }
+      const agents = await get("agents");
+      expect(agents).toMatchObject({ catalogPending: ["codex"], backends: {}, catalogRefresh: "initializing" });
+      expect(agents.capabilities).toBeDefined();
+      expect(agents.decisionTools).toBeUndefined();
+      expect((await get("profiles")).decisionTools).toBeDefined();
+      const settings = await get("settings");
+      expect(settings.capabilities).toBeUndefined();
+      expect(settings.decisionTools).toBeUndefined();
+      settings.config.ui.catalogRefreshSeconds = 300;
+      await daemonClient.saveConfig(settings.config, settings.configRevision);
+      expect(daemon.store.isFreshConfigPendingSeed()).toBe(true);
+    } finally { gate.resolve(); }
+    const ready = await daemonClient.getSnapshot();
+    expect(ready.config.ui.catalogRefreshSeconds).toBe(300);
+    expect(ready.backends?.codex?.available).toBe(true);
+    expect(daemon.store.isFreshConfigPendingSeed()).toBe(false);
+  });
+
+  it("keeps explicit routing edits made before the first probe completes", async () => {
+    const gate = createDeferred();
+    const { daemon, daemonClient } = await setupMcpHarness({ probeGate: gate.promise });
+    try {
+      const initial = await daemonClient.getSnapshot({ view: "console", panel: "settings" });
+      initial.config.defaults.model = "chosen-model";
+      await daemonClient.saveConfig(initial.config, initial.configRevision);
+      expect(daemon.store.isFreshConfigPendingSeed()).toBe(false);
+    } finally { gate.resolve(); }
+    expect((await daemonClient.getSnapshot()).config.defaults.model).toBe("chosen-model");
+  });
+
   it("opens a queue before initial discovery, joins in-flight probes and later returns the catalog", async () => {
     const gate = createDeferred();
     const { client, adapters, daemonClient } = await setupMcpHarness({ probeGate: gate.promise });
@@ -279,7 +324,8 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       const pending = await app();
       expect(pending).toMatchObject({ runs:[], sessions:[], backends:{}, catalogRefresh:"initializing" });
       expect((await app()).catalogRefresh).toBe("initializing");
-      expect(probe).toHaveBeenCalledTimes(1);
+      // The startup pass owns the work. Opening the app must not restart it.
+      expect(probe).not.toHaveBeenCalled();
     } finally { gate.resolve(); }
     const full = await daemonClient.getSnapshot();
     const ready = await app();
@@ -289,7 +335,19 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     expect(ready.runs).toEqual([]);
   });
 
-  it("exposes exact 5 model-visible tools, 13 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
+  it("loads output on expansion without changing full snapshots or queue metadata", async () => {
+    const { client, daemonClient, dataDir } = await setupMcpHarness();
+    await client.callTool({ name: "submux_run", arguments: { cwd: dataDir, prompt: "summary", permission: "read-only" } });
+    const full = (await daemonClient.getSnapshot()).runs[0]!;
+    expect(full).toMatchObject({ resultText: "result:summary", diffSummary: "update: demo.ts" });
+    const { resultText, diffSummary, ...summary } = full;
+    const panel = await daemonClient.getSnapshot({ view: "console", panel: "queue" });
+    expect(panel.runs).toEqual([summary]);
+    const detail = parseToolJson(await client.callTool({ name: "app_get_run_detail", arguments: { runId: full.runId } }));
+    expect(detail).toMatchObject({ run: { resultText, diffSummary } });
+  });
+
+  it("exposes exact 5 model-visible tools, 14 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
     const customUiDir = makeTempDir();
     const customHtml = path.join(customUiDir, "app.html");
     fs.writeFileSync(customHtml, "<!doctype html><html><body>Submux App Bundle</body></html>", "utf8");

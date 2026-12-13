@@ -13,6 +13,27 @@ const read = (file: string) => JSON.parse(fs.readFileSync("benchmarks/results/" 
 const sample = () => read("composite-api-v2.json");
 
 describe("paired evaluation", () => {
+  it("counts repeated tasks once and excludes incomplete usage from the task comparison", async () => {
+    const { byTask } = await import(root + "lib/paired.mjs");
+    const rows = read("same-family-v0.7.2.json").tasks;
+    const expected = {
+      pairs: 36, tasks: 12, passed: { wins: 1, ties: 10, losses: 1 },
+      wallMs: { wins: 10, losses: 2, twoSidedP: 0.03857421875 },
+      outputTokens: { wins: 11, excluded: 1 }, normCost: { wins: 7, losses: 4, excluded: 1 }
+    };
+    expect(byTask(rows)).toMatchObject(expected);
+    expect(byTask([...rows, ...rows])).toMatchObject({ ...expected, pairs: 72 });
+  });
+
+  it("keeps startup measurements independent of catalog completion", async () => {
+    const { startupTrial } = await import(root + "lib/startup-trial.mjs");
+    const result = await startupTrial(1, 50);
+    expect(result.samples[0].adaptersSeen).toBe(2);
+    expect(result.queueBytes.p50).toBe(result.samples[0].queueBytes);
+    expect(result.queueBytes.p50).toBeGreaterThan(0);
+    expect(result.queueMs.p50).toBeLessThanOrEqual(result.catalogMs.p50);
+  });
+
   it("separates recorded capture from current replay and manual ratings", async () => {
     const { qualityTrial } = await import(root + "lib/quality-trial.mjs");
     const { recorded, replay } = await qualityTrial();
@@ -56,6 +77,10 @@ describe("paired evaluation", () => {
     expect(results).toHaveLength(4);
     expect(results[0]).toMatchObject({
       n: 12, wins: 3, ties: 8, losses: 1,
+      paired: {
+        grade: { compared: 12, discordant: 4, bothPassed: 3, bothFailed: 5, twoSidedP: 0.625 },
+        delivery: { compared: 0, unknown: 12, discordant: 0, twoSidedP: null }
+      },
       left: { passed: 4, passedWithoutTimeout: 3, delivered: null, timeouts: 8, wallMs: 5947321 },
       right: { passed: 6, passedWithoutTimeout: 3, delivered: null, timeouts: 9, wallMs: 6171864 },
       observed: {
@@ -65,6 +90,31 @@ describe("paired evaluation", () => {
       complete: { estimatedUsd: { n: 0, left: null, right: null } }
     });
     expect(results[3].right.checks).toEqual([31, 31]);
+  });
+
+  it("counts only comparable grades, on-time outcomes and complete joint deliveries", () => {
+    const s = sample();
+    const before = normalize(structuredClone(s));
+    expect(report(before)).toMatchObject({
+      paired: { grade: { compared: 3, losses: 2, twoSidedP: 0.5 } },
+      complete: { estimatedUsd: { n: 3 } }, deliveredComplete: { estimatedUsd: { n: 1 } }
+    });
+    Object.assign(s.pairs[0].control, { gradeError: true });
+    Object.assign(s.pairs[1].control, { timedOut: true, hostCompleted: false });
+    const after = normalize(s);
+    expect(report(after)).toMatchObject({
+      n: 3, wins: 0, losses: 2, ties: 0, ungraded: 1,
+      left: { gradeErrors: 1, graded: 2, hostSuccessWithoutPass: 0, delivered: null },
+      paired: { delivery: { compared: 2, ungraded: 1, wins: 0, losses: 1, bothFailed: 1 } },
+      deliveredComplete: { equalRateUnits: { n: 0, delta: null } }
+    });
+    expect(compare(before, after).control.paired).toMatchObject({
+      grade: { compared: 2, ungraded: 1, ties: 2, twoSidedP: null },
+      delivery: { compared: 2, ungraded: 1, losses: 1, twoSidedP: 1 }
+    });
+    const triple = report(normalize(read("delegation-granted-v0.14.0.json")));
+    expect(triple.controlVsExplicit.paired.delivery.compared).toBe(2);
+    expect(triple.autoVsExplicit.paired.grade.compared).toBe(2);
   });
 
   it("distinguishes host status, check results, timeout and budget overrun", () => {

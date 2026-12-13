@@ -1,3 +1,4 @@
+import { matchedP } from "./paired.mjs";
 import { assertComparable } from "./evidence.mjs";
 import { computeCanonicalUsage, median, sumCanonicalUsages } from "./isolated-sandbox.mjs";
 
@@ -56,7 +57,7 @@ function delegation(row) {
 function measure(row, config) {
   const error = !!(row.graderError || row.gradeError);
   const passed = !error && (row.resolved ?? (row.checks[0] === row.checks[1]));
-  const delivered = row.hostCompleted == null ? null : passed && row.hostCompleted &&
+  const delivered = error || row.hostCompleted == null ? null : passed && row.hostCompleted &&
     !row.timedOut && row.wallMs <= config.timeoutMs;
   const writes = row.writes;
   const verifiedWrite = !writes || delivered == null ? null : delivered &&
@@ -88,9 +89,10 @@ function totals(rows) {
   return {
     passed: count("passed"), passedWithoutTimeout: count("passedWithoutTimeout"),
     delivered: rows.some(r => r.delivered === null) ? null : count("delivered"),
-    checks: rows[0].checks ? [0, 1].map(i => sum(rows.map(r => r.checks[i]))) : null,
+    graded: rows.length - count("error"),
+    checks: rows[0].checks ? [0, 1].map(i => sum(rows.filter(r => !r.error).map(r => r.checks[i]))) : null,
     nonemptyPatches: rows[0].nonempty === null ? null : count("nonempty"),
-    hostSuccessWithoutPass: rows.some(r => r.hostCompleted === null) ? null : rows.filter(r => r.hostCompleted && !r.passed).length,
+    hostSuccessWithoutPass: rows.some(r => r.hostCompleted == null) ? null : rows.filter(r => !r.error && r.hostCompleted && !r.passed).length,
     gradeErrors: count("error"), timeouts: count("timedOut"), retries: total("retries"),
     wallMs: total("wallMs"), medianWallMs: median(rows.map(r => r.wallMs)),
     delegatedTasks: count("runs"), childRuns: total("runs"), timedWorkerGroups: count("phases"),
@@ -103,13 +105,31 @@ function totals(rows) {
   };
 }
 
+function pairedOutcome(pairs, key) {
+  let wins = 0, losses = 0, bothPassed = 0, bothFailed = 0, ungraded = 0, unknown = 0;
+  for (const { left, right } of pairs) {
+    if (left.error || right.error) ungraded++;
+    else if (left[key] == null || right[key] == null) unknown++;
+    else if (left[key] && right[key]) bothPassed++;
+    else if (left[key]) losses++;
+    else if (right[key]) wins++;
+    else bothFailed++;
+  }
+  return {
+    compared: pairs.length - ungraded - unknown, ungraded, unknown,
+    wins, ties: bothPassed + bothFailed, losses, bothPassed, bothFailed,
+    discordant: wins + losses, twoSidedP: matchedP(wins, losses)
+  };
+}
+
 function compareRows(pairs) {
   const left = totals(pairs.map(p => p.left));
   const right = totals(pairs.map(p => p.right));
-  const changed = pairs.filter(p => p.left.passed !== p.right.passed);
-  const wins = changed.filter(p => p.right.passed).length;
-  function usage(key, completeOnly) {
-    const available = pairs.filter(p => [p.left, p.right].every(a => a[key] != null && (!completeOnly || a.complete)));
+  const grade = pairedOutcome(pairs, "passed");
+  const delivery = pairedOutcome(pairs, "delivered");
+  function usage(key, completeOnly, deliveredOnly = false) {
+    const available = pairs.filter(p => [p.left, p.right].every(a =>
+      a[key] != null && (!completeOnly || a.complete) && (!deliveredOnly || a.delivered)));
     const cost = side => available.length ? sum(available.map(p => p[side][key])) : null;
     const a = cost("left"), b = cost("right");
     return { n: available.length, left: a, right: b, delta: diff(a, b) };
@@ -118,9 +138,11 @@ function compareRows(pairs) {
     n: pairs.length, left, right,
     delta: Object.fromEntries(["passed", "passedWithoutTimeout", "delivered", "timeouts", "gradeErrors", "wallMs",
       "medianWallMs", "childRuns", "tasksWithProcess", "tasksWithCompletedWorker", "deliveredWithWorker"].map(k => [k, diff(left[k], right[k])])),
-    wins, ties: pairs.length - changed.length, losses: changed.length - wins,
+    wins: grade.wins, ties: grade.ties, losses: grade.losses, ungraded: grade.ungraded,
+    paired: { grade, delivery },
     observed: { estimatedUsd: usage("estimatedUsd", false), equalRateUnits: usage("equalRateUnits", false) },
     complete: { estimatedUsd: usage("estimatedUsd", true), equalRateUnits: usage("equalRateUnits", true) },
+    deliveredComplete: { estimatedUsd: usage("estimatedUsd", true, true), equalRateUnits: usage("equalRateUnits", true, true) },
     pairs
   };
 }
@@ -158,11 +180,17 @@ export function compare(before, after) {
 
 const show = v => v ?? "n/a";
 function display(label, result) {
-  const { left, right, n, wins, ties, losses } = result;
+  const { left, right, n, paired } = result;
+  const outcome = (name, s) => "  " + name + " " + s.compared + "/" + n +
+    " wins/ties/losses " + [s.wins, s.ties, s.losses].join("/") +
+    " | ungraded " + s.ungraded + " | unknown " + s.unknown +
+    " | discordant " + s.discordant + " | exact two-sided p " + show(s.twoSidedP);
   const trend = key => show(left[key]) + " -> " + show(right[key]);
   const cost = ({ n, left, right }) => show(left) + " -> " + show(right) + " (" + n + " pairs)";
   return [
-    label + "  n=" + n + "  wins/ties/losses " + [wins, ties, losses].join("/"),
+    label + "  n=" + n,
+    outcome("artifact", paired.grade), outcome("on time", paired.delivery),
+    "  graded " + trend("graded"),
     "  passed " + trend("passed") + " | passed without timeout " + trend("passedWithoutTimeout") + " | delivered on time " + trend("delivered"),
     left.checks ? "  checks " + left.checks.join("/") + " -> " + right.checks.join("/") : "  nonempty patches " + trend("nonemptyPatches"),
     "  timeouts " + trend("timeouts") + " | grading errors " + trend("gradeErrors") + " | accepted runs " + trend("childRuns") + " | retries " + trend("retries"),
@@ -174,7 +202,8 @@ function display(label, result) {
     ] : []),
     "  total ms " + trend("wallMs") + " | median ms " + trend("medianWallMs"),
     "  observed estimates (may be partial) USD " + cost(result.observed.estimatedUsd) + " | units " + cost(result.observed.equalRateUnits),
-    "  complete pairs only              USD " + cost(result.complete.estimatedUsd) + " | units " + cost(result.complete.equalRateUnits)
+    "  complete pairs only              USD " + cost(result.complete.estimatedUsd) + " | units " + cost(result.complete.equalRateUnits),
+    "  both delivered with complete use USD " + cost(result.deliveredComplete.estimatedUsd) + " | units " + cost(result.deliveredComplete.equalRateUnits)
   ].join("\n");
 }
 

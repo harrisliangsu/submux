@@ -79,24 +79,24 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 `submux bench planning` は作業のグループ分けと依存関係を検証します。`submux bench supervision` は7 種類のエージェントの模擬ワーカーで進捗確認と実行中の指示変更を検証します。
 
-### 再現可能な同系モデルベンチマーク（`3×` 反復・`N = 36` ペア / `72` 回実測）
+### 過去のルーティング実験 · v0.7.2 · 12 × 3
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 反復同系モデルベンチマーク（36 ペア / 72 実行）：通過率 34/36 維持、総時間 -18.1%(p=0.029)、出力トークン -29.2%、コスト -8.3%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 反復同系モデルベンチマーク（36 ペア / 72 実行）：通過率 34/36 維持、総時間 -18.1%、出力トークン -29.2%、コスト -8.3%" />
   </picture>
 </p>
 
-独立したテストフィクスチャ `benchmarks/fixtures/mini-ledger` 上で 12 課題を**同一の Codex CLI・同系モデル群**にて **3 回独立交互反復（`36` ペア / `72` 回実測）**した結果：
+独立したテストフィクスチャ `benchmarks/fixtures/mini-ledger` 上で 12 課題を**同一の Codex CLI・同系モデル群**にて **3 回交互反復（`36` ペア / `72` 回実測）**した結果：
 
 | 構成 | 通過率 | 合計経過時間 | 中央値時間 | 出力トークン | 同系正規化コスト |
 |---|---:|---:|---:|---:|---:|
 | Control（`gpt-6.2-sol @ xhigh` 固定） | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85` (`1.00x`) |
 | **Treatment（`submux v0.7.2` Balanced・Top-4）** | **`34/36 (94.4%)`** | **`1854.9s` (`-18.1%` / `1.22x`)** | **`49.6s` (`-8.1%`)** | **`82,776` (`-29.2%`)** | **`2,174.33` (`-8.3%`)** |
 
-> 3 回の反復すべてで通過率劣化ゼロ、**25/36 ペアで高速化**（`p = 0.029`）、**34/36 ペアで出力トークン削減**（`p < 1e-6`）。詳細ログと 1 コマンド再現手順（`node benchmarks/run-same-family.mjs --runs 3`）：[benchmarks/README.md](benchmarks/README.md)。
+> 同じ 12 課題を 3 回ずつ実行し、課題ごとの合計時間は 10 課題で短縮しました。合格回数は 1 課題で増加、10 課題で同数、1 課題で減少しました。1 課題の使用量は不完全です。品質の同等性や現行版の委任効果は判断できません。 [再集計と制約](benchmarks/README.md#task-level-reanalysis) · [設計の検証と次の課題](docs/architecture-review.md)
 
 ---
 

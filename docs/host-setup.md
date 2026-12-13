@@ -47,6 +47,10 @@ submux doctor --hosts-only
 
 ---
 
+## Opening the console
+
+The queue and Settings work during discovery. Open **Agents** to see progress and retry individual entries. You can leave the tab while checks finish. In the web UI, use `?view=agents` before the authentication fragment for a direct link. Keep the fragment private. For slow startup, `submux bench startup` measures the local queue request and the complete catalog separately.
+
 ## Concurrent edits in the console
 
 Two hosts share the same settings. If another window saved first, the console reloads the latest values and shows a warning. Review those values before repeating your edit. If the rule or model you are editing changed, copy any draft text you want to keep and reopen the editor.

@@ -13,7 +13,7 @@ import type {
   SyncBenchmarksRequest,
   TelemetrySummary
 } from "../../../src/shared/types.js";
-import type { RunDetailResponse, TransportAdapter } from "./index.js";
+import type { RunDetailResponse, SubmuxViewId, TransportAdapter } from "./index.js";
 
 export class HttpDaemonTransport implements TransportAdapter {
   public readonly mode = "http-daemon" as const;
@@ -150,8 +150,8 @@ export class HttpDaemonTransport implements TransportAdapter {
     return this.request<PerformanceHistory>("GET", "/api/telemetry?view=performance&limit=100");
   }
 
-  public async getSnapshot(): Promise<DaemonSnapshot> {
-    return this.request<DaemonSnapshot>("GET", "/api/snapshot?view=console");
+  public async getSnapshot(panel?: SubmuxViewId): Promise<DaemonSnapshot> {
+    return this.request<DaemonSnapshot>("GET", "/api/snapshot?view=console" + (panel ? "&panel=" + encodeURIComponent(panel) : ""));
   }
 
   public async getRunDetail(

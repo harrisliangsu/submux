@@ -83,12 +83,6 @@ function fmtTokens(n) {
   return String(n);
 }
 
-function fmtPValue(p) {
-  if (p === undefined || p === null) return "";
-  if (p < 0.0001) return "p < 1e-4";
-  return `p = ${Number(p).toFixed(3)}`;
-}
-
 function renderSvg(themeKey) {
   const c = THEMES[themeKey];
   const W = 960;
@@ -97,7 +91,6 @@ function renderSvg(themeKey) {
   const MONO = `ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace`;
 
   const fasterLabel = statistics?.wallTimeFasterPairs ?? `${report.tasks.filter((t) => t.treatment.wallMs < t.control.wallMs).length}/${pairedTotal}`;
-  const wallP = fmtPValue(statistics?.wallTimeSignTestP);
   const outPairs = statistics?.outputTokensLowerPairs ?? "";
   const inputDeltaPct = (
     ((treatment.totalInputTokens - control.totalInputTokens) / Math.max(1, control.totalInputTokens)) *
@@ -120,7 +113,7 @@ function renderSvg(themeKey) {
       label: "WALL TIME",
       value: `${comparison.wallTimeDeltaPct}%`,
       sub: `${control.totalWallSec}s → ${treatment.totalWallSec}s (${comparison.wallTimeSpeedup}×)`,
-      badge: wallP ? `${fasterLabel} · ${wallP}` : `${fasterLabel} FASTER`,
+      badge: `${fasterLabel} FASTER`,
       isPositive: true
     },
     {
@@ -290,13 +283,13 @@ function renderSvg(themeKey) {
     })
     .join("");
 
-  const ariaLabel = `submux v0.7.2 ${replicatesCount}x replicated same-family benchmark (${pairedTotal} paired tasks, ${liveTotal} live Codex runs): ${treatment.passed}/${treatment.tasks} equal pass rate, ${comparison.wallTimeDeltaPct}% wall time (${wallP}), ${comparison.outputTokensDeltaPct}% output tokens, ${comparison.normCostDeltaPct}% same-family cost`;
+  const ariaLabel = `submux v0.7.2 ${replicatesCount}x replicated same-family benchmark (${taskRows.length} tasks, ${pairedTotal} pairs, ${liveTotal} live Codex runs): ${treatment.passed}/${treatment.tasks} equal pass rate, ${comparison.wallTimeDeltaPct}% wall time, ${comparison.outputTokensDeltaPct}% output tokens, ${comparison.normCostDeltaPct}% same-family cost`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(ariaLabel)}">
   <rect width="${W}" height="${H}" rx="12" fill="${c.bg}" stroke="${c.cardBorder}" stroke-width="1"/>
 
   <!-- Header -->
-  <text x="30" y="34" font-family="${FONT}" font-size="17" font-weight="750" fill="${c.textPrimary}">submux Same-Family Benchmark (${replicatesCount}× Replicates · N = ${pairedTotal} Paired)</text>
+  <text x="30" y="34" font-family="${FONT}" font-size="17" font-weight="750" fill="${c.textPrimary}">submux Same-Family Benchmark (${taskRows.length} tasks × ${replicatesCount} runs · ${pairedTotal} pairs)</text>
   <text x="30" y="55" font-family="${FONT}" font-size="11.2" fill="${c.textSecondary}">Independent mini-ledger fixture · ${liveTotal} live Codex CLI runs · interleaved A/B · empirical = off · lower bars are better</text>
 
   <!-- Legend -->
@@ -321,7 +314,7 @@ function renderSvg(themeKey) {
   <!-- Right Panel: Per-Task Mean Wall-Clock Breakdown -->
   <g transform="translate(${rightPanelX}, ${rightPanelY})">
     <rect width="${rightPanelW}" height="${rightPanelH}" rx="10" fill="${c.cardBg}" stroke="${c.cardBorder}" stroke-width="1"/>
-    <text x="16" y="26" font-family="${FONT}" font-size="13" font-weight="700" fill="${c.textPrimary}">Per-Task 3-Run Mean Wall Time (${fasterTasks}/12 Faster · Routed Effort)</text>
+    <text x="16" y="26" font-family="${FONT}" font-size="13" font-weight="700" fill="${c.textPrimary}">Per-Task ${replicatesCount}-Run Mean Wall Time (${fasterTasks}/${taskRows.length} Faster · Routed Effort)</text>
     <line x1="16" y1="36" x2="${rightPanelW - 16}" y2="36" stroke="${c.divider}" stroke-width="1"/>
     ${gridSvg}
     ${taskBarsSvg}

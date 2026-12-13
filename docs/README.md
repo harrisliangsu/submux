@@ -12,6 +12,7 @@ Maintained documentation map for **submux**. Update the topic document that owns
 | [supported-agents.md](supported-agents.md) | All 7 Phase 1 Agent CLI backends (`agy`, `codex`, `kimi`, `grok`, `opencode`, `pi`, `qoder`): binary detection, 3-tier auth readiness, permission honesty, and streaming parsers |
 | [host-setup.md](host-setup.md) | Multi-host integration guide for Antigravity/`agy`, Codex, Kimi Code, Grok Build, OpenCode, and generic stdio MCP clients |
 | [reference.md](reference.md) | CLI commands, MCP model-visible & app-only tool contracts, `~/.submux/config.json` schema, and loopback HTTP/SSE endpoints |
+| [architecture-review.md](architecture-review.md) | What the current evidence supports, known failure boundaries, and priorities for the next iteration |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Deep technical design, process topology, scheduler state machine, and security boundary architecture |
 | [development.md](development.md) | Local development workflow, test suite layout, single-file UI bundling, localization (`ui/src/i18n.ts`), and verification standards |
 | [releasing.md](releasing.md) | Version bumping, bilingual changelogs, automated GitHub Releases, npm packaging, and local plugin synchronization |

@@ -54,17 +54,18 @@ export async function startupTrial(rounds = 10, delayMs = 300, registry) {
         if (res.isError) throw Error(name + " failed");
         return JSON.parse(res.content[0].text);
       }
-      const snapshot = await call("app_get_snapshot", { cached:true });
+      const snapshot = await call("app_get_snapshot", { cached:true, panel:"queue" });
       const queueMs = elapsed();
+      const queueBytes = Buffer.byteLength(JSON.stringify(snapshot));
       const catalog = await call("app_probe_backends", {force:false});
       const catalogMs = elapsed();
-      const complete = await call("app_get_snapshot", { cached:true });
+      const complete = await call("app_get_snapshot", { cached:true, panel:"agents" });
       const adaptersSeen = Object.keys(catalog.backends).length;
       if (snapshot.config.enabled || !Array.isArray(snapshot.runs) || !Array.isArray(snapshot.sessions) ||
           !snapshot.concurrency || snapshot.configRevision !== complete.configRevision ||
           adaptersSeen !== adapters.listIds().length || Object.keys(complete.backends ?? {}).length !== adaptersSeen ||
           complete.runs.length) throw Error("Invalid queue, settings or backend inventory");
-      samples.push({ readyMs, queueMs, catalogMs, adaptersSeen });
+      samples.push({ readyMs, queueMs, queueBytes, catalogMs, adaptersSeen });
     } finally {
       await client.close();
       await mcp?.close();
@@ -78,5 +79,5 @@ export async function startupTrial(rounds = 10, delayMs = 300, registry) {
     return { p50:a[Math.ceil(a.length/2)-1], p95:a[Math.ceil(a.length*.95)-1] };
   };
   return { version:SUBMUX_VERSION, simulated:!registry, rounds, delayMs:registry ? undefined : delayMs,
-    queueMs:summary("queueMs"), catalogMs:summary("catalogMs"), samples };
+    queueMs:summary("queueMs"), queueBytes:summary("queueBytes"), catalogMs:summary("catalogMs"), samples };
 }

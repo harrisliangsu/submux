@@ -83,7 +83,7 @@ export async function runBench(argv) {
     const result = await startupTrial();
     if (json) return console.log(JSON.stringify(result, null, 2));
     console.log("Cold daemon and MCP queue, milliseconds. Simulated backend delay", result.delayMs);
-    return console.table({queue:result.queueMs, catalog:result.catalogMs});
+    return console.table({queueMs:result.queueMs, queueBytes:result.queueBytes, catalogMs:result.catalogMs});
   }
   if (cmd === "transfer" && !args.length) {
     const { transferTrial } = await import("./lib/transfer-trial.mjs");

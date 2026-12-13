@@ -81,24 +81,24 @@ Use `submux bench quality` to verify how host decisions are recorded and `submux
 
 `submux bench planning` checks technical grouping and dependencies. `submux bench supervision` tests live steering with a scripted worker.
 
-### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)
+### Historical routing study · v0.7.2 · 12 × 3
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x replicated same-family benchmark (N=36 paired, 72 live runs): equal 34/36 pass rate, -18.1% wall time (p=0.029), -29.2% output tokens, -8.3% normalized cost" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x replicated same-family benchmark (N=36 paired, 72 live runs): equal 34/36 pass rate, -18.1% wall time, -29.2% output tokens, -8.3% normalized cost" />
   </picture>
 </p>
 
-Independent fixture (`benchmarks/fixtures/mini-ledger`), 12 deterministically graded tasks run across **3 independent interleaved replicates (`36` paired tasks / `72` live Codex executions)** alternating Control/Treatment order across both tasks and replicates on the **same Codex CLI & OpenAI Codex model family** with zero prior local telemetry bias:
+Independent fixture (`benchmarks/fixtures/mini-ledger`), 12 deterministically graded tasks run across **3 interleaved replicates (`36` paired tasks / `72` live Codex executions)** alternating Control/Treatment order across both tasks and replicates on the **same Codex CLI & OpenAI Codex model family** with zero prior local telemetry bias:
 
 | Configuration | Pass Rate (Guardrail) | Total Wall Time | Median Task Time | Output Tokens | Same-Family Norm. Cost |
 |---|---:|---:|---:|---:|---:|
 | Control (`gpt-6.2-sol @ xhigh` pinned) | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85` (`1.00x`) |
 | **Treatment (`submux v0.7.2` Balanced · Top-4)** | **`34/36 (94.4%)`** | **`1854.9s` (`-18.1%` / `1.22x`)** | **`49.6s` (`-8.1%`)** | **`82,776` (`-29.2%`)** | **`2,174.33` (`-8.3%`)** |
 
-> **Statistical rigor & honest note**: Zero pass-rate regression in every single replicate (`11/12=11/12`, `11/12=11/12`, `12/12=12/12`), faster on **25/36 pairs** (two-sided sign test $p = 0.029$), lower output tokens on **34/36 pairs** ($p < 10^{-6}$), and `0/36` timeouts on Treatment vs `1/36` on Control. Full per-replicate stats, multi-CLI mixed-pool live results, and 1-command reproduction (`node benchmarks/run-same-family.mjs --runs 3`): [benchmarks/README.md](benchmarks/README.md).
+> The same 12 tasks ran three times. Grouped by task, 10/12 took less time. Pass counts rose on one task, tied on ten and fell on one. One task lacked complete usage. These observations do not establish quality equivalence or predict the benefit of delegation. [Recalculate the results](benchmarks/README.md#task-level-reanalysis) · [Architecture review and priorities](docs/architecture-review.md)
 
 ---
 
