@@ -8,6 +8,7 @@ const usage = [
   "submux bench compare BEFORE AFTER [--json]  Paired build comparison with control drift",
   "submux bench export FILE --out PUBLIC.json  Strip free text, patches, paths and run identifiers",
   "submux bench delegation [--json]            Recompute real host and worker observations offline",
+  "submux bench study [FILE [FILE]] [--json]   Audit three-arm repository trials offline, including non-use",
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
   "submux bench supervision [--json]           Exercise progress checks and live message receipts",
   "submux bench granularity [--json]           Check handoff decisions and scope boundaries offline",
@@ -24,10 +25,11 @@ const usage = [
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
   "submux bench run composite [--tasks C1,C2,C3] [--with-explicit] [--allow-submux-tools] [--dry-run] [--out FILE]",
-  "submux bench run swebench [--count 12] [--seed 20261212] [--python PATH] [--dry-run] [--out FILE]",
+  "submux bench run swebench [--study [holdout] | --instances IDS | --count 12] [--seed N] [--python PATH] [--dry-run] [--out FILE]",
   "submux bench grade --out FILE [--dry-run] [--python PATH]  Validate or regrade saved SWE-bench patches",
-  "--with-explicit adds a third host run per task requesting delegation. Disables retries and checks generated tests.",
-  "--allow-submux-tools grants this composite trial's plugin arms status, run and wait only, for this session.",
+  "--study or --study holdout selects six fixed issues, three arms, no retries and a default 300 s per run.",
+  "--with-explicit adds a third host run per task requesting delegation and disables retries.",
+  "--allow-submux-tools grants the plugin arms status, run and wait only, for this session.",
   "Live run options include --host-model, --strategy, --host-role, --max-concurrent, --timeout-ms and --macos-keychain.",
   "Live runs consume model quota and execute generated code locally. Use a disposable account.",
   "On macOS --macos-keychain links the account's Keychains directory into each temporary HOME."
@@ -47,6 +49,13 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "study" && args.length <= 2) {
+    const { studyReport, formatStudy } = await import("./lib/study-report.mjs");
+    const samples = args.length ? args.map(load) :
+      ["pilot", "holdout"].map(key => load(new URL("./results/study-" + key + "-v0.24.0.json", import.meta.url)));
+    const result = studyReport(samples, args.length ? undefined : ["calibration", "holdout"]);
+    return console.log(json ? JSON.stringify(result, null, 2) : formatStudy(result));
+  }
   if (cmd === "quality" && !args.length) {
     const { qualityTrial } = await import("./lib/quality-trial.mjs");
     const result = await qualityTrial();

@@ -2,7 +2,8 @@
 // Paired SWE-bench Verified runs with isolated CLI settings and Docker scoring.
 // Generation runs on the host. See benchmarks/README.md for the trust boundary.
 import { loadPairs, patchDigest, writePredictions } from "./lib/saved-pairs.mjs";
-import { observations, protocol, validateOptions, writeReport } from "./lib/protocol.mjs";
+import { armOrder, arms, holdout, promptFor, repositoryStudy } from "./lib/repository-study.mjs";
+import { observations, protocol, readCatalog, validateOptions, writeReport } from "./lib/protocol.mjs";
 import { SUBMUX_VERSION } from "../dist/shared/schema.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -40,10 +41,17 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!["--grade-only", "--dry-run", "--macos-keychain"].includes(a) && argv[i + 1]?.startsWith("--")) {
+    if (!["--grade-only", "--dry-run", "--macos-keychain", "--study", "--with-explicit", "--allow-submux-tools"].includes(a) && argv[i + 1]?.startsWith("--")) {
       throw new Error("Expected a value for " + a);
     }
     if (a === "--macos-keychain") opts.macosKeychain = true;
+    else if (a === "--allow-submux-tools") opts.allowSubmuxTools = true;
+    else if (a === "--with-explicit") opts.withExplicit = true;
+    else if (a === "--study") {
+      if (opts.study) throw new Error("Select one study cohort.");
+      opts.study = repositoryStudy;
+      if (argv[i + 1] === "holdout") { opts.study = holdout; i++; }
+    }
     else if (a === "--max-concurrent" && argv[i + 1]) opts.maxConcurrent = Number(argv[++i]);
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--grade-only") opts.gradeOnly = true;
@@ -58,6 +66,15 @@ function parseArgs(argv) {
     else if (a === "--python" && argv[i + 1]) opts.pythonBin = argv[++i];
     else if (a === "--out" && argv[i + 1]) opts.out = path.resolve(argv[++i]);
     else throw new Error(`Unknown or incomplete option: ${a}`);
+  }
+  if (opts.study) {
+    if (opts.instances || argv.includes("--count") || argv.includes("--seed")) {
+      throw new Error("--study uses a fixed sample. Use --with-explicit for custom selections.");
+    }
+    opts.instances = Object.keys(opts.study);
+    opts.seed = 20261213;
+    opts.withExplicit = true;
+    if (!argv.includes("--timeout-ms")) opts.timeoutMs = 300000;
   }
   return opts;
 }
@@ -460,7 +477,7 @@ function gradeSaved(opts) {
   }
   const evalDir = fs.mkdtempSync(path.join(os.tmpdir(), "submux-regrade-"));
   const summary = {};
-  for (const arm of ["control", "treatment"]) {
+  for (const arm of arms.slice(0, gradedConfig.withExplicit ? 3 : 2)) {
     const predictionsPath = path.join(evalDir, arm + ".jsonl");
     writePredictions(predictionsPath, tasks, arm);
     const report = runOfficialSweBenchGrading({
@@ -473,9 +490,11 @@ function gradeSaved(opts) {
   const out = opts.out + ".regrade.json";
   writeReport(out, {
     suite: "isolated-swebench-verified", config: gradedConfig, buildSha256: buildSha256 ?? settings?.buildSha256,
-    tasks: tasks.map(({ instanceId, executionOrder, control, treatment }) => ({
+    tasks: tasks.map(({ instanceId, executionOrder, control, treatment, explicit, tree, imageId }) => ({
+      tree, imageId,
       instanceId, executionOrder, control: { ...control, modelPatch: undefined, modelPatchPreview: undefined },
-      treatment: { ...treatment, modelPatch: undefined, modelPatchPreview: undefined }
+      treatment: { ...treatment, modelPatch: undefined, modelPatchPreview: undefined },
+      ...(explicit ? { explicit: { ...explicit, modelPatch: undefined, modelPatchPreview: undefined } } : {})
     })),
     submuxVersion: submuxVersion ?? settings?.submuxVersion, generatedAt, regradedAt: new Date().toISOString(), instanceIds, summary
   });
@@ -498,9 +517,17 @@ export async function main(argv) {
   if (instances.length !== (opts.instances?.length ?? opts.count) || !instances.length) {
     throw new Error("The dataset does not contain the requested sample under the selection rules.");
   }
+  if (opts.study && instances.some((item, i) => opts.instances[i] !== item.instance_id ||
+      opts.study[item.instance_id] !== item.base_commit)) {
+    throw new Error("Study base commits have changed.");
+  }
+  const names = arms.slice(0, opts.withExplicit ? 3 : 2);
+  console.log(instances.length * names.length, "host runs, budget per run (ms)", opts.timeoutMs,
+    "| plugin MCP grants", !!opts.allowSubmuxTools, "| automatic retries", opts.withExplicit ? 0 : 2);
   console.log(`\n=== Isolated SWE-bench Verified Benchmark (seed=${opts.seed}, N=${instances.length}) ===`);
   console.log(`Host Model (pinned identically): ${opts.hostModel}`);
-  for (const inst of instances) {
+  for (const [index, inst] of instances.entries()) {
+    console.log(" ", armOrder(index, opts.withExplicit).join(" -> "));
     console.log(
       `  - ${inst.instance_id.padEnd(28)} | ${inst.stratum.padEnd(20)} | repo=${inst.repo} (gold: ${inst.gold_files}f / ${inst.gold_changed_lines}L)`
     );
@@ -516,26 +543,33 @@ export async function main(argv) {
   fs.mkdirSync(opts.workRoot, { recursive: true });
   const evalDir = fs.mkdtempSync(path.join(opts.workRoot, "eval-"));
 
-  const predsControlPath = opts.out + ".control.jsonl";
-  const predsTreatmentPath = opts.out + ".treatment.jsonl";
   const checkpointPath = `${opts.out}.partial.json`;
 
   const buildSha256 = buildDigest();
-  const measurement = { ...protocol("swebench", opts, instances.map(i => i.instance_id)),
+  // Only its digest enters the report. Keep absence stable too.
+  const catalog = opts.withExplicit ? readCatalog() : undefined;
+  const measurement = { ...protocol("swebench", opts, instances.map(i => i.instance_id), catalog),
     datasetSha256: patchDigest(JSON.stringify(instances)), harnessVersion: harnessVersion(opts.pythonBin) };
   const settings = { protocol: measurement, submuxVersion: SUBMUX_VERSION, buildSha256, seed: opts.seed,
+    withExplicit: !!opts.withExplicit,
     ids: instances.map(i => i.instance_id), hostModel: opts.hostModel, strategy: opts.strategy,
     hostRole: opts.hostRole, maxConcurrent: opts.maxConcurrent, timeoutMs: opts.timeoutMs };
-  // Keep completed pairs if the harness is interrupted before grading.
+  // Commit each returned arm before starting the next host process.
   let pairedRows = [];
+  let pending;
   const completedIds = new Set();
   if (fs.existsSync(checkpointPath)) {
-    const prev = loadPairs(checkpointPath);
+    const prev = JSON.parse(fs.readFileSync(checkpointPath, "utf8"));
     if (JSON.stringify(prev.settings) !== JSON.stringify(settings) ||
         prev.tasks.some((row, i) => row.instanceId !== settings.ids[i])) {
       throw new Error("Checkpoint differs from this run. Keep it for --grade-only and use another --out.");
     }
-    pairedRows = prev.tasks;
+    pairedRows = prev.tasks.length ? loadPairs(checkpointPath).tasks : [];
+    pending = prev.pending;
+    if (pending && (pending.instanceId !== settings.ids[pairedRows.length] ||
+        JSON.stringify(pending.executionOrder) !== JSON.stringify(armOrder(pairedRows.length, opts.withExplicit)))) {
+      throw new Error("Incorrect pending issue or arm order.");
+    }
     for (const t of pairedRows) completedIds.add(t.instanceId);
     console.log(`Resuming with ${completedIds.size} completed pairs.`);
   }
@@ -546,31 +580,47 @@ export async function main(argv) {
       continue;
     }
 
-    const order = i % 2 === 0 ? ["control", "treatment"] : ["treatment", "control"];
+    const order = armOrder(i, opts.withExplicit);
     console.log(
       `\n[${i + 1}/${instances.length}] ${inst.instance_id} (${inst.stratum}, order: ${order.join(" -> ")})`
     );
 
     const { image, isArm64 } = ensureInstanceDockerImage(inst);
     const prompt = buildSweBenchPrompt(inst);
-    const byArm = {};
+    const imageId = execFileSync("docker", ["image", "inspect", "--format", "{{.Id}}", image],
+      { encoding: "utf8" }).trim();
+    if (pending && pending.imageId !== imageId) throw new Error("Docker image changed during this issue.");
+    const byArm = pending?.byArm ?? {};
+    let tree = pending?.tree;
 
     for (const armMode of order) {
+      const saved = byArm[armMode];
+      if (saved) {
+        if (saved.arm !== armMode || saved.patchSha256 !== patchDigest(saved.modelPatch) ||
+            saved.patchBytes !== Buffer.byteLength(saved.modelPatch)) throw new Error("Invalid pending prediction.");
+        continue;
+      }
       if (buildDigest() !== buildSha256) throw new Error("Build changed during the run.");
       const sandbox = createIsolatedSandbox({
-        mode: armMode, macosKeychain: opts.macosKeychain,
-        label: `sweb-${i}-${armMode}`,
+        mode: armMode === "control" ? "control" : "treatment", macosKeychain: opts.macosKeychain,
+        traceMcp: !!opts.withExplicit, catalog,
+        label: "sweb",
         strategy: opts.strategy,
         hostRole: opts.hostRole,
         maxConcurrent: opts.maxConcurrent
       });
       let workDir, baseSha, cleaned = false;
       try {
-        ({ workDir, baseSha } = materializeTestbed(image, `${i}-${armMode}`));
+        ({ workDir, baseSha } = materializeTestbed(imageId, "issue"));
+        const snapshot = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: workDir, encoding: "utf8" }).trim();
+        if (tree && tree !== snapshot) throw new Error("Initial worktrees differ across arms.");
+        tree = snapshot;
         verifySandboxPurity(sandbox);
         console.log(`  -> Running [${armMode.toUpperCase()}] on ${inst.instance_id}...`);
         const run = await runIsolatedAgyTask({
-          prompt,
+          prompt: promptFor(armMode, prompt),
+          allowSubmuxTools: opts.allowSubmuxTools,
+          ...(opts.withExplicit ? { maxZeroTokenRetries: 0 } : {}),
           cwd: workDir,
           sandbox,
           hostModel: opts.hostModel,
@@ -595,6 +645,8 @@ export async function main(argv) {
           patchBytes, modelPatch: patch, patchSha256: patchDigest(patch),
           ...observations(run)
         };
+        writeReport(checkpointPath, { settings, tasks: pairedRows,
+          pending: { instanceId: inst.instance_id, executionOrder: order, tree, imageId, byArm } });
       } finally {
         if (!cleaned) await sandbox.cleanup();
         if (workDir) fs.rmSync(workDir, { recursive: true, force: true });
@@ -603,6 +655,7 @@ export async function main(argv) {
 
     pairedRows.push({
       instanceId: inst.instance_id,
+      tree, imageId,
       repo: inst.repo,
       baseCommit: inst.base_commit,
       stratum: inst.stratum,
@@ -611,43 +664,29 @@ export async function main(argv) {
       dockerImage: image,
       nativeArm64Image: isArm64,
       executionOrder: order,
-      control: byArm.control,
-      treatment: byArm.treatment
+      ...byArm
     });
 
-    // Save incremental checkpoint after every paired instance
+    pending = undefined;
     writeReport(checkpointPath, { settings, tasks: pairedRows });
   }
 
-  // Write official SWE-bench predictions JSONL files
-  writePredictions(predsControlPath, pairedRows, "control");
-  writePredictions(predsTreatmentPath, pairedRows, "treatment");
-
-  const instanceIds = pairedRows.map((r) => r.instanceId);
-  console.log(`\n[Official Grading] Running swebench.harness.run_evaluation in Docker for CONTROL...`);
-  const ctrlOfficial = runOfficialSweBenchGrading({
-    pythonBin: opts.pythonBin,
-    predictionsPath: predsControlPath,
-    instanceIds,
-    runId: "submux_control",
-    evalDir
-  });
-
-  console.log(`[Official Grading] Running swebench.harness.run_evaluation in Docker for TREATMENT...`);
-  const treatOfficial = runOfficialSweBenchGrading({
-    pythonBin: opts.pythonBin,
-    predictionsPath: predsTreatmentPath,
-    instanceIds,
-    runId: "submux_treatment",
-    evalDir
-  });
-
-  const ctrlResolvedSet = new Set(ctrlOfficial.resolved_ids ?? []);
-  const treatResolvedSet = new Set(treatOfficial.resolved_ids ?? []);
-
+  const instanceIds = pairedRows.map(r => r.instanceId);
+  const summaries = {}, artifacts = {};
+  for (const arm of names) {
+    const predictionsPath = opts.out + "." + arm + ".jsonl";
+    writePredictions(predictionsPath, pairedRows, arm);
+    artifacts["predictions" + arm[0].toUpperCase() + arm.slice(1) + "Jsonl"] = path.basename(predictionsPath);
+    console.log("[Official Grading] Running Docker for", arm);
+    const official = runOfficialSweBenchGrading({
+      pythonBin: opts.pythonBin, predictionsPath, instanceIds, runId: "submux_" + arm, evalDir
+    });
+    const resolved = new Set(official.resolved_ids);
+    for (const row of pairedRows) row[arm].resolved = resolved.has(row.instanceId);
+    summaries[arm] = summarizeSweArm(pairedRows.map(row => row[arm]), official);
+  }
+  const { control: controlSummary, treatment: treatmentSummary } = summaries;
   for (const row of pairedRows) {
-    row.control.resolved = ctrlResolvedSet.has(row.instanceId);
-    row.treatment.resolved = treatResolvedSet.has(row.instanceId);
     row.deltas = {
       resolvedDelta: Number(row.treatment.resolved) - Number(row.control.resolved),
       wallMsDelta: row.treatment.wallMs - row.control.wallMs,
@@ -670,21 +709,11 @@ export async function main(argv) {
     };
   }
 
-  const controlSummary = summarizeSweArm(
-    pairedRows.map((r) => r.control),
-    ctrlOfficial
-  );
-  const treatmentSummary = summarizeSweArm(
-    pairedRows.map((r) => r.treatment),
-    treatOfficial
-  );
-
-  // Don't bloat final JSON report with giant raw patch strings when already saved in JSONL
-  const slimTasks = pairedRows.map((r) => ({
-    ...r,
-    control: { ...r.control, patchSha256: patchDigest(r.control.modelPatch), modelPatch: undefined },
-    treatment: { ...r.treatment, patchSha256: patchDigest(r.treatment.modelPatch), modelPatch: undefined }
-  }));
+  const slimTasks = pairedRows.map(r => {
+    const row = { ...r };
+    for (const arm of names) row[arm] = { ...r[arm], modelPatch: undefined };
+    return row;
+  });
 
   const finalReport = {
     suite: "isolated-swebench-verified",
@@ -694,6 +723,7 @@ export async function main(argv) {
     generatedAt: new Date().toISOString(),
     config: {
       protocol: measurement,
+      withExplicit: !!opts.withExplicit,
       seed: opts.seed,
       sampleSize: pairedRows.length,
       hostModel: opts.hostModel,
@@ -705,13 +735,9 @@ export async function main(argv) {
       isolation:
         "Docker /testbed snapshot with stripped .git history + clean HOME (0 personal rules/skills/hooks/MCPs)"
     },
-    artifacts: {
-      predictionsControlJsonl: path.basename(predsControlPath),
-      predictionsTreatmentJsonl: path.basename(predsTreatmentPath)
-    },
+    artifacts,
     summary: {
-      control: controlSummary,
-      treatment: treatmentSummary,
+      ...summaries,
       comparison: {
         resolvedCountDelta: treatmentSummary.resolvedCount - controlSummary.resolvedCount,
         resolveRateDelta: Number((treatmentSummary.resolveRate - controlSummary.resolveRate).toFixed(4)),

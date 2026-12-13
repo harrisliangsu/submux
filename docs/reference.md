@@ -21,6 +21,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench [report [FILE]] [--json]` | Recompute bundled [paired evaluations](../benchmarks/README.md) or a saved report offline. JSON output is an array. |
 | `submux bench compare BEFORE AFTER [--json]` | Compare builds under matching conditions, including control drift |
 | `submux bench export FILE --out PUBLIC.json` | Project a completed run onto the fixed public schema |
+| `submux bench study [FILE [FILE]] [--json]` | Recompute [repository trials](delegation-study.md) from bundled or local three-arm SWE-bench observations. Two files produce separate summaries and a combined result only under matching settings. |
 | `submux bench delegation [--json]` | Audit real host calls, workers, delivered changes and elapsed times in the bundled three-arm trials offline |
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
@@ -37,7 +38,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench supervision [--json]` | Exercise progress checks and live steering with scripted peers for all seven adapters |
 | `submux bench delivery [--json]` | Check intent, suggested waves, duplicate submissions and receipt evidence offline with Git and a scripted worker |
 | `submux bench probes [--json]` | Measure cold smart dispatch using local simulated adapters |
-| `submux bench run composite` or `submux bench run swebench` | Run live agents in temporary homes. Use `--dry-run` for selection only. Composite trials accept `--with-explicit` for a third arm and `--allow-submux-tools` for [session-only approval](host-setup.md#noninteractive-antigravity-trials). |
+| `submux bench run composite` or `submux bench run swebench` | Run live agents in temporary homes. Use `--dry-run` for selection only. SWE-bench `--study` selects six calibration issues and `--study holdout` selects six additional projects. Both presets use three arms and the same initial local model catalog for each plugin launch within a run. Both suites accept `--with-explicit` for a third arm and `--allow-submux-tools` for [session-only approval](host-setup.md#noninteractive-antigravity-trials). |
 | `submux bench grade --out FILE [--dry-run]` | Validate saved predictions or regrade them with the official Docker harness |
 | `submux replay [--strategy economy\|fast\|balanced\|quality\|flagship] [--no-empirical] [--data-dir <dir>]` | Run quantitative Before → After routing replay across 16 golden cases and local feedback |
 

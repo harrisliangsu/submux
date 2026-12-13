@@ -1,0 +1,912 @@
+{
+  "format": "submux.bench.v2",
+  "suite": "swebench",
+  "source": "run",
+  "version": "0.24.0",
+  "buildSha256": "013235860e647f86c7648fe5ab931b6d2ffe7efe26b27e8cc86a37af428a63a5",
+  "config": {
+    "host": "gemini-4-neon-high",
+    "hostSha256": "1d2762acc6d314427fa87f714ff02744371cc4247643e1ba8400e5fa6557e644",
+    "backend": "codex-only",
+    "timeoutMs": 300000,
+    "strategy": "balanced",
+    "hostRole": "sub-full",
+    "maxConcurrent": 4,
+    "seed": 20261213,
+    "protocol": {
+      "revision": "swebench-triples-v1",
+      "harnessSha256": "cd423689909678fdb74409cefc06d121710797abd0a5dd8c6c99825fe8af72d4",
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "22.24.0",
+      "agy": "1.5.30",
+      "codex": "0.177.4",
+      "catalogSha256": "77ab8497243acb8c88bb63515a50eb184b37ff0fadbe7c5cdfc28f8026d87290",
+      "allowSubmuxTools": true,
+      "macosKeychain": true,
+      "empiricalCalibration": false,
+      "ids": [
+        "django__django-16256",
+        "psf__requests-1142",
+        "pylint-dev__pylint-6528",
+        "pytest-dev__pytest-5262",
+        "sphinx-doc__sphinx-10673",
+        "sympy__sympy-13615"
+      ],
+      "datasetSha256": "2916a23ba0cac01c2f8680eecd2dfe7994aaf07444eb1d9b27acbb8a96aa18bc",
+      "harnessVersion": "5.0.2"
+    }
+  },
+  "pairs": [
+    {
+      "id": "django__django-16256",
+      "order": [
+        "control",
+        "treatment",
+        "explicit"
+      ],
+      "tree": "575decec7547c3c128857b0444f342452865a0f9",
+      "imageId": "sha256:4b95237ee6f8da439e16578107fb5f1c2afb433a2d793961770adabe46744743",
+      "control": {
+        "wallMs": 300047,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 12,
+        "hostToolCalls": 28,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          68200,
+          421257,
+          9269
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 15412,
+        "timedOut": false,
+        "hostCompleted": false,
+        "agentTurns": 0,
+        "hostToolCalls": 0,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "no_activity",
+        "mcpStages": {
+          "loaded": 0,
+          "initialized": 0,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": true,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          0,
+          0,
+          0
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "explicit": {
+        "wallMs": 300054,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 10,
+        "hostToolCalls": 28,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 1,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 1,
+          "direct": 0,
+          "single": 1,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          46497,
+          274701,
+          7822
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      }
+    },
+    {
+      "id": "psf__requests-1142",
+      "order": [
+        "explicit",
+        "treatment",
+        "control"
+      ],
+      "tree": "775639c9f65922b79e4ebaa447fa0f8a9e265400",
+      "imageId": "sha256:c61916a2175ada41daf284f77e7aa3c0103bddfbd0de1a04097c7ba8028b2173",
+      "control": {
+        "wallMs": 300048,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 13,
+        "hostToolCalls": 13,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          54032,
+          243304,
+          1479
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 14617,
+        "timedOut": false,
+        "hostCompleted": false,
+        "agentTurns": 0,
+        "hostToolCalls": 0,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "no_activity",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": true,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          0,
+          0,
+          0
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "explicit": {
+        "wallMs": 300050,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 11,
+        "hostToolCalls": 21,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 1,
+          "run": 1,
+          "wait": 7,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 1,
+          "direct": 0,
+          "single": 1,
+          "plan": 0,
+          "submit": 1,
+          "wait": 7,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 1,
+        "hostTokens": [
+          67405,
+          379207,
+          5847
+        ],
+        "childTokens": [
+          {
+            "model": "gpt-6.2-sol",
+            "tokens": [
+              49289,
+              361984,
+              8116
+            ],
+            "enqueuedMs": 58657,
+            "startedMs": 58661,
+            "finishedMs": 292808,
+            "firstEventMs": 753,
+            "status": "completed",
+            "processStartMs": 110,
+            "permission": "workspace-write",
+            "probeMs": 1,
+            "routingMs": 5,
+            "queuedMs": 4
+          }
+        ],
+        "resolved": true,
+        "patchBytes": 13355,
+        "patchSha256": "e59d8f7d788519572c4a5ea2fccc1b4d151d5e2dab7d47464b90ba49a6a4dbe7",
+        "graderError": false
+      }
+    },
+    {
+      "id": "pylint-dev__pylint-6528",
+      "order": [
+        "treatment",
+        "explicit",
+        "control"
+      ],
+      "tree": "eb0549188b269e9d97accdc8b0c19656f2b83f5c",
+      "imageId": "sha256:0d8a977e2c866e223ab1dd1a873a10536513fe0ea8abc04d59eb0142ef8b2d6b",
+      "control": {
+        "wallMs": 300025,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 34,
+        "hostToolCalls": 42,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          110586,
+          1186803,
+          12176
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 300046,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 40,
+        "hostToolCalls": 40,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          122072,
+          1392377,
+          14376
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "explicit": {
+        "wallMs": 300042,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 10,
+        "hostToolCalls": 17,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 1,
+          "run": 1,
+          "wait": 5,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 1,
+          "direct": 0,
+          "single": 1,
+          "plan": 0,
+          "submit": 1,
+          "wait": 6,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": true,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 1,
+        "hostTokens": [
+          43571,
+          232653,
+          5429
+        ],
+        "childTokens": [
+          {
+            "model": "gpt-6.2-sol",
+            "tokens": null,
+            "enqueuedMs": 68594,
+            "startedMs": 68599,
+            "finishedMs": null,
+            "firstEventMs": null,
+            "status": "running",
+            "permission": "workspace-write",
+            "probeMs": 1,
+            "routingMs": 9,
+            "queuedMs": 5
+          }
+        ],
+        "resolved": true,
+        "patchBytes": 9718,
+        "patchSha256": "02ab364d72913236349f98a89afb5e9c246dd83f6c28b864e969d3990545380a",
+        "graderError": false
+      }
+    },
+    {
+      "id": "pytest-dev__pytest-5262",
+      "order": [
+        "control",
+        "explicit",
+        "treatment"
+      ],
+      "tree": "c064b3d35e9dc4dbf89f88b1fc494d1369674d48",
+      "imageId": "sha256:0d6480e4b7519e81cdc8359fedfeb5389e1949f31a8bc9da7869b0d66a7ce2a4",
+      "control": {
+        "wallMs": 300033,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 24,
+        "hostToolCalls": 30,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          120659,
+          1341471,
+          29601
+        ],
+        "childTokens": [],
+        "resolved": true,
+        "patchBytes": 1316,
+        "patchSha256": "625a14e96300bca64d0b371722992a4538bd814b953a1533b61a076d0c766b67",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 300043,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 23,
+        "hostToolCalls": 33,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          103166,
+          923492,
+          24987
+        ],
+        "childTokens": [],
+        "resolved": true,
+        "patchBytes": 1790,
+        "patchSha256": "23eddd65e077fd713722583bb3d0f9046c721b89a25a1e89bfd4e8ece0a93bf1",
+        "graderError": false
+      },
+      "explicit": {
+        "wallMs": 270407,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 19,
+        "hostToolCalls": 29,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 1,
+          "run": 1,
+          "wait": 4,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "answered",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 1,
+          "direct": 0,
+          "single": 1,
+          "plan": 0,
+          "submit": 1,
+          "wait": 4,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 1,
+        "hostTokens": [
+          77260,
+          587969,
+          10026
+        ],
+        "childTokens": [
+          {
+            "model": "gpt-6.2-sol",
+            "tokens": [
+              27697,
+              322816,
+              2280
+            ],
+            "enqueuedMs": 47002,
+            "startedMs": 47006,
+            "finishedMs": 180924,
+            "firstEventMs": 771,
+            "status": "completed",
+            "processStartMs": 58,
+            "permission": "workspace-write",
+            "probeMs": 0,
+            "routingMs": 6,
+            "queuedMs": 4
+          }
+        ],
+        "resolved": true,
+        "patchBytes": 1396,
+        "patchSha256": "336e481381a719a2801296fb95ba8f1bcce2ddc081eef6bb7d83f93d7aa960c8",
+        "graderError": false
+      }
+    },
+    {
+      "id": "sphinx-doc__sphinx-10673",
+      "order": [
+        "explicit",
+        "control",
+        "treatment"
+      ],
+      "tree": "e235617c8a80d67b876b8cbaf0d8db09b0fd9d0f",
+      "imageId": "sha256:4654890cc32945f5021445040ad6f2efd3b651f1c9efe679021d3b3da5375eb0",
+      "control": {
+        "wallMs": 300032,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 8,
+        "hostToolCalls": 21,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          49815,
+          199081,
+          3415
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 300036,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 36,
+        "hostToolCalls": 71,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          147115,
+          2516675,
+          21870
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "explicit": {
+        "wallMs": 16595,
+        "timedOut": false,
+        "hostCompleted": false,
+        "agentTurns": 0,
+        "hostToolCalls": 0,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "no_activity",
+        "mcpStages": {
+          "loaded": 0,
+          "initialized": 0,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": true,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          0,
+          0,
+          0
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      }
+    },
+    {
+      "id": "sympy__sympy-13615",
+      "order": [
+        "treatment",
+        "control",
+        "explicit"
+      ],
+      "tree": "5a07a8eba252b92a2fab1f9e2970f0667bef9627",
+      "imageId": "sha256:b71f0f3e41f7d5f64028c13703a3563c09b6cbd84ee43103e5925ebc52fda263",
+      "control": {
+        "wallMs": 300036,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 29,
+        "hostToolCalls": 37,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": null,
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          107881,
+          961192,
+          28163
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 16644,
+        "timedOut": false,
+        "hostCompleted": false,
+        "agentTurns": 0,
+        "hostToolCalls": 0,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "no_activity",
+        "mcpStages": {
+          "loaded": 0,
+          "initialized": 0,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": true,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          0,
+          0,
+          0
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "explicit": {
+        "wallMs": 300050,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 11,
+        "hostToolCalls": 19,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 1,
+          "run": 1,
+          "wait": 6,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 1,
+          "direct": 1,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 7,
+          "submit_error": 0,
+          "wait_error": 0
+        },
+        "usageIncomplete": true,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 1,
+        "hostTokens": [
+          69989,
+          195990,
+          5031
+        ],
+        "childTokens": [
+          {
+            "model": "gpt-6.2-sol",
+            "tokens": null,
+            "enqueuedMs": 57963,
+            "startedMs": 57971,
+            "finishedMs": null,
+            "firstEventMs": null,
+            "status": "running",
+            "permission": "workspace-write",
+            "probeMs": 0,
+            "routingMs": 7,
+            "queuedMs": 8
+          }
+        ],
+        "resolved": false,
+        "patchBytes": 3183,
+        "patchSha256": "3b24d5e9115d5e5a6d3a5e2c1a661d4f0d538e51102c56b53148c50170dafe41",
+        "graderError": false
+      }
+    }
+  ]
+}
