@@ -154,5 +154,28 @@ Run `submux bench` to audit bundled measurements offline. [Paired evaluations](.
 
 ## 6. Observability & Dual-Mode Console
 
+### Performance
+
+Run `submux ui` and open **Performance**. Choose the last 20, 50 or 100 runs, then select a bar. The completion rate includes failed and cancelled attempts. A completed process alone cannot establish acceptance. Each percentile uses the nearest rank among reported values for that stage, including zeros. A dash means unavailable.
+
+![Performance in the web console with illustrative local records](images/performance-console.png)
+
+[Narrow layout](images/performance-mobile.png) · Both screenshots use simulated local records.
+
+Receipt to finish measures daemon admission plus queue-to-finish time. Admission includes backend checks, routing and request processing. The PID and first event are independent offsets from execution start. A batch span measures the earliest enqueue to last finish among visible members, counting overlap once. Older records may show only queue to finish. Host planning, MCP startup and final acceptance sit outside these clocks.
+
+### Local delegation review
+
+In **Settings → Self-evolution**, opt in to recurring reviews, choose the review interval and set the minimum batch count. Existing installs start with the switch off. No new host arguments, model requests or test runs are required. The daemon reviews its latest 200 records at startup and on changes at the chosen interval, with a 30-day horizon. It never schedules a resident service or rewrites user preferences.
+
+The daemon looks for the same two groups of declared workspace writes. Each group has an owner and the host has already indicated independence. All observations must use distinct fresh sessions, the same backend, model and effort, and complete without negative feedback or known scope drift. When **every** matching batch shows the same signal, a preview can suggest trying one owner instead.
+
+- In economy mode, both workers must each report at least 8,000 input tokens and at least 20 input tokens per output token, with nonzero output. Inputs include cached tokens. This is a signal to try reducing duplicated context, without assuming a price or a particular saving.
+- In economy, balanced and fast modes, serial executions can qualify if at least one worker spends at least one second in the queue and waits at least as long as it executes. Quality and flagship preserve the original advice.
+- Advice applies to a measured, low or medium complexity edit with no extra inputs, at most eight paths, 400 lines and 40 KiB. It only changes a two-group suggestion. Local work, explicit instructions, independent reviews, plans, supplied estimates or comparisons, and existing permissions take priority.
+- The host can ignore `reason: "local_history"`. No jobs are started, blocked or merged automatically. A later one-worker run on the same union of paths with the same model and effort can withdraw the suggestion if its token volume or queue-to-finish time fails to beat the lower median of the corresponding batch measure. Negative feedback, retries and failed attempts on related paths suppress advice. Later observations cannot prove why the host chose that approach.
+
+Disabling learning drops the advice immediately and stops collecting new per-path fingerprints. Re-enabling can use eligible records from earlier enabled periods. **Clear Records** removes historical evidence. Existing empirical routing and explicit comparisons retain their own controls.
+
 - **Read-only transcript UI**: Queue details show the delegated prompt, collapsible execution step counters, routing decision provenance, timing/token/cache pills (retaining partial `usage` even on timeouts), formatted Markdown result, and 1-click quality feedback.
 - **MCP App + Localhost Web UI**: Identical React application compiled via `vite-plugin-singlefile` to `dist/ui/app.html` (`~870 KB`, zero external network assets, strict `default-src 'none'` CSP compliant, bilingual `English` / `简体中文`).

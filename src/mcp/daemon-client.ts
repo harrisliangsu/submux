@@ -27,6 +27,8 @@ import {
   type SyncBenchmarksRequest,
   type SyncPlanRequest,
   type TelemetryRecord,
+  type HistoryHealth,
+  type PerformanceHistory,
   type TelemetrySummary,
   type WaitRunsRequest
 } from "../shared/types.js";
@@ -360,9 +362,13 @@ export class DaemonClient {
     );
   }
 
+  public async getPerformance(limit: number) {
+    return this.requestJson<PerformanceHistory>("GET", `/api/telemetry?view=performance&limit=${limit}`);
+  }
+
   public async getTelemetry(
     opts: { limit?: number } = {}
-  ): Promise<{ summary: TelemetrySummary; recent: TelemetryRecord[] }> {
+  ): Promise<{ summary: TelemetrySummary; recent: TelemetryRecord[]; health?: HistoryHealth }> {
     const params = new URLSearchParams();
     if (opts.limit !== undefined) {
       params.set("limit", String(opts.limit));

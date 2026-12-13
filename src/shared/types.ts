@@ -363,7 +363,33 @@ export interface RoutingPreviewResult {
   decision: RoutingDecision;
 }
 
+export interface ScopeAdjustment {
+  key: string;
+  batches: number;
+  reason: "input_heavy" | "queue_heavy";
+  expiresAt: number;
+}
+
+export interface HistoryHealth {
+  index: "empty" | "pending" | "ready" | "unavailable";
+  indexedEvents: number;
+  pendingEvents: number;
+  writeErrors: number;
+  review?: { at: string; samples: number; batches: number; adjustments: number;
+    inputHeavy: number; queueHeavy: number; followups: number; reverted: number };
+}
+
+export type PerformanceSample = Pick<TelemetryRecord,
+  "recordedAt" | "runId" | "batchKey" | "status" | "backend" | "model" | "reasoningEffort" |
+  "executionStarted" | "timing" | "usage" | "activity" | "attempt" | "scopeResult">;
+export interface PerformanceHistory {
+  recent: PerformanceSample[];
+  health?: HistoryHealth;
+}
+
 export interface DaemonSnapshot {
+  /** Only carried between daemon and MCP on status. Never part of model or UI history. */
+  adjustments?: ScopeAdjustment[];
   configRevision?: string;
   config: SubmuxConfig;
   concurrency: {

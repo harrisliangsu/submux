@@ -25,6 +25,8 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
 | `submux bench benefit [FILE\|--example] [--json]` | Replay paired scenarios or compare all five strategies on your [measured pairs](#use-paired-observations) or a bundled example offline |
+| `submux bench history [--json]` | Time cold start, warm reads, status HTTP, appends and shutdown using a disposable daemon |
+| `submux bench evolution [--json]` | Recalculate the real-worker trials with the [published method](../benchmarks/README.md#local-review-and-history) |
 | `submux bench planning [--json]` | Replay technical grouping suggestions, host plans and invalidated evidence offline |
 | `submux bench supervision [--json]` | Exercise progress checks and live steering with scripted peers for all seven adapters |
 | `submux bench delivery [--json]` | Check intent, suggested waves, duplicate submissions and receipt evidence offline with Git and a scripted worker |
@@ -212,7 +214,10 @@ Validated strictly by `SubmuxConfigSchema` ([src/shared/schema.ts](../src/shared
 | `routing.topModelsPerProvider` | `4` | Top-N models kept per vendor in Smart Routing (`0` = all; adjustable in Settings/Routing with 1-click Reset) |
 | `routing.pruneInferiorEfforts` | `true` | Enable benchmark-grounded Pareto & diminishing-ROI effort pruning |
 | `routing.disabledBackends` | `[]` | Backend IDs excluded from Smart Routing |
-| `routing.enableEmpiricalCalibration` | `true` | Enable Bayesian self-calibration from `telemetry.ndjson` |
+| `routing.enableEmpiricalCalibration` | `true` | Existing empirical model scoring and host-supplied comparisons |
+| `evolution.enabled` | `false` | Opt in to [local delegation review](features.md#local-delegation-review). Independent of model scoring. |
+| `evolution.intervalSeconds` | `60` | Review changed history every 10–86400 seconds while the daemon is alive |
+| `evolution.minBatches` | `2` | Minimum 2–20 matching two-worker batches |
 | `routing.benchmarkPreset` | `"artificial-analysis"` | Active leaderboard preset |
 | `routing.decisionProvider` | `{ mode: "rules" }` | Classifier mode: `"rules" \| "skill" \| "http" \| "command"` |
 | `routing.modelOverrides` | `{}` | Per-model overrides (`enabledForAuto`, `disabledForAuto`, `enabledEfforts`, custom scores; secret keys forbidden) |
@@ -236,7 +241,8 @@ All `/api/*` endpoints require `Authorization: Bearer <token>` from `~/.submux/d
 - `GET /api/config` · `PUT /api/config` — Read or save validated `SubmuxConfig`. Send the returned `ETag` as `If-Match` to avoid overwriting other edits. Snapshots include the same digest as `configRevision` for `app_save_config`. A stale revision returns HTTP 412 with `CONFIG_CONFLICT`. Reload and reapply your edit. Older clients that omit the precondition can still write unconditionally.
 - `POST /api/backends/probe` — Probe all or a single Agent CLI adapter
 - `POST /api/runs` · `POST /api/runs/wait` · `GET /api/runs/:runId` · `POST /api/runs/:runId/steer` (JSON body with `requestId` and `prompt`) · `POST /api/runs/:runId/cancel` · `POST /api/runs/:runId/feedback` · `POST /api/runs/clear-finished`
-- `GET /api/telemetry` · `POST /api/telemetry/reset`
+- `GET /api/telemetry` returns the summary, recent merged events and local storage health. `?view=performance&limit=100` returns at most 100 compact run outcomes and health. In the embedded console use app-only `app_get_telemetry({performance:true,limit:100})` or open `submux_open_ui({view:"performance"})`.
+- `POST /api/telemetry/reset` drains pending writes and clears the journal, SQLite index and review state. Clearing finished queue entries leaves these intact.
 - `GET /api/capabilities` · `POST /api/capabilities/sync`
 - `POST /api/routing/preview` · `POST /api/routing/replay`
 - `POST /api/shutdown` — Close an idle daemon. Returns HTTP 409 while requests or queued/running tasks are pending. Check `guardedShutdown` in authenticated health before requesting an upgrade.

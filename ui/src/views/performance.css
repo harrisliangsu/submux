@@ -1,0 +1,104 @@
+.perf {
+  --prep: #a78bfa;
+  --queued: #eda83e;
+  --running: #2898ca;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.perf small, .perf-caption, .perf-steps, .perf dt, .perf th {
+  color: var(--smx-text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 400;
+}
+.perf small { display: block; overflow-wrap: anywhere }
+.perf .smx-panel { min-width: 0 }
+.perf-steps, .perf-parts, .perf-live > div, .perf-caption, .perf-health, .perf-id {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.perf-steps { gap: 5px }
+.perf-steps .smx-btn { padding: 3px 9px; font-size: 12px }
+.perf-steps [aria-pressed=true] { color: var(--smx-info); background: var(--smx-info-bg); border-color: currentColor }
+.perf-kpis, .perf-tokens { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px }
+.perf-kpis strong { font-size: clamp(20px, 2vw, 26px); font-weight: 580; letter-spacing: -.035em }
+.perf-tokens { grid-template-columns: repeat(3, 1fr); padding-top: 8px; border-top: 1px solid var(--smx-border) }
+.perf-tokens b { overflow-wrap: anywhere }
+.perf-graph { display: flex; gap: 10px; height: 136px; margin: 20px 0 12px }
+.perf-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right;
+  font-size: 11px; color: var(--smx-text-muted); margin: -6px 0; flex-shrink: 0 }
+.perf-bars {
+  display: flex;
+  flex: 1;
+  justify-content: space-evenly;
+  min-width: 0;
+  border-block: 1px solid var(--smx-border);
+  background: linear-gradient(transparent calc(50% - .5px), var(--smx-border-subtle) 50%, transparent calc(50% + .5px));
+}
+.perf-bars button {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  position: relative;
+  justify-content: flex-start;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+}
+.perf-bars button:is(:hover, :focus-visible, [aria-pressed=true]) { background: var(--smx-info-bg) }
+.perf-bars button[aria-pressed=true] { box-shadow: 0 3px var(--smx-info) }
+.perf-bars button:not([data-status="completed"])::after {
+  content: "";
+  position: absolute;
+  background: var(--smx-danger);
+  width: 6px; height: 6px; border-radius: 50%;
+  top: -7px;
+}
+.perf-bars i { width: min(70%, 36px); opacity: .72; transition: height 220ms ease, opacity 160ms }
+.perf-bars button:is([aria-pressed=true], :hover) i { opacity: 1 }
+.perf-bars i:last-child { border-radius: 3px 3px 0 0 }
+.perf-caption, .perf-id, .perf-health { justify-content: space-between }
+.perf .admissionMs { background: var(--prep) }
+.perf .queuedMs { background: var(--queued) }
+.perf .runningMs { background: var(--running) }
+.perf .perf-missed { background: var(--smx-danger); border-radius: 50%; width: 7px; height: 7px }
+.perf-parts span { display: flex; align-items: center; gap: 5px }
+.perf-parts i, .perf-live i { display: inline-block; width: 9px; height: 9px; border-radius: 3px }
+.perf-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.perf table { width: 100%; font-size: 12px; margin: 8px 0; border-collapse: collapse }
+.perf :is(td, th) { padding: 6px 0; border-bottom: 1px solid var(--smx-border-subtle); text-align: right }
+.perf :is(td, th):first-child { text-align: left }
+.perf tr.nested-clock td:first-child {
+  padding-left: 10px; color: var(--smx-text-muted);
+}
+.perf-track { display: flex; height: 13px; margin: 14px 0 8px; border-radius: 4px; overflow: hidden;
+  background: var(--smx-surface-alt); transform-origin: left; animation: perf-in .24s ease-out }
+.perf-id strong { overflow-wrap: anywhere }
+.perf-id span { color: var(--smx-danger) }
+.perf-id [data-status=completed] { color: var(--smx-success) }
+.perf-detail dl { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; margin: 14px 0 }
+.perf-detail dd { text-align: right; margin: 0; font-size: 12px }
+.perf-live > div { padding: 8px 14px; background: var(--smx-info-bg); border-radius: 8px; overflow-wrap: anywhere }
+.perf-live b { margin-left: auto }
+.perf-live i { background: var(--smx-info); border-radius: 50%; animation: perf-pulse 1.2s infinite alternate }
+@keyframes perf-pulse { to { opacity: .35 } }
+@keyframes perf-in { from { transform: scaleX(0) } }
+@media (max-width: 760px) {
+  .perf-grid { grid-template-columns: minmax(0,1fr) }
+  .perf-detail { order: -1 }
+  .perf-kpis { grid-template-columns: repeat(2,1fr) }
+  .perf-bars { overflow-x: auto; overflow-y: hidden }
+  .perf-bars button { min-width: 10px }
+  .perf-bars button:not([data-status="completed"])::after { top: 1px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .perf * { animation: none; transition: none }
+}

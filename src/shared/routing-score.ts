@@ -377,67 +377,102 @@ export function isExecutionSample(record: TelemetryRecord): boolean {
   return record.executionStarted !== false && record.status !== "queued" && record.status !== "running";
 }
 
-/** Both the ledger and task-specific calibration consume one merged record per run. */
-export function summarizeModelExecutions(records: readonly TelemetryRecord[]): {
-  groups: Array<{ key: string; rows: TelemetryRecord[]; stats: ModelPerformanceStats }>;
-  medianRunningMs?: number;
-  avgCacheHitRate?: number;
-} {
-  const byPair = new Map<string, TelemetryRecord[]>();
-  for (const record of records) {
-    if (!isExecutionSample(record)) continue;
-    const key = `${record.backend}\0${record.model}\0${record.reasoningEffort}`;
-    const group = byPair.get(key) ?? [];
-    group.push(record);
-    byPair.set(key, group);
+// Updating a live ledger must not re-parse and sort all past executions.
+// Keep exact timings (including 0 ms) and support replacing a run after feedback.
+class Timings {
+  private values: number[] = [];
+
+  change(value: number | undefined, delta: 1 | -1) {
+    if (value === undefined) return;
+    let lo = 0, hi = this.values.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.values[mid]! <= value) lo = mid + 1;
+      else hi = mid;
+    }
+    if (delta === 1) this.values.splice(lo, 0, value);
+    else this.values.splice(lo - 1, 1);
   }
 
-  const allTimes: number[] = [];
-  const allRates: number[] = [];
-  const groups = Array.from(byPair, ([key, rows]) => {
-    const { backend, model, reasoningEffort } = rows[0]!;
-    const stats: ModelPerformanceStats = {
-      backend, model, reasoningEffort, totalRuns: rows.length,
-      completedRuns: 0, failedRuns: 0, cancelledRuns: 0, timedOutRuns: 0, successRate: 0,
-      positiveFeedback: 0, negativeFeedback: 0, tooSlowCount: 0, overthinkingCount: 0,
-      lowQualityCount: 0, wrongModelCount: 0
-    };
-    const running: number[] = [];
-    const queued: number[] = [];
-    const rates: number[] = [];
-    for (const { status, feedback, timing, usage } of rows) {
-      if (status === "completed") stats.completedRuns++;
-      else if (status === "failed" || status === "stale") stats.failedRuns++;
-      else if (status === "cancelled") stats.cancelledRuns++;
-      else if (status === "timed_out") stats.timedOutRuns++;
+  median() {
+    const n = this.values.length;
+    if (!n) return;
+    return Math.round((this.values[(n - 1) >> 1]! + this.values[n >> 1]!) / 2);
+  }
+}
 
-      if (timing?.runningMs !== undefined) {
-        running.push(timing.runningMs);
-        allTimes.push(timing.runningMs);
-      }
-      if (timing?.queuedMs !== undefined) queued.push(timing.queuedMs);
-      const rate = computeCacheHitRate(usage);
-      if (rate !== undefined) {
-        rates.push(rate);
-        allRates.push(rate);
-      }
-      if (!feedback) continue;
-      if (feedback.rating === "positive") stats.positiveFeedback++;
-      if (feedback.rating === "negative") stats.negativeFeedback++;
-      for (const tag of new Set(feedback.tags)) {
-        if (tag === "too_slow") stats.tooSlowCount++;
-        else if (tag === "overthinking") stats.overthinkingCount++;
-        else if (tag === "low_quality") stats.lowQualityCount++;
-        else if (tag === "wrong_model") stats.wrongModelCount++;
-      }
+export class ExecutionMetrics {
+  private running = new Timings();
+  private queued = new Timings();
+  private cacheSum = 0;
+  private cacheCount = 0;
+  private counts = {
+    totalRuns: 0, completedRuns: 0, failedRuns: 0, cancelledRuns: 0, timedOutRuns: 0,
+    positiveFeedback: 0, negativeFeedback: 0, tooSlowCount: 0, overthinkingCount: 0,
+    lowQualityCount: 0, wrongModelCount: 0
+  };
+
+  change({ status, feedback, timing, usage }: TelemetryRecord, delta: 1 | -1) {
+    const c = this.counts;
+    c.totalRuns += delta;
+    if (status === "completed") c.completedRuns += delta;
+    else if (status === "failed" || status === "stale") c.failedRuns += delta;
+    else if (status === "cancelled") c.cancelledRuns += delta;
+    else if (status === "timed_out") c.timedOutRuns += delta;
+    this.running.change(timing?.runningMs, delta);
+    this.queued.change(timing?.queuedMs, delta);
+    const rate = computeCacheHitRate(usage);
+    if (rate !== undefined) {
+      this.cacheSum += rate * delta;
+      this.cacheCount += delta;
     }
-    stats.successRate = Number((stats.completedRuns / rows.length).toFixed(4));
-    if (running.length) stats.medianRunningMs = medianInt(running);
-    if (queued.length) stats.medianQueuedMs = medianInt(queued);
-    if (rates.length) stats.avgCacheHitRate = averageRate(rates);
+    if (feedback?.rating === "positive") c.positiveFeedback += delta;
+    if (feedback?.rating === "negative") c.negativeFeedback += delta;
+    if (!feedback) return;
+    for (const tag of new Set(feedback.tags)) {
+      if (tag === "too_slow") c.tooSlowCount += delta;
+      else if (tag === "overthinking") c.overthinkingCount += delta;
+      else if (tag === "low_quality") c.lowQualityCount += delta;
+      else if (tag === "wrong_model") c.wrongModelCount += delta;
+    }
+  }
+
+  snapshot() {
+    const c = this.counts;
+    return {
+      ...c,
+      successRate: c.totalRuns ? Number((c.completedRuns / c.totalRuns).toFixed(4)) : 0,
+      medianRunningMs: this.running.median(),
+      medianQueuedMs: this.queued.median(),
+      avgCacheHitRate: this.cacheCount ? Number((this.cacheSum / this.cacheCount).toFixed(4)) : undefined
+    };
+  }
+}
+
+export function executionKey(record: TelemetryRecord) {
+  return [record.backend, record.model, record.reasoningEffort].join("\0");
+}
+
+/** Both the ledger and task-specific calibration consume one merged record per run. */
+export function summarizeModelExecutions(records: readonly TelemetryRecord[]) {
+  const all = new ExecutionMetrics();
+  const byPair = new Map<string, { rows: TelemetryRecord[]; metrics: ExecutionMetrics }>();
+  for (const record of records) {
+    if (!isExecutionSample(record)) continue;
+    const key = executionKey(record);
+    const group = byPair.get(key) ?? { rows: [], metrics: new ExecutionMetrics() };
+    group.rows.push(record);
+    group.metrics.change(record, 1);
+    all.change(record, 1);
+    byPair.set(key, group);
+  }
+  const groups = Array.from(byPair, ([key, { rows, metrics }]) => {
+    const { backend, model, reasoningEffort } = rows[0]!;
+    const stats: ModelPerformanceStats = { backend, model, reasoningEffort, ...metrics.snapshot() };
     return { key, rows, stats };
   });
-  return { groups, medianRunningMs: medianInt(allTimes), avgCacheHitRate: averageRate(allRates) };
+  const { medianRunningMs, avgCacheHitRate } = all.snapshot();
+  return { groups, medianRunningMs, avgCacheHitRate };
 }
 
 export interface EmpiricalLookup {

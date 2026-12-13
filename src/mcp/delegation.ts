@@ -7,6 +7,8 @@ import type { DaemonSnapshot, PlanDeclarationInput, PlanRecord, PlanStepRecord }
 import { batchOverlap, scopeGroups } from "./scope-advice.js";
 import { compareOutcomes, ComparisonSchema } from "./comparison.js";
 import { MAX_WAVE_RUNS } from "./wave.js";
+import { partitionKey, pathKeys } from "../daemon/evolution.js";
+import { resolveWriteLockClaim } from "../daemon/workspace-lock.js";
 
 export const DelegationTaskSchema = PreviewRoutingRequestSchema.pick({
   prompt: true, permission: true, targetPaths: true, writePaths: true, taskScenario: true, taskComplexity: true
@@ -150,6 +152,18 @@ export async function recommendDelegation(
     return { ...advice, action: "direct", reason: "small_outcomes" };
   }
   if (split.decision === "keep") return { ...single, split };
+  if (snapshot.config.evolution?.enabled && snapshot.adjustments?.length && localCandidate && !task.comparison &&
+      bounded && !read && cwd && paths.length <= 8 && targets.every(p => paths.includes(p)) &&
+      facts.targetLineCount <= 2 * threshold.maxLines && split.decision === "consider" && split.groups.length === 2) {
+    const claim = resolveWriteLockClaim({ cwd, permission: "workspace-write", writePaths: paths });
+    const normalized = claim.normalizedWritePaths;
+    if (normalized?.length === paths.length) {
+      const key = partitionKey(split.groups.map(group => pathKeys(claim.workspaceKey, group.map(i => normalized[i]!))));
+      const match = snapshot.adjustments.find(a => a.key === key && a.expiresAt > Date.now());
+      if (match) return { ...single, reason: "local_history",
+        evolution: { signal: match.reason, batches: match.batches } };
+    }
+  }
   return { ...advice, action: "direct", reason: "host_planning", split: { field, ...split },
     hint: split.decision === "consider"
       ? "Candidate groups use zero-based path indices. Confirm separate checks and stable shared inputs before delegating. Keep coupled work together."

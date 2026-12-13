@@ -2,6 +2,7 @@ import type {
   BackendProbeResult,
   CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  PerformanceHistory,
   PreviewRoutingRequest,
   ReplayRoutingRequest,
   RoutingPreviewResult,
@@ -15,7 +16,7 @@ import type {
 } from "../../../src/shared/types.js";
 
 export type TransportMode = "mcp-app" | "http-daemon";
-export type SubmuxViewId = "queue" | "profiles" | "agents" | "settings";
+export type SubmuxViewId = "queue" | "profiles" | "agents" | "performance" | "settings";
 
 export interface RunDetailResponse {
   run: RunRecord;
@@ -36,6 +37,7 @@ export interface TransportAdapter {
   onLiveUpdate?(listener: () => void): () => void;
   onHostLocaleChange?(listener: (locale: string) => void): () => void;
   getSnapshot(): Promise<DaemonSnapshot>;
+  getPerformance(): Promise<PerformanceHistory>;
   getRunDetail(
     runId: string,
     opts?: { afterSeq?: number; limit?: number }

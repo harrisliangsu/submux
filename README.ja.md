@@ -69,6 +69,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 `submux bench benefit` でローカル実行と委任の判断を再現できます。対にした実測値の JSON ファイルを指定すると、5 つの戦略を比較できます。
 
+**Performance** で実行ごとのタイムライン、各段階のパーセンタイル、トークン数を確認できます。[自己改善](docs/features.md#local-delegation-review)は初期状態でオフです。設定で定期的なローカル分析を有効にできます。`submux bench history` でローカル性能を測定し、`submux bench evolution` で実行結果を再集計できます。
+
 `submux bench planning` は作業のグループ分けと依存関係を検証します。`submux bench supervision` は7 種類のエージェントの模擬ワーカーで進捗確認と実行中の指示変更を検証します。
 
 ### 再現可能な同系モデルベンチマーク（`3×` 反復・`N = 36` ペア / `72` 回実測）

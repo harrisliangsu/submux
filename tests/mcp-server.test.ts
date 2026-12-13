@@ -800,6 +800,13 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     }>(await client.callTool({ name: "app_get_telemetry", arguments: { limit: 10 } }));
     expect(telAfterClear.summary.totalRuns).toBe(1);
     expect(telAfterClear.recent[0]?.runId).toBe(ran.run.runId);
+    const performance = parseToolJson<{ recent: Array<{runId:string;timing:{admissionMs:number}}> }>(
+      await client.callTool({ name: "app_get_telemetry", arguments: { performance:true } }));
+    expect(performance.recent[0]?.timing.admissionMs).toBeGreaterThanOrEqual(0);
+    expect(performance.recent[0]?.timing).toMatchObject({ probeMs:expect.any(Number), routingMs:expect.any(Number) });
+    expect(performance.recent[0]).not.toHaveProperty("scopeKeys");
+    expect(performance.recent[0]).not.toHaveProperty("prompt");
+    expect(performance.recent[0]).not.toHaveProperty("routingDecision");
 
     // app_reset_telemetry clears the ledger cleanly.
     const resetTel = parseToolJson<{

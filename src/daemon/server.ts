@@ -411,7 +411,7 @@ export class DaemonServer {
   // launcher can be constructed long before the previous owner's final write.
   private loadRuntime() {
     const store = new RunStore({ dataDir: this.dataDir, recoverOnLoad: false });
-    const telemetry = new TelemetryLedger(this.dataDir);
+    const telemetry = new TelemetryLedger(this.dataDir, { background: true });
     const capabilities = new CapabilityCatalog(this.dataDir);
     const scheduler = new RunScheduler({
       store,
@@ -520,6 +520,7 @@ export class DaemonServer {
       // Signals bypass the HTTP idle guard. Keep exclusive ownership through
       // process-group termination and the final writes to the run ledger.
       await this.runtime?.scheduler.cancelAllActive();
+      await this.runtime?.telemetry.close();
       if (this.lock) {
         removeDaemonLockIfOwned(this.dataDir, this.lock);
         this.lock = undefined;
@@ -610,6 +611,7 @@ export class DaemonServer {
     res: http.ServerResponse
   ): Promise<void> {
     const method = (req.method ?? "GET").toUpperCase();
+    const receivedAtMs = Date.now();
     let admitted = false;
 
     try {
@@ -682,6 +684,7 @@ export class DaemonServer {
         const backends = this.adapters && (includeModels || this.store.isFreshConfigPendingSeed())
           ? await this.ensureAllBackendsProbed() : undefined;
         const snapshot = this.scheduler.getSnapshot(statusOnly ? "status" : "full");
+        if (statusOnly && snapshot.config.evolution.enabled) snapshot.adjustments = this.telemetry.adjustments();
         snapshot.configRevision = configRevision(snapshot.config);
         if (includeModels && backends) snapshot.backends = backends;
         if (!statusOnly) {
@@ -930,6 +933,7 @@ export class DaemonServer {
           ...(effectiveTaskScenario ? { taskScenario: effectiveTaskScenario } : {})
         };
 
+        const probeStart = Date.now();
         let probeLookup = this.getBackendProbe;
         let allProbes: Record<string, BackendProbeResult> | undefined;
         if (!probeLookup && this.adapters) {
@@ -978,6 +982,7 @@ export class DaemonServer {
           }
         }
 
+        const routeStart = Date.now();
         const resolvedPolicy = await routeAutoTask({
           config: currentConfig,
           request: routingRequest,
@@ -987,6 +992,7 @@ export class DaemonServer {
           telemetryRecords: this.telemetry.listRecent(200, { executedOnly: true }),
           ...(inheritedProfileId ? { inheritedProfileId } : {})
         });
+        const routeEnd = Date.now();
 
         // Another caller can commit the same request while probes or routing are pending.
         // From this check through plan mutation and enqueue there must be no await.
@@ -1112,6 +1118,9 @@ export class DaemonServer {
         }
 
         const enqueued = this.scheduler.enqueue({
+          receivedAtMs,
+          probeMs: Math.max(0, routeStart - probeStart),
+          routingMs: Math.max(0, routeEnd - routeStart),
           requestFingerprint: fingerprint,
           steerable,
           steeringMethod: steerable ? method : undefined,
@@ -1240,15 +1249,26 @@ export class DaemonServer {
         const limitRaw = url.searchParams.get("limit");
         const parsedLimit = limitRaw !== null ? Number.parseInt(limitRaw, 10) : 50;
         const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50;
+        if (url.searchParams.get("view") === "performance") {
+          const recent = this.telemetry.listRecent(Math.min(100, limit)).filter(r => r.kind === "run_outcome")
+            .map(({ recordedAt, runId, batchKey, status, backend, model, reasoningEffort,
+              executionStarted, timing, usage, activity, attempt, scopeResult }) => ({
+              recordedAt, runId, batchKey, status, backend, model, reasoningEffort,
+              executionStarted, timing, usage, activity, attempt, scopeResult
+            }));
+          sendJson(res, 200, { recent, health: this.telemetry.health() });
+          return;
+        }
         sendJson(res, 200, {
           summary: this.telemetry.getSummary(),
-          recent: this.telemetry.listRecent(limit)
+          recent: this.telemetry.listRecent(limit),
+          health: this.telemetry.health()
         });
         return;
       }
 
       if (method === "POST" && pathname === "/api/telemetry/reset") {
-        const result = this.scheduler.resetTelemetry();
+        const result = await this.scheduler.resetTelemetry();
         sendJson(res, 200, {
           ...result,
           telemetry: this.telemetry.getSummary()

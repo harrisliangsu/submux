@@ -13,6 +13,18 @@ const read = (file: string) => JSON.parse(fs.readFileSync("benchmarks/results/" 
 const sample = () => read("composite-api-v2.json");
 
 describe("paired evaluation", () => {
+  it("recalculates local review trials without counting training launches or hiding partial grades", async () => {
+    const { evolutionTrial } = await import(root + "lib/evolution-trial.mjs");
+    const rows = evolutionTrial();
+    expect(rows).toMatchObject([
+      { label:"A-before", evaluated:2, launches:4, totalTokens:321018, testTarget:1 },
+      { label:"A-after", evaluated:2, launches:2, totalTokens:154407, testTarget:2 },
+      { label:"B-after", evaluated:2, launches:2, totalTokens:172262, wallMs:174135 },
+      { label:"B-before", evaluated:2, launches:4, totalTokens:331855, wallMs:170684 }
+    ]);
+    for (const r of rows) expect(r).toMatchObject({ warmup:[2,2], behaviorPasses:16, checks:16, fourFiles:2 });
+  });
+
   it("recomputes historical results including missing workers and host timeouts", () => {
     const results = historical(read("isolated-2026-12-12.json")).map(report);
     expect(results).toHaveLength(4);

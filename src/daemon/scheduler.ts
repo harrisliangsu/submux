@@ -45,6 +45,9 @@ import {
 } from "../shared/types.js";
 
 export interface EnqueueSchedulerInput {
+  receivedAtMs?: number;
+  probeMs?: number;
+  routingMs?: number;
   steerable?: boolean;
   steeringMethod?: SteeringMethod;
   requestFingerprint?: RunRecord["requestFingerprint"];
@@ -108,6 +111,7 @@ export interface RunSchedulerOptions {
 }
 
 interface QueuedEntry {
+  admission?: Pick<RunTiming, "admissionMs" | "probeMs" | "routingMs">;
   steeringMethod?: SteeringMethod;
   backendInstance?: string;
   runId: string;
@@ -186,6 +190,7 @@ export class RunScheduler {
     this.config = options.config;
     this.executor = options.executor;
     this.telemetry = options.telemetry;
+    this.telemetry?.configure(options.config);
     this.platform = options.platform ?? process.platform;
     this.workspaceLocks = new WorkspaceLockManager(this.platform);
     this.writeSetLedger = new WriteSetLedger(this.platform);
@@ -198,6 +203,7 @@ export class RunScheduler {
 
   public updateConfig(nextConfig: SubmuxConfig): void {
     this.config = structuredClone(nextConfig);
+    this.telemetry?.configure(nextConfig);
     this.notify({
       type: "config_updated",
       timestamp: new Date().toISOString()
@@ -307,10 +313,14 @@ export class RunScheduler {
         ? this.store.getNextStepAttempt(input.planId, input.stepId)
         : undefined;
     const enqueuedAtMs = Date.now();
+    const admission = input.receivedAtMs === undefined ? undefined : {
+      admissionMs: Math.max(0, enqueuedAtMs - input.receivedAtMs), probeMs: input.probeMs, routingMs: input.routingMs
+    };
     const enqueuedAt = new Date(enqueuedAtMs).toISOString();
 
     const instance = backendInstance(this.getBackendProbe?.(input.backend));
     const record: RunRecord = {
+      ...(admission ? { timing: admission } : {}),
       ...(input.requestFingerprint ? { requestFingerprint: input.requestFingerprint } : {}),
       ...(instance ? { backendInstance: instance } : {}),
       runId,
@@ -345,6 +355,7 @@ export class RunScheduler {
     });
 
     const entry: QueuedEntry = {
+      admission,
       steeringMethod: input.steerable ? input.steeringMethod ?? "native" : undefined,
       ...(instance ? { backendInstance: instance } : {}),
       runId,
@@ -567,8 +578,8 @@ export class RunScheduler {
     return updated;
   }
 
-  public resetTelemetry(): { clearedEntries: number } {
-    const result = this.telemetry ? this.telemetry.reset() : { clearedEntries: 0 };
+  public async resetTelemetry(): Promise<{ clearedEntries: number }> {
+    const result = this.telemetry ? await this.telemetry.clearHistory() : { clearedEntries: 0 };
     this.onActivity?.();
     this.notify({
       type: "telemetry_updated",
@@ -732,6 +743,7 @@ export class RunScheduler {
     const finishedAt = new Date(finishedAtMs).toISOString();
     const queuedMs = dequeued ? Math.max(0, finishedAtMs - dequeued.enqueuedAtMs) : 0;
     const timing: RunTiming = {
+      ...dequeued?.admission,
       ...(dequeued?.routingDecision ? { decisionMs: dequeued.routingDecision.decisionMs } : {}),
       queuedMs,
       totalMs: queuedMs
@@ -1182,6 +1194,7 @@ export class RunScheduler {
       queuePosition: undefined,
       waitReason: undefined,
       timing: {
+        ...entry.admission,
         ...(entry.routingDecision ? { decisionMs: entry.routingDecision.decisionMs } : {}),
         queuedMs
       }
@@ -1408,6 +1421,7 @@ export class RunScheduler {
     const finishedAtMs = Date.now();
     const finishedAt = new Date(finishedAtMs).toISOString();
     const timing: RunTiming = {
+      ...activeRun.entry.admission,
       ...(activeRun.entry.routingDecision
         ? { decisionMs: activeRun.entry.routingDecision.decisionMs }
         : {}),

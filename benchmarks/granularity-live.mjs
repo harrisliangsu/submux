@@ -21,15 +21,17 @@ const prompt = (indices) => [
   ...entries.flatMap(([name, goal], i) => indices.includes(2 * i) ? [name + ".mjs: " + goal + "."] : [])
 ].join("\n");
 const [flag, model, ...extra] = process.argv.slice(2);
-const existing = extra.at(-1) === "--existing-tests";
-if (existing) extra.pop();
+const learning = extra.at(-1) === "--learning";
+if (learning) extra.pop();
+const existing = learning || extra.at(-1) === "--existing-tests";
+if (!learning && existing) extra.pop();
 const direct = extra.at(-1) === "--direct";
 if (direct) extra.pop();
 const hostChoice = extra.at(-1) === "--host";
 if (hostChoice) extra.pop();
 const feedback = extra.length === 3 && extra[0] === "--feedback" &&
   ["fast", "economy", "balanced", "quality", "flagship"].includes(extra[1]);
-if (flag !== "--run" || !model || model.startsWith("-") || (extra.length && !feedback) || (hostChoice && direct)) {
+if (flag !== "--run" || !model || model.startsWith("-") || (extra.length && (!feedback || learning)) || (hostChoice && direct)) {
   console.log("Preview only. --run MODEL spends real Codex quota and executes generated code in a temporary project.");
   console.log(prompt([0, 1, 2, 3]));
   process.exitCode = flag && flag !== "--dry-run" ? 1 : 0;
@@ -94,6 +96,10 @@ async function trial() {
       cfg.routing.strategy = extra[1];
       cfg.routing.enableEmpiricalCalibration = true;
     }
+    if (learning) {
+      cfg.routing.strategy = "economy";
+      if (cfg.evolution) cfg.evolution = { enabled: true, intervalSeconds: 10, minBatches: 2 };
+    }
     fs.writeFileSync(config, JSON.stringify(cfg));
     setup(cwd, iso.env);
     const { command, args } = read(path.join(iso.homeDir, ".gemini/config/plugins/submux/mcp_config.json")).mcpServers.submux;
@@ -131,6 +137,7 @@ async function trial() {
       return { version: SUBMUX_VERSION, build: buildDigest(), existing, ...options, ...outcome,
         grade: grade(cwd), verifyMs: Date.now() - verifyStart };
     }
+    if (learning) return await repeatedTrial({ client, task, iso, cwd, options });
     const { recommendation } = await call("submux_status", { cwd, brief: true, task });
     const groups = recommendation.split?.groups;
     const result = { version: SUBMUX_VERSION, build: buildDigest(), ...options,
@@ -172,4 +179,47 @@ async function trial() {
     }
     fs.rmSync(cwd, { recursive: true, force: true });
   }
+}
+
+// Four real trials in a disposable workspace. Only the first two are training inputs.
+async function repeatedTrial({ client, task, iso, cwd, options }) {
+  const trials = [];
+  const originals = files.map(file => fs.readFileSync(path.join(cwd, file)));
+  for (let round = 1; round <= 4; round++) {
+    if (round > 1) {
+      await new Promise(resolve => setTimeout(resolve, 11000));
+      files.forEach((file, i) => fs.writeFileSync(path.join(cwd, file), originals[i]));
+    }
+    const start = Date.now(), deadline = start + 480000;
+    async function call(name, args) {
+      const remaining = deadline - Date.now();
+      if (remaining < 1) throw Error("Deadline exceeded");
+      const res = await client.callTool({ name, arguments: args }, undefined, { timeout: Math.min(60000, remaining) });
+      if (res.isError) throw Error(name + " failed");
+      return JSON.parse(res.content[0].text);
+    }
+    const { recommendation } = await call("submux_status", { cwd, brief: true, task });
+    const groups = recommendation.action === "single" ? [[0,1,2,3]] : recommendation.split?.groups;
+    if (!groups) throw Error("Expected a scoped assignment");
+    const input = groups.map(indices => ({
+      prompt: prompt(indices), writePaths: indices.map(i => files[i]), timeoutMs: 480000
+    }));
+    const wave = await call("submux_run", { cwd, async: true, profile: "coding", requestId: "round-" + round,
+      ...(input.length === 1 ? input[0] : { runs: input }) });
+    const runIds = (wave.runs ?? [wave.run]).map(r => r.runId);
+    while (!(await call("submux_wait", { runIds, waitMs: Math.max(1, Math.min(30000, deadline - Date.now() - 50)) })).done) {}
+    const wallMs = Date.now() - start;
+    const state = JSON.parse(fs.readFileSync(path.join(iso.submuxHome, "state.json"), "utf8"));
+    const workers = runIds.map(id => {
+      const r = state.runs[id];
+      return { paths: r.writePaths?.map(f => files.indexOf(f)), status: r.status, model: r.model,
+        effort: r.reasoningEffort, permission: r.permission, timing: r.timing, usage: r.usage };
+    });
+    const verifyStart = Date.now();
+    const result = { round, training: round <= 2, reason: recommendation.reason, evidence: recommendation.evolution,
+      groups, workers, wallMs, grade: grade(cwd), verifyMs: Date.now() - verifyStart };
+    trials.push(result);
+    console.error(JSON.stringify(result));
+  }
+  return { version: SUBMUX_VERSION, build: buildDigest(), ...options, strategy: "economy", trials };
 }
