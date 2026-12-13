@@ -13,6 +13,24 @@ const read = (file: string) => JSON.parse(fs.readFileSync("benchmarks/results/" 
 const sample = () => read("composite-api-v2.json");
 
 describe("paired evaluation", () => {
+  it("separates recorded capture from current replay and manual ratings", async () => {
+    const { qualityTrial } = await import(root + "lib/quality-trial.mjs");
+    const { recorded, replay } = await qualityTrial();
+    expect(recorded).toMatchObject([
+      { tasks:3, accepted:3, ratings:0, correct:0, captured:0, passed:24, runCalls:6 },
+      { tasks:3, accepted:3, ratings:0, correct:3, captured:3, passed:24, runCalls:6 }
+    ]);
+    expect(replay).toEqual({ disabled:"unknown", unreviewed:"unknown", failed:"failed", accepted:"accepted",
+      superseded:"withdrawn", events:3, runs:1 });
+  });
+
+  it("rechecks a single faulty adapter in the offline refresh comparison", async () => {
+    const { refreshTrial } = await import(root + "lib/refresh-trial.mjs");
+    const { arms } = await refreshTrial(false, [false, true], 1);
+    expect(arms[0].probes).toBe(3);
+    expect(arms[1].samples[0]).toMatchObject({ probes:["pi"], first:{pi:{available:false}},
+      after:{pi:{available:true}, agy:{available:true}, codex:{available:true}} });
+  });
   it("keeps a standalone probe alive during its last retry delay", () => {
     const run = spawnSync(process.execPath, ["--input-type=module", "-e",
       "import { sleepMs } from './dist/adapters/process-utils.js'; await sleepMs(5); console.log('ready')"

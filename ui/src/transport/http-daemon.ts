@@ -176,6 +176,10 @@ export class HttpDaemonTransport implements TransportAdapter {
     return res.config;
   }
 
+  public async refreshCatalog(): Promise<string[]> {
+    return (await this.request<{ pending?: string[] }>("POST", "/api/backends/probe", { incremental: true })).pending ?? [];
+  }
+
   public async probeBackends(force = false, backend?: string): Promise<Record<string, BackendProbeResult>> {
     const res = await this.request<{ backends: Record<string, BackendProbeResult> }>(
       "POST",

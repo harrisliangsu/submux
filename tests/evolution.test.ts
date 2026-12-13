@@ -123,6 +123,19 @@ describe("local review", () => {
     }
     const quality = { ...policy, strategy:"quality" as const };
     expect(reviewHistory(rows,quality,now).review).toMatchObject({qualityHolds:1,transfers:0});
+    const accepted = rows.map(r => ({...r,planVerdict:{
+      status:"accepted" as const, submittedAt:r.recordedAt, revision:1
+    }}));
+    expect(reviewHistory(accepted,quality,now).review).toMatchObject({transfers:1,
+      objectives:[{quality:"positive",rated:0,accepted:6,workers:6}]});
+    expect(reviewHistory(accepted,{...quality,evolution:{...c.evolution,planFeedback:false}},now).review)
+      .toMatchObject({transfers:0,qualityHolds:1});
+    const manual = {rating:"positive" as const,tags:[],submittedAt:accepted[0]!.recordedAt};
+    expect(reviewHistory([{...accepted[0]!,feedback:manual},...accepted.slice(1)],quality,now).review)
+      .toMatchObject({transfers:1,objectives:[{rated:1,accepted:5,workers:6}]});
+    expect(analyze([{...accepted[0]!,feedback:{...manual,rating:"negative"}},...accepted.slice(1)]).adjustments).toEqual([]);
+    expect(analyze([{...accepted[0]!,planVerdict:{...accepted[0]!.planVerdict,status:"failed"}},
+      ...accepted.slice(1)]).adjustments).toEqual([]);
     const rated = rows.map(r => ({...r, feedback:{rating:"positive" as const, tags:[], submittedAt:r.recordedAt}}));
     expect(reviewHistory(rated,quality,now).review).toMatchObject({transfers:1,
       objectives:[{quality:"positive",rated:6,workers:6}]});

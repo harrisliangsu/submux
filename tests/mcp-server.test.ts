@@ -56,6 +56,7 @@ afterEach(async () => {
 });
 
 async function setupMcpHarness(options: {
+  signedOut?: () => boolean;
   probeGate?: Promise<void>;
   executor?: (prompt: string) => Promise<RunExecutionResult>;
   uiHtmlPath?: string;
@@ -68,6 +69,10 @@ async function setupMcpHarness(options: {
     supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
     async probe(): Promise<BackendProbeResult> {
       await options.probeGate;
+      if (options.signedOut?.()) return {
+        backend:"codex", available:false, status:"unauthenticated", models:[], supportedPermissions:[],
+        probedAt:new Date().toISOString()
+      };
       return {
         backend: "codex",
         available: true,
@@ -133,6 +138,106 @@ async function setupMcpHarness(options: {
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
+  it("does not loop on an empty fresh catalog and can recover immediately after sign-in", async () => {
+    const probe = vi.fn(() => true);
+    const { client } = await setupMcpHarness({ signedOut:probe });
+    const snapshot = async () => parseToolJson<DaemonSnapshot>(
+      await client.callTool({name:"app_get_snapshot", arguments:{cached:true}}));
+    await snapshot();
+    await vi.waitFor(async () => expect((await snapshot()).catalogRefresh).toBeUndefined());
+    expect((await snapshot()).backends?.codex?.available).toBe(false);
+    expect(probe).toHaveBeenCalledTimes(1);
+    probe.mockReturnValue(false);
+    await client.callTool({name:"app_probe_backends",arguments:{incremental:true}});
+    await vi.waitFor(async () => expect((await snapshot()).backends?.codex?.available).toBe(true));
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes only due entries and joins a slow retry without waiting for it", async () => {
+    const { adapters, client, daemonClient } = await setupMcpHarness();
+    const cfg = await daemonClient.getConfig();
+    cfg.ui.catalogRefreshSeconds = 300;
+    await daemonClient.saveConfig(cfg);
+    const codex = vi.spyOn(adapters.get("codex")!, "probe");
+    const gate = createDeferred();
+    const slow = vi.fn(async (): Promise<BackendProbeResult> => {
+      await gate.promise;
+      return { backend:"pi", available:true, status:"ready", models:[], supportedPermissions:["read-only"],
+        probedAt:new Date().toISOString() };
+    });
+    adapters.register({ ...adapters.get("codex")!, id:"pi", probe:slow });
+    const refresh = async () => parseToolJson<{pending:string[],backends:DaemonSnapshot["backends"]}>(
+      await client.callTool({name:"app_probe_backends", arguments:{incremental:true}}));
+    try {
+      expect(await refresh()).toMatchObject({pending:["pi"],backends:{codex:{available:true}}});
+      expect((await refresh()).pending).toEqual(["pi"]);
+      expect(slow).toHaveBeenCalledTimes(1);
+      expect(codex).not.toHaveBeenCalled();
+    } finally { gate.resolve(); }
+    await adapters.probe("pi");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now+90_000);
+    try {
+      expect((await refresh()).pending).toEqual([]);
+      expect(codex).not.toHaveBeenCalled();
+      clock.mockReturnValue(now+301_000);
+      expect((await refresh()).pending.sort()).toEqual(["codex","pi"]);
+      expect(codex).toHaveBeenCalledTimes(1);
+      expect(slow).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(now+450_000);
+      await daemonClient.probeBackends({force:true,backend:"codex"});
+      clock.mockReturnValue(now+602_000);
+      expect((await refresh()).pending).toEqual(["pi"]);
+      expect(codex).toHaveBeenCalledTimes(2);
+      expect(slow).toHaveBeenCalledTimes(3);
+    } finally { clock.mockRestore(); }
+    await daemonClient.probeBackends({force:true});
+    expect(codex).toHaveBeenCalledTimes(3);
+    expect(slow).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps committed plan decisions separate from ratings and invalidates broken dependencies", async () => {
+    const { client, daemonClient, dataDir:cwd, daemon } = await setupMcpHarness();
+    const cfg = await daemonClient.getConfig();
+    cfg.evolution.enabled = true;
+    await daemonClient.saveConfig(cfg);
+    const planId = "private-plan";
+    const submit = async (args:Record<string, unknown>) => {
+      const res = await client.callTool({ name:"submux_run", arguments:{ cwd, planId, ...args } });
+      expect(res.isError).toBeFalsy();
+      return parseToolJson<{run:{runId:string}}>(res);
+    };
+    const stepId = "write";
+    const sync = (status:string) => submit({op:"sync_plan", planPatch:{updateSteps:[{stepId,status}]}});
+    const {run} = await submit({prompt:"private work", profile:"research",stepId,waitMs:3000,
+      plan:{planId,title:"private title",steps:[{stepId:"inputs",title:"Verify",executor:"host",status:"accepted"},
+        {stepId, title:"Edit", dependsOnSteps:["inputs"]}]}});
+    await daemonClient.waitRuns({runIds:[run.runId],until:"all",waitMs:3000});
+    const latest = () => daemon.telemetry.listRecent()[0]!;
+    expect(latest().planVerdict).toBeUndefined();
+    await sync("accepted");
+    await sync("accepted");
+    expect(latest().planVerdict?.status).toBe("accepted");
+    expect((await daemonClient.getPerformance(50)).recent[0]?.planVerdict?.status).toBe("accepted");
+    expect(daemon.telemetry.getSummary()).toMatchObject({totalRuns:1,positiveFeedback:0,negativeFeedback:0});
+    await sync("failed");
+    await daemonClient.submitFeedback(run.runId,{ rating:"positive", tags:[] });
+    expect(daemon.scheduler.getPlan(planId)?.steps[1]?.status).toBe("failed");
+    expect(latest()).toMatchObject({kind:"run_outcome",feedback:{rating:"positive"},planVerdict:{status:"failed"}});
+    await sync("accepted");
+    await submit({op:"sync_plan",planPatch:{supersedeStepIds:["inputs"]}});
+    expect(latest().planVerdict?.status).toBe("withdrawn");
+    await sync("accepted");
+    expect(latest().planVerdict?.status).toBe("withdrawn");
+    expect(daemon.telemetry.getSummary()).toMatchObject({totalRuns:1,positiveFeedback:1,negativeFeedback:0});
+    await vi.waitFor(() => expect(daemon.telemetry.readAllEntries().filter(r => r.kind === "plan_verdict")
+      .map(r => r.planVerdict?.status)).toEqual(["accepted","failed","accepted","withdrawn"]));
+    expect(JSON.stringify(daemon.telemetry.readAllEntries())).not.toContain("private");
+    await daemonClient.resetTelemetry();
+    await sync("failed");
+    expect(daemon.telemetry.listRecent()).toEqual([]);
+  });
+
   it("streams fast catalog entries and refreshes a single agent without waiting for the rest", async () => {
     const gate = createDeferred();
     const { client, adapters } = await setupMcpHarness({ probeGate: gate.promise });

@@ -190,7 +190,7 @@ export class RunScheduler {
     this.config = options.config;
     this.executor = options.executor;
     this.telemetry = options.telemetry;
-    this.telemetry?.configure(options.config);
+    this.telemetry?.configure(options.config, () => this.store.listPlans());
     this.platform = options.platform ?? process.platform;
     this.workspaceLocks = new WorkspaceLockManager(this.platform);
     this.writeSetLedger = new WriteSetLedger(this.platform);
@@ -203,7 +203,7 @@ export class RunScheduler {
 
   public updateConfig(nextConfig: SubmuxConfig): void {
     this.config = structuredClone(nextConfig);
-    this.telemetry?.configure(nextConfig);
+    this.telemetry?.configure(nextConfig, () => this.store.listPlans());
     this.notify({
       type: "config_updated",
       timestamp: new Date().toISOString()
@@ -354,6 +354,14 @@ export class RunScheduler {
       ...(input.usedInheritedStepWritePaths ? { usedInheritedStepWritePaths: true } : {})
     });
 
+    if (attempt && attempt > 1 && input.planId && this.config.evolution.enabled) {
+      // A replacement attempt invalidates previous acceptance and dependent evidence.
+      try {
+        const plan = this.store.getPlan(input.planId);
+        if (plan) this.telemetry?.recordPlan(plan);
+      } catch { /* Optional history cannot interrupt enqueue. */ }
+    }
+
     const entry: QueuedEntry = {
       admission,
       steeringMethod: input.steerable ? input.steeringMethod ?? "native" : undefined,
@@ -443,6 +451,9 @@ export class RunScheduler {
       ...(workspaceKey ? { workspaceKey } : {})
     });
     const initialPlan: PlanRecord = synced.plan;
+    try {
+      this.telemetry?.recordPlan(initialPlan, req);
+    } catch { /* Optional history cannot invalidate a committed plan. */ }
     const obsoleteRunIds = synced.obsoleteRunIdsToCancel;
 
     const cancelledRunIds: string[] = [];

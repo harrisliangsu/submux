@@ -1503,6 +1503,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       title: "App: Probe Backends",
       description: "Probe local execution backends and refresh available model & reasoning effort catalogs.",
       inputSchema: {
+        incremental: z.boolean().optional().describe("Return cached entries and pending IDs while checking stale or unavailable agents."),
         force: z.boolean().optional(),
         backend: z.string().trim().min(1).optional()
       },
@@ -1511,6 +1512,9 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args) => {
       try {
+        if (args?.incremental && !args.force && !args.backend) {
+          return formatSuccess(await daemonClient.refreshCatalog());
+        }
         const backends = await daemonClient.probeBackends({
           ...(args?.force !== undefined ? { force: args.force } : {}),
           ...(args?.backend !== undefined ? { backend: args.backend } : {})

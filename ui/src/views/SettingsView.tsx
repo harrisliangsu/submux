@@ -58,6 +58,7 @@ export function SettingsView({
   const supervision = config.supervision ?? DEFAULT_SUPERVISION_CONFIG;
   const evolution = config.evolution ?? DEFAULT_EVOLUTION_CONFIG;
   const perf = messages.performance;
+  const catalogSeconds = config.ui?.catalogRefreshSeconds ?? 60;
   const changeEvolution = (patch: Partial<typeof evolution>) =>
     onSaveConfig({ ...config, evolution: { ...evolution, ...patch } });
   const updateSupervision = (patch: Partial<typeof supervision>) =>
@@ -255,6 +256,18 @@ export function SettingsView({
             <span className="smx-switch-track" />
           </label>
         </div>}
+        {evolution.enabled && <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{perf.planFeedback}</strong>
+            <span className="smx-muted">{perf.planHelp}</span>
+          </div>
+          <label className="smx-switch">
+            <input type="checkbox" id="toggle-plan-feedback" aria-label={perf.planFeedback}
+              disabled={saving} checked={evolution.planFeedback !== false}
+              onChange={e => void changeEvolution({ planFeedback:e.target.checked })} />
+            <span className="smx-switch-track" />
+          </label>
+        </div>}
         {evolution.enabled && (["intervalSeconds", "minBatches"] as const).map(key => {
           const label = key === "intervalSeconds" ? perf.interval : perf.minimum;
           const options = key === "intervalSeconds" ? [10, 60, 300, 900, 3600, 21600, 43200, 86400, 259200, 604800] : [2, 3, 5, 10, 20];
@@ -416,6 +429,17 @@ export function SettingsView({
       </section>
 
       <section className="smx-panel" id="panel-settings-preferences">
+        <label className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{messages.agents.freshness}</strong>
+            <span className="smx-muted">{messages.agents.refreshHelp}</span>
+          </div>
+          <select id="catalog-refresh-seconds" className="smx-select" value={catalogSeconds} disabled={saving}
+            onChange={e => void onSaveConfig({ ...config, ui:{...config.ui, catalogRefreshSeconds:Number(e.target.value)} })}>
+            {[...new Set([60,120,300,600,1800,3600,catalogSeconds])].sort((a,b) => a-b)
+              .map(n => <option key={n} value={n}>{perf.durationLabel(n)}</option>)}
+          </select>
+        </label>
         <div className="smx-section-head">
           <h2 className="smx-section-title">{s.preferencesTitle}</h2>
         </div>

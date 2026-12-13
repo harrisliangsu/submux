@@ -11,14 +11,15 @@ import { fixture, sequence } from "./transfer-fixtures.mjs";
 
 const [flag, model, ...rest] = process.argv.slice(2);
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
+const quality = flag === "--run-quality" || flag === "--preview-quality";
 const paired = flag === "--run-pairs" || flag === "--preview-pairs";
-const rounds = paired ? sequence.slice(4).flatMap(rows => [rows, rows]) : sequence;
+const rounds = quality ? sequence.slice(4) : paired ? sequence.slice(4).flatMap(rows => [rows, rows]) : sequence;
 const together = i => [1, 2, 5].includes(i);
-if ((flag !== "--run" && flag !== "--run-pairs") || !model || model.startsWith("-") || rest.length) {
-  console.log("Preview only. --run MODEL and --run-pairs MODEL execute generated code locally and use real Codex quota.");
+if ((flag !== "--run" && flag !== "--run-pairs" && flag !== "--run-quality") || !model || model.startsWith("-") || rest.length) {
+  console.log("Preview only. --run MODEL, --run-pairs MODEL and --run-quality MODEL execute generated code locally and use real Codex quota.");
   for (const [i, rows] of rounds.entries()) console.log(i + 1, rows.map(r => r[0]),
-    paired ? (together(i) ? "single" : "two workers") : i < 4 ? "paired observation" : "held out");
-  process.exitCode = flag && flag !== "--dry-run" && flag !== "--preview-pairs" ? 1 : 0;
+    quality ? "host grades one worker" : paired ? (together(i) ? "single" : "two workers") : i < 4 ? "paired observation" : "held out");
+  process.exitCode = flag && flag !== "--dry-run" && flag !== "--preview-pairs" && flag !== "--preview-quality" ? 1 : 0;
 } else {
   console.log(JSON.stringify(await trial(), null, 2));
 }
@@ -50,8 +51,8 @@ async function trial() {
     const cfg = read(configFile);
     Object.assign(cfg.profiles.find(p => p.id === "coding"), options);
     cfg.routing.mode = "rules";
-    cfg.routing.strategy = paired ? "balanced" : "economy";
-    cfg.evolution = { enabled:!paired, intervalSeconds:10, minBatches:2 };
+    cfg.routing.strategy = quality ? "quality" : paired ? "balanced" : "economy";
+    cfg.evolution = { enabled:!paired, intervalSeconds:quality ? 86400 : 10, minBatches:2 };
     fs.writeFileSync(configFile, JSON.stringify(cfg));
     const git = (...args) => execFileSync("git", args, {cwd, env:iso.env, shell:false, stdio:"pipe"});
     git("init","-q");
@@ -68,9 +69,11 @@ async function trial() {
     await client.connect(new StdioClientTransport({ command, args, cwd, env:iso.env, stderr:"ignore" }));
     for (const [i, rows] of rounds.entries()) {
       const f = fixture(rows);
-      if (i) { restore(); await new Promise(r => setTimeout(r,11000)); }
+      if (i) { restore(); if (!quality) await new Promise(r => setTimeout(r,11000)); }
       const start = Date.now(), deadline = start + 480000;
+      const calls = {};
       async function call(name, params) {
+        calls[name] = (calls[name] ?? 0) + 1;
         const timeout = Math.min(60000,deadline - Date.now());
         if (timeout < 1) throw Error("Deadline exceeded");
         const res = await client.callTool({ name, arguments:params }, undefined, { timeout });
@@ -80,13 +83,15 @@ async function trial() {
       const task = { prompt:f.prompt([0,1,2,3]), permission:options.permission, independentPaths:true,
         taskScenario:"coding", taskComplexity:"medium", writePaths:f.files };
       const { recommendation:a } = await call("submux_status", { cwd, brief:true, task });
-      const training = !paired && i < 4;
-      const groups = paired ? (together(i) ? [[0,1,2,3]] : [[0,1],[2,3]]) :
+      const training = !quality && !paired && i < 4;
+      const groups = quality ? [[0,1,2,3]] : paired ? (together(i) ? [[0,1,2,3]] : [[0,1],[2,3]]) :
         training ? (i%2 ? [[0,1,2,3]] : [[0,1],[2,3]]) :
         a.action === "single" ? [[0,1,2,3]] : a.split?.groups;
       if (!groups) throw Error("Expected a scoped assignment");
       const runs = groups.map(indices=>({ prompt:f.prompt(indices), writePaths:indices.map(n=>f.files[n]), timeoutMs:480000 }));
+      const stepId = "edit", planId = "quality-" + i;
       const wave = await call("submux_run", { cwd, async:true, profile:"coding", requestId:"trial-"+i,
+        ...(quality ? { plan:{planId, title:"Check outputs", steps:[{stepId, title:"Edit", writePaths:f.files}]}, stepId } : {}),
         ...(runs.length===1 ? runs[0] : {runs}) });
       const runIds = (wave.runs ?? [wave.run]).map(r=>r.runId);
       while (!(await call("submux_wait",{runIds, waitMs:Math.max(1,Math.min(30000,deadline-Date.now()-50))})).done) {}
@@ -100,6 +105,17 @@ async function trial() {
       const mark = Date.now(), score = grade(cwd,f);
       const result = { round:i+1, training, reason:a.reason, evidence:a.evolution,
         groups, workers, wallMs, grade:score, verifyMs:Date.now()-mark };
+      if (quality) {
+        const passed = workers[0].status === "completed" && score.total === 8 && score.passed === 8 &&
+          score.filesChanged === 4 && score.tests.length === 2 && score.tests.every(n => n >= 42);
+        const status = passed ? "accepted" : "failed";
+        await call("submux_run", { op:"sync_plan", cwd, planId, planPatch:{updateSteps:[{stepId,status}]} });
+        const traffic = { ...calls };
+        const { recent } = await call("app_get_telemetry", {limit:20});
+        const row = recent.find(r => r.runId === runIds[0]);
+        if (!row) throw Error("Missing outcome");
+        result.review = { expected:status, captured:row.planVerdict?.status ?? null, rated:!!row.feedback, traffic };
+      }
       trials.push(result);
       console.error(JSON.stringify(result));
     }

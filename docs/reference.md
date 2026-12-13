@@ -26,6 +26,8 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
 | `submux bench benefit [FILE\|--example] [--json]` | Replay paired scenarios or compare all five strategies on your [measured pairs](#use-paired-observations) or a bundled example offline |
 | `submux bench objectives [--json]` | Replay balanced advice and recompute [paired time, token and test results](../benchmarks/README.md#multiple-objectives-and-agent-discovery) |
+| `submux bench quality [--json]` | Regrade [recorded host decisions](../benchmarks/README.md#host-decisions-and-incremental-refresh) and test local collection offline |
+| `submux bench refresh [--live] [--json]` | Compare warm full and incremental checks. Only `--live` probes installed CLIs and may contact providers. |
 | `submux bench catalog [--live] [--json]` | Measure discovery, forced Codex refresh and reread. Only `--live` invokes installed CLIs and may contact providers. |
 | `submux bench startup [--json]` | Measure cold queue and catalog availability over MCP with delayed local adapters |
 | `submux bench transfer [--json]` | Replay cross-task policy cases and recompute [held-out worker results](../benchmarks/README.md#cross-task-advice-and-console-startup) |
@@ -102,7 +104,7 @@ Use `submux_run` with `runs` for 1–12 independent assignments. Each item carri
 
 ### Compare delegation and local work
 
-With [local review](features.md#local-delegation-review) enabled, `local_history` or `cross_task_history` can include `recommendation.evolution.objectives`. The optional `timeSavedPct` and `tokensSavedPct` describe past savings relative to two-worker totals. A negative saving means an increase. The chart shows the corresponding change with the opposite sign. `rated` counts positive ratings among `workers`, with `quality` set to `unknown`, `partial` or `positive`. The signal `paired` comes from measured comparisons. `minSavingPct` appears for cross-task matches only if the smallest per-scope reduction rounds down to at least 1% in time (fast) or tokens (other strategies). The original `split.groups` remain available for a different choice.
+With [local review](features.md#local-delegation-review) enabled, `local_history` or `cross_task_history` can include `recommendation.evolution.objectives`. The optional `timeSavedPct` and `tokensSavedPct` describe past savings relative to two-worker totals. A negative saving means an increase. The chart shows the corresponding change with the opposite sign. `rated` counts positive user ratings among `workers`. Optional `accepted` counts host acceptances on unrated workers. Combined coverage sets `quality` to `unknown`, `partial` or `positive`. The signal `paired` comes from measured comparisons. `minSavingPct` appears for cross-task matches only if the smallest per-scope reduction rounds down to at least 1% in time (fast) or tokens (other strategies). The original `split.groups` remain available for a different choice.
 
 Advice never starts a worker, changes the schedule or rewrites a host plan. Keep a focused task local if passing context and checking the answer would cost more than the work. Delegate an independent review when requested, even if it takes longer. For distinct outputs, compare the work that could overlap with the cost of assigning and verifying it.
 
@@ -199,6 +201,10 @@ The Git audit is bounded. Even a clean audit can cover an empty change set. Miss
 
 Use `app_probe_backends({ force: true, backend: "codex" })` to refresh one backend. Omit `backend` for the whole catalog. Merge the returned entries by ID. Optional `probeMs` measures registry discovery time. A cache hit retains the previous measurement.
 
+`app_probe_backends({ incremental: true })` and `POST /api/backends/probe` with the same body return the cached `backends` and a list of `pending` IDs. Use console snapshots for later results. Explicit `backend` or `force: true` takes priority. The interval applies to console discovery only.
+
+For a completed run, `app_get_telemetry` may include `planVerdict` with `status` (`accepted`, `failed` or `withdrawn`), `submittedAt` and plan `revision`. It comes from a committed plan update. An absent decision is unknown. Manual feedback and execution status remain separate.
+
 ### MCP Resource
 
 - URI: `ui://submux/app.html`
@@ -224,6 +230,8 @@ Validated strictly by `SubmuxConfigSchema` ([src/shared/schema.ts](../src/shared
 | `routing.disabledBackends` | `[]` | Backend IDs excluded from Smart Routing |
 | `routing.enableEmpiricalCalibration` | `true` | Existing empirical model scoring and host-supplied comparisons |
 | `evolution.enabled` | `false` | Opt in to [local delegation review](features.md#local-delegation-review). Independent of model scoring. |
+| `ui.catalogRefreshSeconds` | `60` | Console freshness per backend, 60–3600 seconds. Manual refresh can retry an unavailable entry earlier. |
+| `evolution.planFeedback` | On within enabled learning | Set to `false` to stop recording and using host plan decisions. Existing ratings are preserved. |
 | `evolution.crossTask` | On within enabled learning | Set to `false` to restrict suggestions to the same paths. Turning off `evolution.enabled` stops both. |
 | `evolution.intervalSeconds` | `86400` | Check for changed history every 10–604800 seconds while the daemon is alive. Keep any configured value across upgrades. |
 | `evolution.minBatches` | `2` | Minimum 2–20 matching batches for exact scopes or distinct paired comparisons for cross-task advice |

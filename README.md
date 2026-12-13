@@ -77,6 +77,8 @@ The review interval defaults to one day. Disable cross-task suggestions independ
 
 Use `submux bench objectives` to compare elapsed time, token volume and test results. In Agents, refresh one entry or [measure discovery](benchmarks/README.md#multiple-objectives-and-agent-discovery) with `submux bench catalog`.
 
+Use `submux bench quality` to verify how host decisions are recorded and `submux bench refresh` to compare full and incremental checks offline.
+
 `submux bench planning` checks technical grouping and dependencies. `submux bench supervision` tests live steering with a scripted worker.
 
 ### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)

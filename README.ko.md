@@ -75,6 +75,8 @@ MCP만 연결하려면 `--no-skill`을, 변경 사항을 미리 보려면 `--dry
 
 `submux bench objectives`로 시간, 토큰 사용량과 테스트 결과를 비교하세요. Agents에서 개별 항목을 새로 고치거나 `submux bench catalog`로 [탐색 시간을 측정](benchmarks/README.md#multiple-objectives-and-agent-discovery)할 수 있습니다.
 
+`submux bench quality`로 호스트 검증 결과의 기록을 확인하고 `submux bench refresh`로 전체 새로 고침과 증분 새로 고침을 오프라인에서 비교할 수 있습니다.
+
 `submux bench planning`은 작업 그룹과 의존성을 확인합니다. `submux bench supervision`은 7개 에이전트의 모의 실행기로 진행 상황 확인과 실시간 지시 전달을 테스트합니다.
 
 ### 재현 가능한 동종 모델 벤치마크 (`3×` 반복 · `N = 36` 페어 / `72`회 Codex 실측)

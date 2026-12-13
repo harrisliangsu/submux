@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.21.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.22.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -15,6 +15,8 @@ With Node.js 22 or later, run `npx -y submux@0.21.0 bench` or `submux bench` aft
 | Is the proposed handoff useful and is ownership clear? | `submux bench granularity --json` | Same-input and optional evidence cases |
 | When would measured outcomes change the choice? | `submux bench benefit [FILE] --json` | Paired outcomes under different preferences |
 | Which assignment saves time and tokens? | `submux bench objectives --json` | [Balanced decisions and six measured alternatives](#multiple-objectives-and-agent-discovery) |
+| Does the host's verification reach history? | `submux bench quality --json` | [Recorded checks and local replay](#host-decisions-and-incremental-refresh) |
+| What does incremental refresh skip? | `submux bench refresh --json` | [Warm catalogs and a failed agent](#host-decisions-and-incremental-refresh) |
 | How long do CLI checks take? | `submux bench catalog --json` | [Simulated by default, installed CLIs with --live](#multiple-objectives-and-agent-discovery) |
 | How fast is the queue available? | `submux bench startup --json` | [Queue and backend readiness](#cross-task-advice-and-console-startup) |
 | Can advice transfer to unseen paths? | `submux bench transfer --json` | [Policy controls and held-out results](#cross-task-advice-and-console-startup) |
@@ -430,6 +432,38 @@ node benchmarks/run-multi-cli.mjs --out benchmarks/results/my-multi-cli.json
 # 4. Regenerate Light & Dark SVG charts from any JSON result
 node scripts/generate-benchmark-svg.mjs benchmarks/results/my-3x-run.json
 ```
+
+## Host decisions and incremental refresh
+
+`submux bench quality --json` reads [six recorded runs](results/quality-v0.22.0.json), recomputes the host's grade from the check counts and compares it with the decision captured for that worker. A separate scripted replay exercises the installed collector with learning disabled, no review, a rejection, an acceptance, a duplicate and a withdrawal. It runs offline.
+
+| Three tasks per build | 0.21.0 | 0.22.0 candidate |
+|---|---:|---:|
+| External checks passed | 24/24 | 24/24 |
+| Host acceptances captured | 0/3 | 3/3 |
+| User ratings recorded | 0 | 0 |
+| Worker launches / run calls including plan sync | 3 / 6 | 3 / 6 |
+| Wait calls | 16 | 7 |
+| Total worker tokens | 242,874 | 227,047 |
+| Wall time through execution | 444.007 s | 180.256 s |
+
+The same scripted host ran the three held-out edits once per build on December 13, 2026. It checked all four changed targets, eight behavior assertions and at least 42 passing tests in each of two modules before submitting `accepted` or `failed` through the existing plan update. Both arms used Codex with `gpt-6.2-sol`, medium effort, workspace write, quality strategy, one worker and a 480-second limit. Verification and telemetry reads are outside the worker clock. All six grades passed. This measures capture on accepted work. It cannot estimate false positives on real failures, user satisfaction, speedups or savings.
+
+To repeat with real models, use isolated source checkouts, Node 22+, an authenticated Codex CLI and a disposable account. Build each version with `npm ci && npm run build`. Copy this version's `benchmarks/transfer-live.mjs` into the older checkout too. Run `node benchmarks/transfer-live.mjs --preview-quality` first. Running `node benchmarks/transfer-live.mjs --run-quality MODEL` consumes model quota and runs generated code locally. Use the same model on both builds.
+
+**Catalog checks.** `submux bench refresh --json` runs five trials per action with two ready agents and one initially failing agent. It measures the first response and the time until no entries are pending, including snapshot reads for the incremental action. A full refresh checks all three agents. Incremental refresh retries the failed agent and keeps the slow, healthy one visible.
+
+`submux bench refresh --live --json` invokes installed CLIs and may contact providers. It uses a new daemon directory per trial, finishes initial discovery, then immediately repeats with the selected action. The table shows medians from seven installed CLIs and five trials per column. A local process trace also counted CLI launches after initial discovery.
+
+| Metric | 0.21.0 force all | 0.22.0 candidate incremental | 0.22.0 candidate force all |
+|---|---:|---:|---:|
+| Initial discovery | 15,786.68 ms | 16,911.46 ms | 18,974.46 ms |
+| Repeat response | 22,051.99 ms | 1.90 ms | 11,092.67 ms |
+| Repeat settled | 22,052.14 ms | 53.26 ms | 11,092.68 ms |
+| Repeat adapter checks / CLI launches | 35 / 93 | 0 / 0 | 35 / 91 |
+| Available entries across trials | 35/35 | 35/35 | 35/35 |
+
+All incremental entries were fresh and healthy. Their timestamps describe the original check. Initial discovery did not improve. A forced check observed a different model count in one trial per build. Use that option for an immediate recheck. Provider retries and CLI fallbacks can vary considerably even when all final entries are available.
 
 ## Multiple objectives and agent discovery
 

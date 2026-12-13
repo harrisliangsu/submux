@@ -368,6 +368,8 @@ export interface ObjectiveEvidence {
   timeSavedPct: number;
   tokensSavedPct: number;
   rated: number;
+  /** Positive host decisions on workers without an explicit user rating. */
+  accepted?: number;
   workers: number;
   quality: "unknown" | "partial" | "positive";
 }
@@ -394,7 +396,7 @@ export interface HistoryHealth {
 
 export type PerformanceSample = Pick<TelemetryRecord,
   "recordedAt" | "runId" | "batchKey" | "status" | "backend" | "model" | "reasoningEffort" |
-  "executionStarted" | "timing" | "usage" | "activity" | "attempt" | "scopeResult">;
+  "executionStarted" | "timing" | "usage" | "activity" | "attempt" | "scopeResult" | "planVerdict">;
 export interface PerformanceHistory {
   recent: PerformanceSample[];
   health?: HistoryHealth;

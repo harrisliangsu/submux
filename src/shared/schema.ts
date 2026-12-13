@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.21.0";
+export const SUBMUX_VERSION = "0.22.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -323,13 +323,15 @@ export const DEFAULT_SUPERVISION_CONFIG = SupervisionConfigSchema.parse({});
 export const EvolutionConfigSchema = z.strictObject({
   enabled: z.boolean().default(false),
   crossTask: z.boolean().optional(),
+  planFeedback: z.boolean().optional(),
   intervalSeconds: z.number().int().min(10).max(7 * 86400).default(86400),
   minBatches: z.number().int().min(2).max(20).default(2)
 });
 export const DEFAULT_EVOLUTION_CONFIG = EvolutionConfigSchema.parse({});
 
 export const UiConfigSchema = z.strictObject({
-  locale: UiLocaleSchema.default("zh-CN")
+  locale: UiLocaleSchema.default("zh-CN"),
+  catalogRefreshSeconds: z.number().int().min(60).max(3600).optional()
 });
 
 export const DEFAULT_UI_CONFIG = UiConfigSchema.parse({});
@@ -840,7 +842,12 @@ export const TelemetryRecordSchema = z.object({
   attempt: z.number().int().positive().optional(),
   executionStarted: z.boolean().optional(),
   recordedAt: z.string(),
-  kind: z.enum(["run_outcome", "run_feedback"]),
+  kind: z.enum(["run_outcome", "run_feedback", "plan_verdict"]),
+  planVerdict: z.object({
+    status: z.enum(["accepted", "failed", "withdrawn"]),
+    submittedAt: z.string().datetime(),
+    revision: z.number().int().positive()
+  }).optional(),
   runId: NonEmptyTrimmedString,
   sessionId: NonEmptyTrimmedString,
   turnIndex: z.number().int().min(1),

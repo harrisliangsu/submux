@@ -6,7 +6,7 @@
 
 ## Discovery and refresh
 
-Open **Agents** to see entries as each check completes. Use the refresh control on a row to recheck just that CLI, or **Refresh all** to recheck every backend. The time next to a row is its last measured probe duration. Loading a cached entry preserves that duration.
+Open **Agents** to see results as each CLI responds. **Refresh changes** retries missing, expired and unavailable entries. Other rows retain their last result and timestamp. Background checks share work already in progress. The console interval defaults to one minute and can be set to an hour in Settings. To see a login or model change immediately, refresh that row or use **Force refresh all**. The displayed duration is the last measured probe. Execution still checks availability independently.
 
 Kimi, Pi and Qoder overlap version and catalog reads. Pi still validates the catalog's providers. Antigravity still uses `agy models`. Slow provider calls and retries can determine the time to finish all entries. Inspect individual timings and errors with [the catalog benchmark](../benchmarks/README.md#multiple-objectives-and-agent-discovery).
 
