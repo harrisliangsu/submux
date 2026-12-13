@@ -225,9 +225,10 @@ export class DaemonClient {
     return this.requestJson<DaemonHealthResponse>("GET", "/health");
   }
 
-  public async getSnapshot(options?: { view: "status"; includeModels: boolean }): Promise<DaemonSnapshot> {
+  public async getSnapshot(options?: { view: "status"; includeModels: boolean } | { view: "console" }): Promise<DaemonSnapshot> {
     // Older daemons ignore these query parameters and return a full snapshot.
-    const query = options ? `?view=${options.view}&includeModels=${options.includeModels}` : "";
+    const query = options?.view === "console" ? "?view=console"
+      : options ? `?view=status&includeModels=${options.includeModels}` : "";
     return this.requestJson<DaemonSnapshot>("GET", `/api/snapshot${query}`);
   }
 

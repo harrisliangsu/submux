@@ -7,7 +7,7 @@ import type { DaemonSnapshot, PlanDeclarationInput, PlanRecord, PlanStepRecord }
 import { batchOverlap, scopeGroups } from "./scope-advice.js";
 import { compareOutcomes, ComparisonSchema } from "./comparison.js";
 import { MAX_WAVE_RUNS } from "./wave.js";
-import { partitionKey, pathKeys } from "../daemon/evolution.js";
+import { partitionKey, pathKeys, shapeKeys } from "../daemon/evolution.js";
 import { resolveWriteLockClaim } from "../daemon/workspace-lock.js";
 
 export const DelegationTaskSchema = PreviewRoutingRequestSchema.pick({
@@ -159,9 +159,25 @@ export async function recommendDelegation(
     const normalized = claim.normalizedWritePaths;
     if (normalized?.length === paths.length) {
       const key = partitionKey(split.groups.map(group => pathKeys(claim.workspaceKey, group.map(i => normalized[i]!))));
-      const match = snapshot.adjustments.find(a => a.key === key && a.expiresAt > Date.now());
+      const match = snapshot.adjustments.find(a => !a.transfer && a.key === key && a.expiresAt > Date.now());
       if (match) return { ...single, reason: "local_history",
         evolution: { signal: match.reason, batches: match.batches } };
+      if (snapshot.config.evolution.crossTask !== false && (complexity === "low" || complexity === "medium")) {
+        const shapes = split.groups.map(group => shapeKeys(claim.workspaceKey, group.map(i => normalized[i]!),
+          scenario, snapshot.config.routing));
+        if (shapes.every((part): part is string[] => !!part)) {
+          const family = partitionKey(shapes);
+          const observed = pathKeys(claim.workspaceKey, normalized);
+          const related = snapshot.adjustments.find(a => a.transfer && a.key === family && a.expiresAt > Date.now() &&
+            !observed.some(p => a.transfer!.observed.includes(p)));
+          if (related?.transfer) return { ...single, reason: "cross_task_history", split: { field, ...split },
+            evolution: { signal: related.reason, batches: related.batches, comparisons: related.transfer.comparisons,
+              minSavingPct: related.transfer.minSavingPct },
+            hint: related.reason === "input_heavy"
+              ? "One worker used fewer tokens on similar scopes. It may take longer. Keep both groups when parallelism matters."
+              : "One worker finished sooner on similar scopes with queue delays. Keep both groups if they suit this task." };
+        }
+      }
     }
   }
   return { ...advice, action: "direct", reason: "host_planning", split: { field, ...split },

@@ -7,6 +7,7 @@ import type { HistoryHealth } from "../shared/types.js";
 export class HistoryWriter {
   private queue: string[] = [];
   private writing?: Promise<void>;
+  private clock = Promise.resolve();
   private worker?: Worker;
   private indexing?: Promise<void>;
   private dirty = false;
@@ -56,6 +57,12 @@ export class HistoryWriter {
   }
 
   recordReview(review: NonNullable<HistoryHealth["review"]>) {
+    const dest = this.file + ".review";
+    this.clock = this.clock.then(async () => {
+      await fs.promises.writeFile(dest + ".tmp", review.at, { mode: 0o600 });
+      await fs.promises.rename(dest + ".tmp", dest);
+    }).catch(() => { this.errors++; });
+    if (!review.samples) return;
     this.review = review;
     if (!this.queue.length) this.scheduleIndex();
   }
@@ -133,11 +140,13 @@ export class HistoryWriter {
   }
 
   async flush() {
+    await this.clock;
     while (this.writing || this.indexing) await (this.writing ?? this.indexing);
   }
 
   async clear(onClear: () => void) {
     // Linearize reset with new writes. No await between the final drain and clearing both stores.
+    await this.clock;
     while (this.writing || this.indexing) await (this.writing ?? this.indexing);
     this.removeIndex();
     onClear();

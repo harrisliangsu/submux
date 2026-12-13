@@ -151,7 +151,7 @@ export class HttpDaemonTransport implements TransportAdapter {
   }
 
   public async getSnapshot(): Promise<DaemonSnapshot> {
-    return this.request<DaemonSnapshot>("GET", "/api/snapshot");
+    return this.request<DaemonSnapshot>("GET", "/api/snapshot?view=console");
   }
 
   public async getRunDetail(

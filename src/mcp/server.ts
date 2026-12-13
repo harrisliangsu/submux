@@ -1418,17 +1418,18 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "App: Get Snapshot",
       description: "Fetch compact daemon snapshot (config, concurrency, runs, sessions, cached backends) for the Submux UI.",
-      inputSchema: {},
+      inputSchema: { cached: z.boolean().optional().describe("Show the queue immediately and refresh backend information in the background.") },
       annotations: { readOnlyHint: true },
       _meta: appOnlyMeta
     },
-    async () => {
+    async ({ cached }) => {
       try {
-        const snapshot = await daemonClient.getSnapshot();
+        const snapshot = await daemonClient.getSnapshot(cached ? { view: "console" } : undefined);
         const compact = compactSnapshotForMcp(snapshot);
         // A partial emergency copy must never overwrite the full config.
         return formatSuccess({
           ...compact,
+          ...(snapshot.catalogRefresh ? { catalogRefresh: snapshot.catalogRefresh } : {}),
           configRevision: compact.config === snapshot.config ? snapshot.configRevision : "partial"
         });
       } catch (err) {

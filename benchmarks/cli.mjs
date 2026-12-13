@@ -14,6 +14,8 @@ const usage = [
   "submux bench benefit [FILE|--example] [--json]  Replay decisions or evaluate matched observations",
   "submux bench history [--json]               Measure local journal, status and restart on synthetic history",
   "submux bench evolution [--json]             Recompute observed worker counts, timing and external grades",
+  "submux bench transfer [--json]              Check cross-task advice and recompute held-out results",
+  "submux bench startup [--json]               Time a cold console request with simulated backend probes",
   "submux bench planning [--json]              Replay host plans and changing dependencies offline",
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
@@ -41,6 +43,25 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "startup" && !args.length) {
+    const { startupTrial } = await import("./lib/startup-trial.mjs");
+    const result = await startupTrial();
+    if (json) return console.log(JSON.stringify(result, null, 2));
+    console.log("Cold daemon and MCP queue, milliseconds. Simulated backend delay", result.delayMs);
+    return console.table({queue:result.queueMs, catalog:result.catalogMs});
+  }
+  if (cmd === "transfer" && !args.length) {
+    const { transferTrial } = await import("./lib/transfer-trial.mjs");
+    const { summarizeTrials } = await import("./lib/evolution-trial.mjs");
+    const recorded = read(new URL("./results/cross-task-v0.20.0.json", import.meta.url));
+    const observed = summarizeTrials(recorded);
+    const replay = await transferTrial();
+    if (json) return console.log(JSON.stringify({replay, observed}, null, 2));
+    console.log("Local replay. Matches", replay.hits, "/", replay.expected, "Unexpected suggestions",
+      replay.falsePositives, "/", replay.controls);
+    console.log("Recorded workers. Four training rounds excluded. The driver follows the advice.");
+    return console.table(observed.map(({ build, warmup, advice, ...row }) => row));
+  }
   if (cmd === "evolution" && !args.length) {
     const { evolutionTrial } = await import("./lib/evolution-trial.mjs");
     const rows = evolutionTrial();

@@ -73,6 +73,8 @@ Run `submux bench benefit` to replay when matched results favor local work or de
 
 Open **Performance** to inspect per-run timing, percentiles and token usage. [Self-evolution](docs/features.md#local-delegation-review) is off by default. Enable it in Settings to review repeated assignments locally. Run `submux bench history` for local timings or `submux bench evolution` to recompute the worker trials.
 
+The review interval defaults to one day. Disable cross-task suggestions independently. The queue opens while agents load. Try `submux bench startup` and `submux bench transfer` for [measurements](benchmarks/README.md#cross-task-advice-and-console-startup).
+
 `submux bench planning` checks technical grouping and dependencies. `submux bench supervision` tests live steering with a scripted worker.
 
 ### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)

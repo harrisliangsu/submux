@@ -243,14 +243,28 @@ export function SettingsView({
             <span className="smx-switch-track" />
           </label>
         </div>
+        {evolution.enabled && <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{perf.crossTask}</strong>
+            <span className="smx-muted">{perf.crossTaskHelp}</span>
+          </div>
+          <label className="smx-switch">
+            <input type="checkbox" id="toggle-cross-task" aria-label={perf.crossTask}
+              disabled={saving} checked={evolution.crossTask !== false}
+              onChange={e => void changeEvolution({ crossTask: e.target.checked })} />
+            <span className="smx-switch-track" />
+          </label>
+        </div>}
         {evolution.enabled && (["intervalSeconds", "minBatches"] as const).map(key => {
           const label = key === "intervalSeconds" ? perf.interval : perf.minimum;
-          const options = key === "intervalSeconds" ? [10, 60, 300, 900, 3600] : [2, 3, 5, 10, 20];
+          const options = key === "intervalSeconds" ? [10, 60, 300, 900, 3600, 21600, 43200, 86400, 259200, 604800] : [2, 3, 5, 10, 20];
           return <label key={key} className="smx-setting-row">
             <strong>{label}</strong>
             <select className="smx-select" id={"evolution-" + key} value={evolution[key]} disabled={saving}
               onChange={e => void changeEvolution({ [key]: Number(e.target.value) })}>
-              {[...new Set([...options, evolution[key]])].sort((a,b) => a-b).map(n => <option key={n}>{n}</option>)}
+              {[...new Set([...options, evolution[key]])].sort((a,b) => a-b).map(n => (
+                <option key={n} value={n}>{key === "intervalSeconds" ? perf.durationLabel(n) : n}</option>
+              ))}
             </select>
           </label>;
         })}

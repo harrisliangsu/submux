@@ -25,6 +25,8 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
 | `submux bench benefit [FILE\|--example] [--json]` | Replay paired scenarios or compare all five strategies on your [measured pairs](#use-paired-observations) or a bundled example offline |
+| `submux bench startup [--json]` | Measure cold queue and catalog availability over MCP with delayed local adapters |
+| `submux bench transfer [--json]` | Replay cross-task policy cases and recompute [held-out worker results](../benchmarks/README.md#cross-task-advice-and-console-startup) |
 | `submux bench history [--json]` | Time cold start, warm reads, status HTTP, appends and shutdown using a disposable daemon |
 | `submux bench evolution [--json]` | Recalculate the real-worker trials with the [published method](../benchmarks/README.md#local-review-and-history) |
 | `submux bench planning [--json]` | Replay technical grouping suggestions, host plans and invalidated evidence offline |
@@ -216,8 +218,9 @@ Validated strictly by `SubmuxConfigSchema` ([src/shared/schema.ts](../src/shared
 | `routing.disabledBackends` | `[]` | Backend IDs excluded from Smart Routing |
 | `routing.enableEmpiricalCalibration` | `true` | Existing empirical model scoring and host-supplied comparisons |
 | `evolution.enabled` | `false` | Opt in to [local delegation review](features.md#local-delegation-review). Independent of model scoring. |
-| `evolution.intervalSeconds` | `60` | Review changed history every 10–86400 seconds while the daemon is alive |
-| `evolution.minBatches` | `2` | Minimum 2–20 matching two-worker batches |
+| `evolution.crossTask` | On within enabled learning | Set to `false` to restrict suggestions to the same paths. Turning off `evolution.enabled` stops both. |
+| `evolution.intervalSeconds` | `86400` | Check for changed history every 10–604800 seconds while the daemon is alive. Keep any configured value across upgrades. |
+| `evolution.minBatches` | `2` | Minimum 2–20 matching batches for exact scopes or distinct paired comparisons for cross-task advice |
 | `routing.benchmarkPreset` | `"artificial-analysis"` | Active leaderboard preset |
 | `routing.decisionProvider` | `{ mode: "rules" }` | Classifier mode: `"rules" \| "skill" \| "http" \| "command"` |
 | `routing.modelOverrides` | `{}` | Per-model overrides (`enabledForAuto`, `disabledForAuto`, `enabledEfforts`, custom scores; secret keys forbidden) |
@@ -236,6 +239,7 @@ All `/api/*` endpoints require `Authorization: Bearer <token>` from `~/.submux/d
 
 - `GET /health` — Daemon version, PID, uptime, active run/connection counts
 - `GET /api/snapshot` — Full UI snapshot (`config`, `backends`, `concurrency`, `sessions`, `runs`, `capabilities`, `telemetry`, `decisionTools`)
+- `GET /api/snapshot?view=console` — Queue and settings with cached backends. The app requests this via `app_get_snapshot({ cached: true })`. Optional `catalogRefresh` reports `initializing`, `refreshing` or `failed`. First-run profile seeding finishes before the UI enables edits. Without `cached`, the app tool still waits for discovery.
 - `GET /api/snapshot?view=status` — MCP status view with queued and running work, plans, configuration, concurrency and telemetry. It returns an empty `sessions` list and omits UI capabilities and local decision tools. Append `&includeModels=true` for backend catalogs. Older daemons may return a full snapshot.
 - `GET /api/events` — Server-Sent Events stream (`ready`, `queue_updated`, `run_started`, `run_event`, `run_finished`, `config_updated`)
 - `GET /api/config` · `PUT /api/config` — Read or save validated `SubmuxConfig`. Send the returned `ETag` as `If-Match` to avoid overwriting other edits. Snapshots include the same digest as `configRevision` for `app_save_config`. A stale revision returns HTTP 412 with `CONFIG_CONFLICT`. Reload and reapply your edit. Older clients that omit the precondition can still write unconditionally.

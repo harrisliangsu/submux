@@ -4,6 +4,10 @@ import fs from "node:fs";
 // A trial is one fixture, regardless of how many worker processes it launched.
 export function evolutionTrial() {
   const attempts = JSON.parse(fs.readFileSync(new URL("../results/local-review-v0.19.0.json", import.meta.url), "utf8"));
+  return summarizeTrials(attempts);
+}
+
+export function summarizeTrials(attempts) {
   return attempts.map(({ label, version, build, trials }) => {
     const held = trials.filter(t => !t.training);
     const runs = held.flatMap(t => t.workers);

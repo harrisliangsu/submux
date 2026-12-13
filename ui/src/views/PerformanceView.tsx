@@ -11,9 +11,6 @@ function time(ms?: number | null) {
   if (ms < 1000) return ms + " ms";
   return ms < 60000 ? (ms / 1000).toFixed(2) + " s" : Math.floor(ms / 60000) + "m " + Math.floor(ms % 60000 / 1000) + "s";
 }
-function date(iso: string) {
-  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
 
 function LiveRuns({ runs, messages }: { runs: RunRecord[]; messages: UiMessages }) {
   const [now, setNow] = useState(Date.now);
@@ -53,7 +50,7 @@ function Detail({ active, rows, messages, choose }: {
       <strong>{active.backend} · {active.model} · {active.reasoningEffort}</strong>
       <span data-status={active.status}>{messages.queue.statusLabel(active.status)}</span>
     </div>
-    <small>{date(active.recordedAt)} · {active.runId}</small>
+    <small>{t.date(active.recordedAt)} · {active.runId}</small>
     <div className="perf-track" key={active.runId}>
       {stages.map(k => <i key={k} className={k} style={{width: (timing?.[k] ?? 0) * 100 / (value || 1) + "%"}} />)}
     </div>
@@ -151,7 +148,7 @@ export function PerformanceView({ transport, snapshot, messages, onSettings }: P
         <div className="perf-graph" role="group" aria-label={t.history}>
           <div className="perf-scale"><span>{time(max)}</span><span>{time(Math.round(max / 2))}</span><span>0</span></div>
           <div className="perf-bars" ref={bars}>{rows.slice().reverse().map(row => {
-            const label = [date(row.recordedAt), row.model, messages.queue.statusLabel(row.status),
+            const label = [t.date(row.recordedAt), row.model, messages.queue.statusLabel(row.status),
               time(elapsed(row.timing, "duration") ?? row.timing?.totalMs)].join(" · ");
             return <button key={row.runId} type="button" title={label} aria-label={label}
               aria-pressed={row.runId === active.runId} onClick={() => choose(row.runId)} data-status={row.status}>
@@ -185,10 +182,14 @@ export function PerformanceView({ transport, snapshot, messages, onSettings }: P
         <small>{t.indexed} {health.indexedEvents} · {t.pending} {health.pendingEvents} · {t.errors} {health.writeErrors}</small>
       </div>}
       <div><strong>{t.evolution} · {learning ? messages.app.enabled : messages.settings.steeringModes.off}</strong>
-        {learning && <small>{review ? [t.last + " " + date(review.at), t.samples + " " + review.samples, t.batches + " " + review.batches,
+        {learning && <small>{review ? [t.last + " " + t.date(review.at), t.samples + " " + review.samples, t.batches + " " + review.batches,
           t.changes + " " + review.adjustments].join(" · ") : t.wait}</small>}
         {learning && review && review.followups !== undefined && <small>{[t.inputHeavy + " " + review.inputHeavy, t.queueHeavy + " " + review.queueHeavy,
           t.followups + " " + review.followups, t.reverted + " " + review.reverted].join(" · ")}</small>}
+        {learning && review?.transfers !== undefined && <small>{[
+          t.comparisons + " " + review.comparisons, t.transfers + " " + review.transfers,
+          t.withdrawn + " " + review.withdrawn].join(" · ")}</small>}
+        {learning && review?.nextAt && <small>{t.next} {t.date(review.nextAt)}</small>}
       </div>
       <button className="smx-btn" onClick={onSettings}>{messages.app.tabSettings} →</button>
     </section>

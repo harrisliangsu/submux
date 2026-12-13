@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TelemetryRecordSchema } from "../shared/schema.js";
-import { Evolution, historyFields } from "./evolution.js";
+import { Evolution } from "./evolution.js";
 import { HistoryIndex } from "./history-index.js";
 import { HistoryWriter } from "./history-writer.js";
 import type {
@@ -77,7 +77,16 @@ export class TelemetryLedger {
 
   private index?: HistoryIndex;
   private writer?: HistoryWriter;
-  private evolution = new Evolution(() => this.listRecent(200), report => this.writer?.recordReview(report));
+  private reviewAt?: number;
+  private evolution = new Evolution(() => this.listRecent(200), report => {
+    this.reviewAt = Date.parse(report.at);
+    if (this.writer) this.writer.recordReview(report);
+    else fs.writeFileSync(this.filePath + ".review", report.at, { mode: 0o600 });
+  }, () => {
+    if (this.reviewAt !== undefined) return this.reviewAt;
+    try { return Date.parse(fs.readFileSync(this.filePath + ".review", "utf8")); }
+    catch { return undefined; }
+  });
 
   constructor(dataDir: string, opts: { background?: boolean } = {}) {
     const resolvedDir = path.resolve(dataDir);
@@ -119,7 +128,7 @@ export class TelemetryLedger {
       schemaVersion: 1,
       recordedAt: run.finishedAt ?? new Date().toISOString(),
       kind: "run_outcome",
-      ...historyFields(run, this.evolution.enabled),
+      ...this.evolution.fields(run),
       executionStarted: run.startedAt !== undefined,
       runId: run.runId,
       sessionId: run.sessionId,
@@ -148,7 +157,7 @@ export class TelemetryLedger {
       schemaVersion: 1,
       recordedAt: feedback.submittedAt,
       kind: "run_feedback",
-      ...historyFields(run, this.evolution.enabled),
+      ...this.evolution.fields(run),
       executionStarted: run.startedAt !== undefined,
       runId: run.runId,
       sessionId: run.sessionId,
@@ -210,7 +219,9 @@ export class TelemetryLedger {
   private removeJournal() {
     const count = this.current().entries;
     fs.rmSync(this.filePath, { force: true });
+    for (const ext of [".review", ".review.tmp"]) fs.rmSync(this.filePath + ext, { force: true });
     this.index = new HistoryIndex();
+    this.reviewAt = undefined;
     this.evolution.reset();
     return { clearedEntries: count };
   }

@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.19.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.20.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -14,6 +14,8 @@ With Node.js 22 or later, run `npx -y submux@0.19.0 bench` or `submux bench` aft
 | Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
 | Is the proposed handoff useful and is ownership clear? | `submux bench granularity --json` | Same-input and optional evidence cases |
 | When would measured outcomes change the choice? | `submux bench benefit [FILE] --json` | Paired outcomes under different preferences |
+| How fast is the queue available? | `submux bench startup --json` | [Queue and backend readiness](#cross-task-advice-and-console-startup) |
+| Can advice transfer to unseen paths? | `submux bench transfer --json` | [Policy controls and held-out results](#cross-task-advice-and-console-startup) |
 | How much does local history cost? | `submux bench history --json` | Cold startup, reads, HTTP, writes, shutdown and restart |
 | Did local review affect execution? | `submux bench evolution --json` | [Real worker trials and independent checks](#local-review-and-history) |
 | Can the host keep a change and its tests together? | `submux bench planning --json` | Technical scope hints, host plans and changed dependencies |
@@ -425,6 +427,35 @@ node benchmarks/run-multi-cli.mjs --out benchmarks/results/my-multi-cli.json
 
 # 4. Regenerate Light & Dark SVG charts from any JSON result
 node scripts/generate-benchmark-svg.mjs benchmarks/results/my-3x-run.json
+```
+
+## Cross-task advice and console startup
+
+`submux bench transfer --json` runs a local policy replay and separately recomputes [recorded worker trials](results/cross-task-v0.20.0.json). The replay expects three matches, including reordered paths and a later successful observation. The 26 controls include overlapping paths, other workspaces, explicit host choices, incomplete evidence, mixed models, retries and regressions. The same replay found 0/3 matches on 0.19.0 and 3/3 on the candidate, with 0/26 unexpected suggestions on both builds.
+
+The live trial used Codex with `gpt-6.2-sol`, medium effort, workspace writes, two slots, economy strategy, rules routing and a 480-second deadline per round. Each build used an isolated project. Two training edits each ran on two workers and then one, restoring the input between trials. The driver then followed the preview on three disjoint unseen edits with the same source/test structure. Every edit started with two modules and 80 tests across four files. The test interval was 10 seconds. A normal installation never starts training work on its own.
+
+| Three held-out tasks, summed | 0.19.0 | 0.20.0 candidate |
+|---|---:|---:|
+| Worker starts / completions | 6 / 6 | 3 / 3 |
+| Total reported tokens including cache | 461,392 | 256,625 |
+| Uncached input tokens | 69,290 | 40,306 |
+| Preview to completion | 175.099 s | 200.448 s |
+| External behavior checks | 24/24 | 24/24 |
+| Tasks changing all four targets with ≥42 passing tests per module | 3/3 | 3/3 |
+
+Total tokens fell 44.38% and uncached input fell 41.83%. Each held-out edit took longer, up 14.48% in aggregate. Grading (3.394 s / 3.322 s) and inter-round waits are separate. The four training rounds used 465,788 / 496,949 tokens and 367.829 / 286.689 seconds. The baseline ran first. Both arms used one attempt per held-out edit. Model variation and caching can affect the result. These samples do not establish billing savings, autonomous adoption or an improvement in overall quality.
+
+For a new trial, run `npm ci`, `npm run build` and `node benchmarks/transfer-live.mjs --dry-run` in the source checkout. To compare with 0.19.0, copy `benchmarks/transfer-live.mjs` and `benchmarks/transfer-fixtures.mjs` into the corresponding directory in that checkout and build it separately. Running `node benchmarks/transfer-live.mjs --run gpt-6.2-sol` uses real Codex quota and executes generated code locally. Use a disposable environment with Git and a signed-in, supported CLI. Redirect stdout to a separate JSON file per checkout. The bundled records identify the measured development builds by digest.
+
+`submux bench startup --json` measures ten cold loopback daemons with a 300 ms simulated adapter delay. Timing starts before daemon startup, includes the in-memory SDK handshake and ends separately on the first usable MCP queue snapshot and the complete agent catalog. It checks the configuration, queue and inventory. On Node 22.24.0 the median queue time went from 341.39 ms to 38.71 ms. With seven locally installed adapters in the registry, five cold starts measured 14,203.66 ms to 88.89 ms for the queue and 14,206.92 ms to 13,981.34 ms for the catalog. Times vary with the machine and local CLI state. This excludes rendering and desktop host launch.
+
+To compare the two builds, copy `benchmarks/lib/startup-trial.mjs` and `benchmarks/lib/transfer-trial.mjs` to the older checkout. Run in either built source tree. The final command probes configured local agent CLIs.
+
+```sh
+node --input-type=module -e 'import { transferTrial } from "./benchmarks/lib/transfer-trial.mjs"; console.log(await transferTrial())'
+node --input-type=module -e 'import { startupTrial } from "./benchmarks/lib/startup-trial.mjs"; console.log(await startupTrial())'
+node --input-type=module -e 'import { startupTrial } from "./benchmarks/lib/startup-trial.mjs"; import { createDefaultAdapterRegistry } from "./dist/adapters/registry.js"; console.log(await startupTrial(5, 0, createDefaultAdapterRegistry))'
 ```
 
 ## Local review and history

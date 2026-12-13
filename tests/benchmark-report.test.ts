@@ -226,6 +226,18 @@ describe("packaged benchmark entry points", () => {
     }
   }, 30000);
 
+  it("keeps offline policy controls separate from the held-out worker measurements", () => {
+    const result = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "transfer", "--json"],
+      { encoding: "utf8", timeout: 15000 });
+    expect(result.status, result.stderr).toBe(0);
+    const { replay, observed } = JSON.parse(result.stdout);
+    expect(replay).toMatchObject({ hits: 3, expected: 3, controls: 26, falsePositives: 0 });
+    expect(observed).toMatchObject([
+      { evaluated: 3, launches: 6, behaviorPasses: 24, totalTokens: 461392, wallMs: 175099 },
+      { evaluated: 3, launches: 3, behaviorPasses: 24, totalTokens: 256625, wallMs: 200448 }
+    ]);
+  });
+
   it("executes every recommended wave and distinguishes compact write outcomes offline", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "submux-bench-delivery-"));
     try {

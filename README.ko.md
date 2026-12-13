@@ -71,6 +71,8 @@ MCP만 연결하려면 `--no-skill`을, 변경 사항을 미리 보려면 `--dry
 
 **Performance**에서 실행별 타임라인과 단계별 백분위수, 토큰 사용량을 확인하세요. [자가 개선](docs/features.md#local-delegation-review)은 기본적으로 꺼져 있으며 설정에서 로컬 주기 분석을 켤 수 있습니다. `submux bench history`로 로컬 성능을 측정하고 `submux bench evolution`으로 실행 결과를 다시 계산하세요.
 
+기본 분석 주기는 하루이며 변경할 수 있습니다. 작업 간 제안은 별도로 끌 수 있습니다. 에이전트를 불러오는 동안에도 대기열이 표시됩니다. `submux bench startup`과 `submux bench transfer`로 [측정을 재현](benchmarks/README.md#cross-task-advice-and-console-startup)하세요.
+
 `submux bench planning`은 작업 그룹과 의존성을 확인합니다. `submux bench supervision`은 7개 에이전트의 모의 실행기로 진행 상황 확인과 실시간 지시 전달을 테스트합니다.
 
 ### 재현 가능한 동종 모델 벤치마크 (`3×` 반복 · `N = 36` 페어 / `72`회 Codex 실측)

@@ -24,6 +24,7 @@ import {
   type BackendProbeResult,
   type CapabilityCatalogSnapshot,
   type DaemonLock,
+  type DaemonSnapshot,
   type EnqueueRunRequest,
   type PlanRecord,
   type PlanStepStatus,
@@ -349,6 +350,8 @@ export class DaemonServer {
 
   private readonly server: http.Server;
   private readonly sseClients = new Set<http.ServerResponse>();
+  private catalogRefresh?: DaemonSnapshot["catalogRefresh"];
+  private nextCatalogCheck = 0;
 
   private lock?: DaemonLock;
   private startedAtMs = 0;
@@ -584,6 +587,24 @@ export class DaemonServer {
     return probes;
   }
 
+  // The console never awaits CLI discovery. A slow adapter must not serialize
+  // subsequent app calls behind a full probe on the host's MCP connection.
+  private refreshConsoleCatalog(): void {
+    if (!this.adapters || this.catalogRefresh === "refreshing" || this.catalogRefresh === "initializing" ||
+        Date.now() < this.nextCatalogCheck) return;
+    this.catalogRefresh = this.store.isFreshConfigPendingSeed() ? "initializing" : "refreshing";
+    void this.ensureAllBackendsProbed().then(() => {
+      this.catalogRefresh = undefined;
+    }, () => {
+      this.catalogRefresh = "failed";
+    }).finally(() => {
+      this.nextCatalogCheck = Date.now() + 60_000;
+      if (!this.closing) {
+        for (const client of this.sseClients) writeSseEvent(client, "backends_updated", {});
+      }
+    });
+  }
+
   private getCapabilitiesSnapshot(config: SubmuxConfig): CapabilityCatalogSnapshot {
     const probedModels: BackendModelInfo[] = [];
     const seen = new Set<string>();
@@ -679,11 +700,15 @@ export class DaemonServer {
 
       if (method === "GET" && pathname === "/api/snapshot") {
         const statusOnly = url.searchParams.get("view") === "status";
+        const consoleView = url.searchParams.get("view") === "console";
         const includeModels = !statusOnly || url.searchParams.get("includeModels") === "true";
-        // A brand-new install still needs valid defaults before advertising profiles.
-        const backends = this.adapters && (includeModels || this.store.isFreshConfigPendingSeed())
+        if (consoleView) this.refreshConsoleCatalog();
+        // Model-visible status and the full API still wait for valid profiles.
+        const backends = consoleView ? this.adapters?.getAllCachedProbes()
+          : this.adapters && (includeModels || this.store.isFreshConfigPendingSeed())
           ? await this.ensureAllBackendsProbed() : undefined;
         const snapshot = this.scheduler.getSnapshot(statusOnly ? "status" : "full");
+        if (consoleView && this.catalogRefresh) snapshot.catalogRefresh = this.catalogRefresh;
         if (statusOnly && snapshot.config.evolution.enabled) snapshot.adjustments = this.telemetry.adjustments();
         snapshot.configRevision = configRevision(snapshot.config);
         if (includeModels && backends) snapshot.backends = backends;
@@ -792,6 +817,7 @@ export class DaemonServer {
         }
         const backends = await this.adapters.probeAll({ force });
         this.maybeSeedFreshConfig(backends);
+        if (this.catalogRefresh === "failed") this.catalogRefresh = undefined;
         sendJson(res, 200, { backends });
         return;
       }

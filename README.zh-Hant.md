@@ -71,6 +71,8 @@ submux ui
 
 在**效能**頁查看每次執行的時間軸、各階段百分位數及 Token 用量。[自我演進](docs/features.md#local-delegation-review)預設關閉，可在設定中開啟本機定期檢視。用 `submux bench history` 測本機效能，用 `submux bench evolution` 重新計算執行結果。
 
+預設每天檢視一次，週期可調，可單獨關閉跨任務建議。主控台先顯示佇列，在背景載入 Agent。用 `submux bench startup` 和 `submux bench transfer` [重現測試](benchmarks/README.md#cross-task-advice-and-console-startup)。
+
 `submux bench planning` 驗證技術分組與相依關係變化。`submux bench supervision` 用模擬執行器驗證七種 Agent 的進度檢查與即時引導。
 
 ### 可重現同族模型基準評測（`3×` 獨立複測 · `N = 36` 配對 / `72` 次實機執行）

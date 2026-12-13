@@ -56,6 +56,7 @@ afterEach(async () => {
 });
 
 async function setupMcpHarness(options: {
+  probeGate?: Promise<void>;
   executor?: (prompt: string) => Promise<RunExecutionResult>;
   uiHtmlPath?: string;
 } = {}) {
@@ -66,6 +67,7 @@ async function setupMcpHarness(options: {
     id: "codex",
     supportedPermissions: ["read-only", "workspace-write", "workspace-exec", "full-access"],
     async probe(): Promise<BackendProbeResult> {
+      await options.probeGate;
       return {
         backend: "codex",
         available: true,
@@ -131,6 +133,26 @@ async function setupMcpHarness(options: {
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
+  it("opens a queue before initial discovery, joins in-flight probes and later returns the catalog", async () => {
+    const gate = createDeferred();
+    const { client, adapters, daemonClient } = await setupMcpHarness({ probeGate: gate.promise });
+    const probe = vi.spyOn(adapters, "probeAll");
+    const app = async () => parseToolJson<DaemonSnapshot>(
+      await client.callTool({ name:"app_get_snapshot", arguments:{cached:true} }));
+    try {
+      const pending = await app();
+      expect(pending).toMatchObject({ runs:[], sessions:[], backends:{}, catalogRefresh:"initializing" });
+      expect((await app()).catalogRefresh).toBe("initializing");
+      expect(probe).toHaveBeenCalledTimes(1);
+    } finally { gate.resolve(); }
+    const full = await daemonClient.getSnapshot();
+    const ready = await app();
+    expect(ready.catalogRefresh).toBeUndefined();
+    expect(ready.configRevision).toBe(full.configRevision);
+    expect(ready.backends?.codex?.available).toBe(true);
+    expect(ready.runs).toEqual([]);
+  });
+
   it("exposes exact 5 model-visible tools, 13 app-only tools (visibility: ['app']), and ui://submux/app.html resource", async () => {
     const customUiDir = makeTempDir();
     const customHtml = path.join(customUiDir, "app.html");
