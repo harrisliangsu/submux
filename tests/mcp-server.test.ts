@@ -350,13 +350,15 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       }
     });
     const reply = parseToolJson<{ runs: { runId: string }[] }>(res);
-    expect(reply).toMatchObject({ truncated: true, waited: { done: true } });
+    expect(reply).toMatchObject({ truncated: true, waited: { done: true },
+      execution: { runs: 6, completed: 6, tokenRuns: 0, queueToFinishMs: expect.any(Number) } });
     expect(reply.runs).toHaveLength(6);
     for (const run of reply.runs) expect(run).toMatchObject({ nextAction: "verify_result" });
     expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThan(MAX_TOOL_RESULT_BYTES);
     const ids = reply.runs.map(r => r.runId);
     expect(parseToolJson(await client.callTool({ name: "submux_wait", arguments: { runIds: ids } })))
-      .toMatchObject({ truncated: true, done: true, runs: ids.map(runId => ({ runId, status: "completed", nextAction: "verify_result" })) });
+      .toMatchObject({ truncated: true, done: true, execution: { runs: 6, completed: 6, tokenRuns: 0 },
+        runs: ids.map(runId => ({ runId, status: "completed", nextAction: "verify_result" })) });
     const read = (runIds: string[], resultOffset: number) =>
       client.callTool({ name: "submux_wait", arguments: { runIds, resultOffset } });
     expect((await read(ids, 0)).isError).toBe(true);

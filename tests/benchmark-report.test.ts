@@ -165,6 +165,30 @@ describe("packaged benchmark entry points", () => {
     ]);
   }, 70000);
 
+  it("replays paired feedback without starting workers or requiring a real account", () => {
+    const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "benefit", "--json"],
+      { encoding: "utf8", timeout: 20000 });
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({ supported: true, total: 21, correct: 21 });
+  }, 25000);
+
+  it("evaluates the same measurements across all configured strategies", () => {
+    const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "benefit",
+      "benchmarks/fixtures/granularity-history.json", "--json"], { encoding: "utf8", timeout: 15000 });
+    expect(run.status, run.stderr).toBe(0);
+    const rows = JSON.parse(run.stdout);
+    const example = spawnSync(process.execPath, [path.resolve("dist/cli/index.js"), "bench", "benefit",
+      "--example", "--json"], { cwd: os.tmpdir(), encoding: "utf8", timeout: 15000 });
+    expect(example.status, example.stderr).toBe(0);
+    expect(JSON.parse(example.stdout)).toEqual(rows);
+    expect(rows).toHaveLength(5);
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ strategy: "fast", samples: 4, prefer: "neutral", reason: "tradeoff", medianSavedMs: 7070 }),
+      expect.objectContaining({ strategy: "economy", prefer: "direct", medianSavedTokens: -75006.5 }),
+      expect.objectContaining({ strategy: "balanced", prefer: "neutral", reason: "tradeoff" })
+    ]));
+  }, 20000);
+
   it("checks handoff and ownership with both path orders and three capacity levels", () => {
     const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "granularity", "--json"],
       { encoding: "utf8", timeout: 30000 });

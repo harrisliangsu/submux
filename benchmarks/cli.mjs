@@ -11,6 +11,7 @@ const usage = [
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
   "submux bench supervision [--json]           Exercise progress checks and live message receipts",
   "submux bench granularity [--json]           Check handoff decisions and scope boundaries offline",
+  "submux bench benefit [FILE|--example] [--json]  Replay decisions or evaluate matched observations",
   "submux bench planning [--json]              Replay host plans and changing dependencies offline",
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
@@ -71,6 +72,30 @@ export async function runBench(argv) {
     console.log("Offline MCP advice on submux " + trial.version + ". Each case includes both path orders at 0, 1 and 4 free slots.");
     console.table(trial.cases);
     return console.log(trial.correct + "/" + trial.total + " correct, " + trial.unstable + " unstable.");
+  }
+  if (cmd === "benefit" && args.length === 1) {
+    const { ComparisonSchema, compareOutcomes } = await import("../dist/mcp/comparison.js");
+    const { AUTO_ROUTING_STRATEGIES, createDefaultConfig } = await import("../dist/shared/schema.js");
+    const file = args[0] === "--example" ? new URL("./fixtures/granularity-history.json", import.meta.url) : args[0];
+    const input = ComparisonSchema.parse(read(file));
+    const paths = input.groups.flat().sort((a,b) => a - b);
+    if (paths.some((value, i) => value !== i)) throw new Error("Use every path index once, starting at zero.");
+    const { routing } = createDefaultConfig();
+    const results = AUTO_ROUTING_STRATEGIES.map(strategy =>
+      compareOutcomes(input, input.groups, { ...routing, strategy }));
+    if (json) return console.log(JSON.stringify(results, null, 2));
+    console.log("Matched observations. Positive paired savings favor delegation. Tokens measure volume.");
+    return console.table(results.map(({ strategy, samples, prefer, reason, ...rest }) => ({
+      strategy, samples, prefer, reason, savedMs: rest.medianSavedMs, savedTokens: rest.medianSavedTokens
+    })));
+  }
+  if (cmd === "benefit" && !args.length) {
+    const { benefitTrial } = await import("./lib/benefit-trial.mjs");
+    const trial = await benefitTrial();
+    if (json) return console.log(JSON.stringify(trial, null, 2));
+    console.log("Offline paired observations with simulated data on submux " + trial.version);
+    console.table(trial.cases);
+    return console.log(trial.correct + "/" + trial.total + " matched.");
   }
   if (cmd === "planning" && !args.length) {
     const { planningTrial } = await import("./lib/planning-trial.mjs");
