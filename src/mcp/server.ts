@@ -1343,7 +1343,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         "Open the interactive Submux concurrency, routing profiles, and backend settings console. MCP Apps GUI hosts render the embedded panel automatically; terminal/CLI hosts can pass openBrowser=true to launch the localhost Web Console.",
       inputSchema: {
         view: z
-          .enum(["queue", "profiles", "agents", "settings"])
+          .enum(["queue", "profiles", "agents", "performance", "settings"])
           .optional()
           .describe("Initial console tab to focus (default: queue)."),
         runId: z
@@ -1643,6 +1643,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       description:
         "Fetch aggregated per-(model, reasoningEffort) performance metrics and recent anonymized telemetry records.",
       inputSchema: {
+        performance: z.boolean().optional(),
         limit: z.number().int().min(1).max(500).optional()
       },
       annotations: { readOnlyHint: true },
@@ -1650,13 +1651,11 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     },
     async (args) => {
       try {
+        if (args.performance) return formatSuccess({ ...await daemonClient.getPerformance(Math.min(args.limit ?? 50, 100)) });
         const result = await daemonClient.getTelemetry({
           ...(args?.limit !== undefined ? { limit: args.limit } : {})
         });
-        return formatSuccess({
-          summary: result.summary,
-          recent: result.recent
-        });
+        return formatSuccess(result);
       } catch (err) {
         return formatError(err);
       }

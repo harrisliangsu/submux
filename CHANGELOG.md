@@ -4,6 +4,13 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.19.0
+
+- **See where time goes.** Select a run in Performance to inspect admission, backend probes, routing, queueing, execution, process registration, first event and token counts. The view works with learning off.
+- **Choose whether submux learns.** Self-evolution defaults to off. Enable it in Settings to review recurring work locally. Advice can suggest one worker when two regularly queue or use heavy inputs. The host decides. No extra model calls.
+- **Keep history local.** The daemon batches journal writes, indexes them in SQLite in the background when available, and serves status from memory. Clear Records removes both stores and learned advice.
+- **Reproduce the checks.** Run `submux bench history` for local timings and `submux bench evolution` to recalculate the real-worker trials.
+
 ## 0.18.0
 
 - **Compare real outcomes before delegating.** Supply matched local and delegated results with `task.comparison`. Advice considers acceptance, rework, time and token volume using the existing calibration settings. The host retains control.

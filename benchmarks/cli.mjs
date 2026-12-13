@@ -12,6 +12,8 @@ const usage = [
   "submux bench supervision [--json]           Exercise progress checks and live message receipts",
   "submux bench granularity [--json]           Check handoff decisions and scope boundaries offline",
   "submux bench benefit [FILE|--example] [--json]  Replay decisions or evaluate matched observations",
+  "submux bench history [--json]               Measure local journal, status and restart on synthetic history",
+  "submux bench evolution [--json]             Recompute observed worker counts, timing and external grades",
   "submux bench planning [--json]              Replay host plans and changing dependencies offline",
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
@@ -39,6 +41,23 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "evolution" && !args.length) {
+    const { evolutionTrial } = await import("./lib/evolution-trial.mjs");
+    const rows = evolutionTrial();
+    if (json) return console.log(JSON.stringify(rows, null, 2));
+    console.log("Same four-file fixture. First two trials per build warm up local history. Driver follows the advice.");
+    return console.table(rows.map(({ build, warmup, advice, ...summary }) => summary));
+  }
+  if (cmd === "history" && !args.length) {
+    const { historyTrial } = await import("./lib/history-trial.mjs");
+    const report = await historyTrial();
+    if (json) return console.log(JSON.stringify(report, null, 2));
+    console.log("Synthetic local history, milliseconds. Warm reads exclude background database work.");
+    return console.table(report.trials.map(r => ({
+      runs: r.size, cold: r.coldMs, readP95: r.readMs.p95, statusP95: r.statusMs.p95,
+      appendReadP95: r.appendReadMs.p95, restored: r.restored
+    })));
+  }
   if (cmd === "export" && args.length === 3 && args[1] === "--out" && !json) {
     if (fs.existsSync(args[2])) throw new Error("Choose a new export path.");
     writeReport(args[2], load(args[0]));

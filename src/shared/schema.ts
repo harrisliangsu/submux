@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.18.0";
+export const SUBMUX_VERSION = "0.19.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -320,6 +320,13 @@ export const SupervisionConfigSchema = z.strictObject({
 });
 export const DEFAULT_SUPERVISION_CONFIG = SupervisionConfigSchema.parse({});
 
+export const EvolutionConfigSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  intervalSeconds: z.number().int().min(10).max(86400).default(60),
+  minBatches: z.number().int().min(2).max(20).default(2)
+});
+export const DEFAULT_EVOLUTION_CONFIG = EvolutionConfigSchema.parse({});
+
 export const UiConfigSchema = z.strictObject({
   locale: UiLocaleSchema.default("zh-CN")
 });
@@ -548,6 +555,7 @@ export const SubmuxConfigSchema = z
     }),
     daemon: DaemonRuntimeConfigSchema.default(DEFAULT_DAEMON_RUNTIME_CONFIG),
     supervision: SupervisionConfigSchema.default(DEFAULT_SUPERVISION_CONFIG),
+    evolution: EvolutionConfigSchema.default(DEFAULT_EVOLUTION_CONFIG),
     ui: UiConfigSchema.default(DEFAULT_UI_CONFIG),
     routing: RoutingConfigSchema.default(DEFAULT_ROUTING_CONFIG),
     profiles: z.array(ProfileSchema).min(1)
@@ -776,6 +784,10 @@ export const RoutingDecisionSchema = z.object({
 });
 
 export const RunTimingSchema = z.object({
+  // Receipt by the daemon through enqueue. Includes probes and routing.
+  admissionMs: z.number().int().nonnegative().optional(),
+  probeMs: z.number().int().nonnegative().optional(),
+  routingMs: z.number().int().nonnegative().optional(),
   decisionMs: z.number().int().nonnegative().optional(),
   queuedMs: z.number().int().nonnegative().optional(),
   // From running to first adapter PID registration. Null means none observed on finalization.
@@ -819,6 +831,10 @@ export const SubmitFeedbackRequestSchema = z.strictObject({
 
 export const TelemetryRecordSchema = z.object({
   schemaVersion: z.literal(1).default(1),
+  batchKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  scopeKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(8).optional(),
+  scopeResult: z.enum(["clean", "drift", "unknown"]).optional(),
+  attempt: z.number().int().positive().optional(),
   executionStarted: z.boolean().optional(),
   recordedAt: z.string(),
   kind: z.enum(["run_outcome", "run_feedback"]),

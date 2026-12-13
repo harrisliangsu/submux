@@ -22,6 +22,7 @@ import { McpAppTransport } from "./transport/mcp-app.js";
 import { AgentsView } from "./views/AgentsView.js";
 import { ProfilesView } from "./views/ProfilesView.js";
 import { QueueView } from "./views/QueueView.js";
+import { PerformanceView } from "./views/PerformanceView.js";
 import { SettingsView } from "./views/SettingsView.js";
 
 export function App() {
@@ -530,6 +531,10 @@ export function App() {
         >
           {t.app.tabAgents}
         </button>
+        <button type="button" role="tab" id="tab-performance" className="smx-tab"
+          aria-selected={activeView === "performance"} onClick={() => setActiveView("performance")}>
+          {t.performance.title}
+        </button>
         <button
           type="button"
           role="tab"
@@ -605,6 +610,10 @@ export function App() {
               onProbeBackends={handleProbeBackends}
               onSaveConfig={handleSaveConfig}
             />
+          )}
+          {activeView === "performance" && transportRef.current && (
+            <PerformanceView transport={transportRef.current} snapshot={snapshot} messages={t}
+              onSettings={() => setActiveView("settings")} />
           )}
           {activeView === "settings" && (
             <SettingsView

@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.18.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.19.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -14,6 +14,8 @@ With Node.js 22 or later, run `npx -y submux@0.18.0 bench` or `submux bench` aft
 | Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
 | Is the proposed handoff useful and is ownership clear? | `submux bench granularity --json` | Same-input and optional evidence cases |
 | When would measured outcomes change the choice? | `submux bench benefit [FILE] --json` | Paired outcomes under different preferences |
+| How much does local history cost? | `submux bench history --json` | Cold startup, reads, HTTP, writes, shutdown and restart |
+| Did local review affect execution? | `submux bench evolution --json` | [Real worker trials and independent checks](#local-review-and-history) |
 | Can the host keep a change and its tests together? | `submux bench planning --json` | Technical scope hints, host plans and changed dependencies |
 | Can the host follow and guide a live worker? | `submux bench supervision --json` |  MCP and seven real adapters with scripted CLI peers |
 | Can a host submit and verify the suggested work? | `submux bench delivery --json` | Local MCP, scheduler and Git workspaces with a scripted worker |
@@ -424,3 +426,36 @@ node benchmarks/run-multi-cli.mjs --out benchmarks/results/my-multi-cli.json
 # 4. Regenerate Light & Dark SVG charts from any JSON result
 node scripts/generate-benchmark-svg.mjs benchmarks/results/my-3x-run.json
 ```
+
+## Local review and history
+
+`submux bench history --json` starts disposable loopback daemons on synthetic journals of 0, 200 and 10,000 distinct outcomes. It measures startup through the first summary and routing window, then 30 summary/window reads, 30 authenticated HTTP status reads and 20 append/read operations. P50 and P95 use nearest rank. The last measurement ends at in-memory visibility. Shutdown includes outstanding journal and SQLite work. Restart checks that all 20 new outcomes survived. A clean installation with an empty ledger measures the first 20 writes too.
+
+For the old build, copy [history-trial.mjs](lib/history-trial.mjs) into the same location in a built v0.18.0 checkout. Use the same command in both checkouts.
+
+```sh
+node --input-type=module -e 'import {historyTrial} from "./benchmarks/lib/history-trial.mjs"; console.log(JSON.stringify(await historyTrial()))'
+```
+
+On one machine with Node 22.24.0, 10,000 records yielded HTTP status P95 of 31.44 ms before and 0.66 ms after. Append/read P95 was 53.85 ms and 0.025 ms respectively. Cold start measured 53.36 ms and 49.10 ms. In a second baseline with shutdown timing, stopping took 0.88 ms. Stopping immediately during the new initial import took 193 ms. These are local measurements, excluding model latency. The daemon still loads historical records at startup. For SQLite use a Node build with [node:sqlite](https://nodejs.org/api/sqlite.html) available, such as Node 22.13 or later in the 22.x line. The journal, live statistics and review remain usable without it.
+
+### Real workers
+
+`submux bench evolution --json` recalculates [recorded attempts](results/local-review-v0.19.0.json) locally. Each four-round block starts in a fresh temporary project and resets the same four tracked files before each round. Two modules each have 40 existing tests. The first two rounds supply observations. The last two measure the advice. Each round starts at the MCP preview and ends after worker completion. External grading and time between rounds are separate. The driver follows the suggestion. It sends no estimates, outcomes or comparison pairs. A real host can choose otherwise.
+
+To repeat with actual credentials, use a disposable account and checkout. This consumes model quota and executes generated code on your machine. Build with `npm ci && npm run build` before starting the trial.
+
+```sh
+node benchmarks/granularity-live.mjs --run gpt-6.2-sol --learning
+```
+
+Use the same available Codex model on both sides. For the baseline, copy [the driver](granularity-live.mjs) to a built v0.18.0 checkout before running it. Each trial allows up to 480 seconds. The candidate enables local review only in the sandbox, with a ten-second interval and a two-batch minimum. Both use economy strategy, medium effort, workspace write and two slots. Grade eight external behaviors, four changed files and at least 42 passing tests per module separately. Total tokens include cached input. No invoice or general speedup is inferred.
+
+| Block | Measured worker starts | Total tokens | Wall seconds | Behavior checks | Both modules reached 42 tests |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · v0.18.0 | 4 | 321,018 | 122.296 | 16/16 | 1/2 |
+| A · first candidate | 2 | 154,407 | 114.509 | 16/16 | 2/2 |
+| B · candidate with withdrawal | 2 | 172,262 | 174.135 | 16/16 | 2/2 |
+| B · v0.18.0 | 4 | 331,855 | 170.684 | 16/16 | 2/2 |
+
+The first comparison ran baseline then candidate. After adding a withdrawal check, the repeat ran candidate then baseline. The fixture, model and strategy stayed fixed. Both candidates suggested a single owner after two batches. Reported token volume dropped 51.9% and 48.1%. Elapsed time fell 6.4% in A and rose 2.0% in B, including a 111.557-second single run. A baseline module reached only 41 tests in one measured round. All measured runs changed all four files. The two development fingerprints predate final instrumentation and isolation fixes. These observations cover one repeated task and a driver that accepts advice. They cannot predict autonomous host adoption, general speed or cost.

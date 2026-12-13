@@ -2,6 +2,7 @@ import type {
   BackendProbeResult,
   CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  PerformanceHistory,
   PreviewRoutingRequest,
   ReplayRoutingRequest,
   RoutingPreviewResult,
@@ -143,6 +144,10 @@ export class HttpDaemonTransport implements TransportAdapter {
     }
 
     return parsed as T;
+  }
+
+  public async getPerformance() {
+    return this.request<PerformanceHistory>("GET", "/api/telemetry?view=performance&limit=100");
   }
 
   public async getSnapshot(): Promise<DaemonSnapshot> {

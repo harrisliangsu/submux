@@ -1,8 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TelemetryRecordSchema } from "../shared/schema.js";
-import { isExecutionSample, summarizeModelExecutions } from "../shared/routing-score.js";
+import { Evolution, historyFields } from "./evolution.js";
+import { HistoryIndex } from "./history-index.js";
+import { HistoryWriter } from "./history-writer.js";
 import type {
+  SubmuxConfig,
+  HistoryHealth,
   RoutingDecision,
   RunFeedback,
   RunRecord,
@@ -48,11 +52,6 @@ function sanitizeFeedbackForTelemetry(feedback: RunFeedback): RunFeedback {
   };
 }
 
-interface AggregatedRunOutcome {
-  outcome: TelemetryRecord;
-  feedback?: RunFeedback;
-}
-
 /** Older ledgers omitted startedAt. Only exclude recognizable queue outcomes. */
 function isLegacyQueueOutcome(record: TelemetryRecord): boolean {
   const { timing } = record;
@@ -76,10 +75,43 @@ function isLegacyQueueOutcome(record: TelemetryRecord): boolean {
 export class TelemetryLedger {
   public readonly filePath: string;
 
-  constructor(dataDir: string) {
+  private index?: HistoryIndex;
+  private writer?: HistoryWriter;
+  private evolution = new Evolution(() => this.listRecent(200), report => this.writer?.recordReview(report));
+
+  constructor(dataDir: string, opts: { background?: boolean } = {}) {
     const resolvedDir = path.resolve(dataDir);
     fs.mkdirSync(resolvedDir, { recursive: true, mode: 0o700 });
     this.filePath = path.join(resolvedDir, "telemetry.ndjson");
+    if (opts.background) {
+      this.writer = new HistoryWriter(this.filePath);
+      this.current();
+    }
+  }
+
+  public configure(config: SubmuxConfig) {
+    this.evolution.configure(config);
+  }
+
+  public adjustments() { return this.evolution.active(); }
+
+  public health(): HistoryHealth {
+    return {
+      ...(this.writer?.health() ?? { index: "empty", indexedEvents: 0, pendingEvents: 0, writeErrors: 0 }),
+      review: this.evolution.summary
+    };
+  }
+
+  private current() {
+    if (!this.index) {
+      this.index = new HistoryIndex();
+      try {
+        for (const row of this.readAllEntries()) this.index.add(row);
+      } catch {
+        // Local analytics must not prevent daemon startup or stale-run recovery.
+      }
+    }
+    return this.index;
   }
 
   public recordRunOutcome(run: RunRecord): TelemetryRecord {
@@ -87,6 +119,7 @@ export class TelemetryLedger {
       schemaVersion: 1,
       recordedAt: run.finishedAt ?? new Date().toISOString(),
       kind: "run_outcome",
+      ...historyFields(run, this.evolution.enabled),
       executionStarted: run.startedAt !== undefined,
       runId: run.runId,
       sessionId: run.sessionId,
@@ -115,6 +148,7 @@ export class TelemetryLedger {
       schemaVersion: 1,
       recordedAt: feedback.submittedAt,
       kind: "run_feedback",
+      ...historyFields(run, this.evolution.enabled),
       executionStarted: run.startedAt !== undefined,
       runId: run.runId,
       sessionId: run.sessionId,
@@ -161,86 +195,44 @@ export class TelemetryLedger {
   }
 
   public listRecent(limit = 50, opts: { executedOnly?: boolean } = {}): TelemetryRecord[] {
-    const records = this.collapseByRunId();
-    // Filter before taking the window. Queue cancellations must not evict useful history.
-    const list = opts.executedOnly ? records.filter(isExecutionSample) : records;
-    list.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
-    return list.slice(0, Math.max(1, Math.min(limit, 500)));
+    return this.current().list(limit, opts.executedOnly);
   }
 
   public getSummary(): TelemetrySummary {
-    const merged = this.collapseByRunId();
-
-    let totalRuns = 0;
-    let unstartedRuns = 0;
-    let completedRuns = 0;
-    let positiveFeedback = 0;
-    let negativeFeedback = 0;
-    for (const outcome of merged) {
-      totalRuns++;
-      if (outcome.status === "completed") completedRuns++;
-      if (outcome.feedback?.rating === "positive") positiveFeedback++;
-      if (outcome.feedback?.rating === "negative") negativeFeedback++;
-      if (outcome.executionStarted === false) unstartedRuns++;
-    }
-
-    // Workload totals include queue outcomes. The scoring and performance groups do not.
-    const { groups, medianRunningMs, avgCacheHitRate } = summarizeModelExecutions(merged);
-    const byModelEffort = groups.map(({ stats }) => stats)
-      .sort((a, b) => b.totalRuns - a.totalRuns || a.model.localeCompare(b.model));
-
-    return {
-      totalRuns,
-      unstartedRuns,
-      completedRuns,
-      successRate: totalRuns > 0 ? Number((completedRuns / totalRuns).toFixed(4)) : 0,
-      ...(medianRunningMs !== undefined ? { medianRunningMs } : {}),
-      ...(avgCacheHitRate !== undefined ? { avgCacheHitRate } : {}),
-      positiveFeedback,
-      negativeFeedback,
-      byModelEffort
-    };
+    return this.current().summary();
   }
 
   public reset(): { clearedEntries: number } {
-    const count = this.readAllEntries().length;
-    try {
-      fs.rmSync(this.filePath, { force: true });
-    } catch {
-      // Ignore if file already absent.
-    }
+    if (this.writer) throw Error("Use clearHistory() for a background ledger");
+    return this.removeJournal();
+  }
+
+  private removeJournal() {
+    const count = this.current().entries;
+    fs.rmSync(this.filePath, { force: true });
+    this.index = new HistoryIndex();
+    this.evolution.reset();
     return { clearedEntries: count };
   }
 
-  private collapseByRunId(): TelemetryRecord[] {
-    const byRun = new Map<string, AggregatedRunOutcome>();
-    for (const entry of this.readAllEntries()) {
-      const existing = byRun.get(entry.runId);
-      if (entry.kind === "run_outcome") {
-        byRun.set(entry.runId, {
-          outcome: entry,
-          feedback: entry.feedback ?? existing?.feedback
-        });
-      } else if (entry.kind === "run_feedback") {
-        if (existing) {
-          existing.feedback = entry.feedback;
-        } else {
-          byRun.set(entry.runId, {
-            outcome: entry,
-            feedback: entry.feedback
-          });
-        }
-      }
-    }
-    return Array.from(byRun.values(), ({ outcome, feedback }) =>
-      feedback ? { ...outcome, feedback } : outcome
-    );
+  public async clearHistory() {
+    if (!this.writer) return this.reset();
+    let result!: { clearedEntries: number };
+    await this.writer.clear(() => { result = this.removeJournal(); });
+    return result;
   }
 
-  private appendLine(entry: TelemetryRecord): void {
-    fs.appendFileSync(this.filePath, `${JSON.stringify(entry)}\n`, {
-      encoding: "utf8",
-      mode: 0o600
-    });
+  public async close() {
+    this.evolution.stop();
+    await this.writer?.close();
+  }
+
+  private appendLine(entry: TelemetryRecord) {
+    const index = this.current();
+    const line = JSON.stringify(entry) + "\n";
+    if (this.writer) this.writer.append(line);
+    else fs.appendFileSync(this.filePath, line, { encoding: "utf8", mode: 0o600 });
+    index.add(entry);
+    this.evolution.changed(entry);
   }
 }

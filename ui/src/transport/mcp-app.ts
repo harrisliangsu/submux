@@ -9,6 +9,7 @@ import type {
   BackendProbeResult,
   CapabilityCatalogSnapshot,
   DaemonSnapshot,
+  PerformanceHistory,
   PreviewRoutingRequest,
   ReplayRoutingRequest,
   RoutingPreviewResult,
@@ -84,7 +85,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.18.0" },
+      { name: "submux", version: "0.19.0" },
       {},
       { autoResize: true }
     );
@@ -203,6 +204,10 @@ export class McpAppTransport implements TransportAdapter {
     }
     const res = await this.app!.callServerTool({ name, arguments: args });
     return parseToolResultJson<T>(res as Parameters<typeof parseToolResultJson>[0]);
+  }
+
+  public async getPerformance() {
+    return this.callTool<PerformanceHistory>("app_get_telemetry", { performance: true, limit: 100 });
   }
 
   public async getSnapshot(): Promise<DaemonSnapshot> {

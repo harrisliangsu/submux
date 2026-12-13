@@ -64,7 +64,25 @@ export function resolveUiLocale(configured?: UiLocale, hostLocale?: string): Res
   return detectBrowserLocale();
 }
 
+const performanceZh = {
+  title: "性能", overview: "运行耗时", latest: "最近", runs: "次运行", duration: "接收到完成",
+  admissionMs: "入队前", decisionMs: "路由决策", queuedMs: "排队", runningMs: "执行", totalMs: "入队到完成",
+  probeMs: "后端探测", routingMs: "路由",
+  processStartMs: "进程注册", firstEventMs: "首个事件", samples: "样本", phases: "各阶段分布", selected: "单次时间线",
+  milestones: "进程注册和首个事件从执行开始计时。路由决策包含在入队前，缺失值不参与分位数。",
+  completed: "完成率", empty: "还没有结束的运行。首个结果返回后，时间线将显示在这里。",
+  local: "本地历史", indexed: "已入库事件", pending: "待落盘", errors: "写入异常", failure: "历史读取失败",
+  ready: "已同步", unavailable: "索引暂不可用，保留本地记录", syncing: "正在同步", fresh: "暂无记录",
+  evolution: "自进化", interval: "复盘间隔（秒）", minimum: "最少匹配批次", last: "上次复盘", batches: "批次", changes: "建议调整",
+  about: "开启后，定期复盘本机近期执行记录。相同写入范围反复排队或消耗大量输入时，可建议合并分工。关闭后立即恢复原建议。",
+  live: "进行中", select: "选择一次运行", history: "已结束的运行，按完成时间排列。选择柱形查看详情。",
+  legacy: "缺少入队前计时，仅显示入队后的耗时", batch: "可见批次跨度", inputs: "输入", cached: "缓存", outputs: "输出",
+  wait: "等待复盘", count: "次", tools: "工具调用", stage: "阶段", details: "每列代表一次运行，左侧最早", older: "上一条", newer: "下一条",
+  followups: "后续观察", reverted: "资源未改善撤回", queueHeavy: "排队过长", inputHeavy: "输入占比高", incomplete: "未完成"
+};
+
 export interface UiMessages {
+  performance: typeof performanceZh;
   app: {
     modeMcpApp: string;
     modeLocalhost: string;
@@ -494,6 +512,7 @@ export interface UiMessages {
 }
 
 const ZH_CN: UiMessages = {
+  performance: performanceZh,
   app: {
     modeMcpApp: "MCP App",
     modeLocalhost: "本地控制台",
@@ -1150,7 +1169,7 @@ const ZH_CN: UiMessages = {
     idleExitCustom: (seconds) => `${seconds} 秒（自定义）`,
     telemetryTitle: "本机实测记录",
     telemetryDescBeforeCode: "脱敏实测数据存于 ",
-    telemetryDescAfterCode: (runs) => `（不含提示词与密钥），已累计 ${runs} 次。`,
+    telemetryDescAfterCode: (runs) => ` 和同目录下的 history.sqlite，已累计 ${runs} 次。清空将同时重置复盘结果。`,
     resetTelemetry: "清空记录",
     resettingTelemetry: "清空中...",
     hostsTitle: "Web 控制台与宿主接入",
@@ -1214,6 +1233,24 @@ const ZH_CN: UiMessages = {
 };
 
 const EN: UiMessages = {
+  performance: {
+    title: "Performance", overview: "Run duration", latest: "Last", runs: "runs", duration: "Receipt to finish",
+    admissionMs: "Before queue", decisionMs: "Routing", queuedMs: "Queue", runningMs: "Execution", totalMs: "Queue to finish",
+    probeMs: "Backend probes", routingMs: "Routing",
+    processStartMs: "PID registered", firstEventMs: "First event", samples: "Samples", phases: "Stage distribution", selected: "Run timeline",
+    milestones: "PID and first event are offsets from execution start. Routing is part of admission. Percentiles exclude unknowns.",
+    completed: "Completion", empty: "No finished runs yet. The first result will appear here.",
+    local: "Local history", indexed: "Events indexed", pending: "Pending writes", errors: "Write errors", failure: "History unavailable",
+    ready: "In sync", unavailable: "Index unavailable. Local journal retained", syncing: "Syncing", fresh: "No history",
+    evolution: "Self-evolution", interval: "Review interval (seconds)", minimum: "Minimum matching batches",
+    last: "Last review", batches: "Batches", changes: "Adjustments",
+    about: "Review recent local runs periodically. Repeated queue delays or heavy input use on the same write scopes may suggest a single owner. Turn off to restore standard advice immediately.",
+    live: "Live", select: "Select a run", history: "Finished runs by completion time. Select a bar to inspect it.",
+    legacy: "Missing admission timing. Showing queue to finish only", batch: "Visible batch span",
+    inputs: "Input", cached: "Cached", outputs: "Output", wait: "Awaiting review", count: "runs", tools: "Tool calls",
+    stage: "Stage", details: "One bar per run, oldest first", older: "Previous", newer: "Next",
+    followups: "Follow-ups", reverted: "No gain, withdrawn", queueHeavy: "Queue delays", inputHeavy: "High input", incomplete: "Not completed"
+  },
   app: {
     modeMcpApp: "MCP App",
     modeLocalhost: "Localhost UI",
@@ -1856,7 +1893,7 @@ const EN: UiMessages = {
     idleExitCustom: (seconds) => `${seconds}s (Custom)`,
     telemetryTitle: "Local Telemetry Records",
     telemetryDescBeforeCode: "Anonymized metrics in ",
-    telemetryDescAfterCode: (runs) => ` (no prompts/secrets); ${runs} run(s) recorded.`,
+    telemetryDescAfterCode: (runs) => ` and history.sqlite in the same directory. Clearing the ${runs} run(s) also resets learned advice.`,
     resetTelemetry: "Clear Records",
     resettingTelemetry: "Clearing...",
     hostsTitle: "Web UI & Host Setup",

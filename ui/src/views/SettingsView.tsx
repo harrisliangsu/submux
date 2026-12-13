@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   DEFAULT_SUPERVISION_CONFIG,
+  DEFAULT_EVOLUTION_CONFIG,
   KNOWN_BACKENDS,
   DEFAULT_PRUNE_INFERIOR_EFFORTS,
   DEFAULT_TOP_MODELS_PER_PROVIDER
@@ -55,6 +56,10 @@ export function SettingsView({
   const pm = messages.profiles;
   const currentLocale: UiLocale = config.ui?.locale ?? "zh-CN";
   const supervision = config.supervision ?? DEFAULT_SUPERVISION_CONFIG;
+  const evolution = config.evolution ?? DEFAULT_EVOLUTION_CONFIG;
+  const perf = messages.performance;
+  const changeEvolution = (patch: Partial<typeof evolution>) =>
+    onSaveConfig({ ...config, evolution: { ...evolution, ...patch } });
   const updateSupervision = (patch: Partial<typeof supervision>) =>
     onSaveConfig({ ...config, supervision: { ...supervision, ...patch } });
   const intervals = Array.from(new Set([0, 5000, 15000, 30000, 60000, 120000, supervision.watchIntervalMs])).sort((a, b) => a - b);
@@ -223,6 +228,32 @@ export function SettingsView({
             <span className="smx-switch-track" />
           </label>
         </div>
+      </section>
+
+      <section className="smx-panel" id="panel-settings-evolution">
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{perf.evolution}</strong>
+            <span className="smx-muted">{perf.about}</span>
+          </div>
+          <label className="smx-switch">
+            <input type="checkbox" id="toggle-evolution" aria-label={perf.evolution}
+              disabled={saving} checked={evolution.enabled}
+              onChange={e => void changeEvolution({ enabled: e.target.checked })} />
+            <span className="smx-switch-track" />
+          </label>
+        </div>
+        {evolution.enabled && (["intervalSeconds", "minBatches"] as const).map(key => {
+          const label = key === "intervalSeconds" ? perf.interval : perf.minimum;
+          const options = key === "intervalSeconds" ? [10, 60, 300, 900, 3600] : [2, 3, 5, 10, 20];
+          return <label key={key} className="smx-setting-row">
+            <strong>{label}</strong>
+            <select className="smx-select" id={"evolution-" + key} value={evolution[key]} disabled={saving}
+              onChange={e => void changeEvolution({ [key]: Number(e.target.value) })}>
+              {[...new Set([...options, evolution[key]])].sort((a,b) => a-b).map(n => <option key={n}>{n}</option>)}
+            </select>
+          </label>;
+        })}
       </section>
 
       <section className="smx-panel" id="panel-settings-supervision">
