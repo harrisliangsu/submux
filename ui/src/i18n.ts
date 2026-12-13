@@ -81,7 +81,9 @@ const performanceZh = {
   ready: "已同步", unavailable: "索引暂不可用，保留本地记录", syncing: "正在同步", fresh: "暂无记录",
   evolution: "自进化", interval: "复盘周期", minimum: "最少匹配批次", last: "上次复盘", batches: "批次", changes: "建议调整",
   crossTask: "同项目跨任务建议", comparisons: "可比任务", transfers: "跨任务建议", withdrawn: "跨任务撤回", next: "下次检查",
-  crossTaskHelp: "多组对照均显示单人更省时或更省 Token 时，向类似任务提供建议。主 Agent 决定是否采纳。",
+  crossTaskHelp: "按路由档位权衡同项目实测耗时和 Token。失败或负反馈会撤回建议，主 Agent 决定是否采纳。",
+  comparisonTitle: "单人执行与双人分组对照", comparisonNote: "显示当前建议的历史变化。负数表示减少，Token 包含缓存。正向反馈不代表最终验收。",
+  positive: "正向反馈", unknown: "暂无评价", tradeoffs: "指标冲突或收益不足", qualityHolds: "缺少质量反馈",
   durationLabel: (n: number) => n % 86400 === 0 ? n / 86400 + " 天" : n % 3600 === 0 ? n / 3600 + " 小时" :
     n % 60 === 0 ? n / 60 + " 分钟" : n + " 秒",
   about: "定期复盘本机记录。重复分工经常排队或消耗大量输入时，可建议合并。关闭后立即恢复原建议。",
@@ -420,6 +422,8 @@ export interface UiMessages {
     title: string;
     probing: string;
     refreshProbe: string;
+    refreshOne: (name: string) => string;
+    refreshLabel: string;
     available: string;
     unavailable: string;
     unauthenticated: string;
@@ -1054,7 +1058,9 @@ const ZH_CN: UiMessages = {
   agents: {
     title: "Agent 后端",
     probing: "探测中...",
-    refreshProbe: "重新探测",
+    refreshProbe: "刷新全部",
+    refreshOne: name => "仅刷新 " + name,
+    refreshLabel: "刷新",
     available: "已就绪",
     unavailable: "不可用",
     unauthenticated: "未登录供应商",
@@ -1262,7 +1268,9 @@ const EN: UiMessages = {
     evolution: "Self-evolution", interval: "Review interval", minimum: "Minimum matching batches",
     crossTask: "Cross-task advice in this project", comparisons: "Comparable tasks", transfers: "Cross-task suggestions",
     withdrawn: "Cross-task withdrawals", next: "Next check",
-    crossTaskHelp: "Suggest one worker on similar new tasks when it saved time or tokens on different file sets. The host decides.",
+    crossTaskHelp: "Weigh time and tokens in this project using your routing strategy. Failures or negative feedback withdraw advice. The host decides.",
+    comparisonTitle: "One worker vs two", comparisonNote: "Past changes for current suggestions. Negative values mean reductions. Tokens include cache. Positive feedback cannot establish acceptance.",
+    positive: "Positive feedback", unknown: "Unrated", tradeoffs: "Mixed or insufficient gains", qualityHolds: "Missing quality feedback",
     durationLabel: n => {
       const [scale, unit] = n % 86400 === 0 ? [86400,"day"] : n % 3600 === 0 ? [3600,"hour"] :
         n % 60 === 0 ? [60,"minute"] : [1,"second"];
@@ -1790,7 +1798,9 @@ const EN: UiMessages = {
   agents: {
     title: "Agent Backends",
     probing: "Probing...",
-    refreshProbe: "Refresh Probe",
+    refreshProbe: "Refresh all",
+    refreshOne: name => "Refresh " + name + " only",
+    refreshLabel: "Refresh",
     available: "Ready",
     unavailable: "Unavailable",
     unauthenticated: "Not Signed In",

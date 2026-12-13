@@ -262,10 +262,11 @@ export class PiCliAdapter implements BackendAdapter {
       return structuredClone(res);
     }
 
-    const ver = await runProbeCommand(binaryPath, ["--version"], {
-      timeoutMs: this.probeTimeoutMs,
-      env: this.env
-    });
+    const options = { timeoutMs: this.probeTimeoutMs, env: this.env };
+    const [ver, listRun] = await Promise.all([
+      runProbeCommand(binaryPath, ["--version"], options),
+      runProbeCommand(binaryPath, ["--list-models"], options)
+    ]);
     if (ver.code !== 0) {
       const res: BackendProbeResult = {
         backend: this.id,
@@ -283,10 +284,6 @@ export class PiCliAdapter implements BackendAdapter {
     }
     const version = ver.stdout.trim().split(/\r?\n/)[0]?.trim() || "unknown";
 
-    const listRun = await runProbeCommand(binaryPath, ["--list-models"], {
-      timeoutMs: this.probeTimeoutMs,
-      env: this.env
-    });
     if (listRun.timedOut || listRun.code !== 0) {
       if (canReuseLastReadyProbe(this.lastReadyProbe, now, opts.force)) {
         const preserved = structuredClone(this.lastReadyProbe.result);

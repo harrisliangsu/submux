@@ -175,6 +175,24 @@ export function PerformanceView({ transport, snapshot, messages, onSettings }: P
         <Detail active={active} rows={rows} messages={messages} choose={choose} />
       </div>
     </>}
+    {learning && !!review?.objectives?.length && <section className="smx-panel perf-objectives">
+      <h2 className="smx-section-title">{t.comparisonTitle}</h2>
+      {review.objectives.map((item, index) => (
+        <div className="perf-comparison" key={index}>
+          <div><strong>{messages.profiles.autoStrategies[item.strategy].label}</strong>
+            <small>{item.rated ? t.positive + " " + item.rated + "/" + item.workers : t.unknown}</small>
+          </div>
+          {([["time", item.timeSavedPct], ["tokens", item.tokensSavedPct]] as const).map(([key, saving]) =>
+            <div key={key}>
+              <div className="perf-delta"><small>{key === "time" ? t.totalMs : "Token"}</small>
+                <b>{saving < 0 ? "+" : ""}{-saving}%</b></div>
+              <div className="perf-delta-track" aria-hidden="true">
+                <i style={{ width: Math.min(100, Math.abs(saving)) / 2 + "%" }} data-increase={saving < 0} />
+              </div>
+            </div>)}
+        </div>))}
+      <small>{t.comparisonNote}</small>
+    </section>}
     <section className="smx-panel perf-health">
       {health && <div>
         <strong>{t.local} · {health.pendingEvents ? t.syncing :
@@ -189,6 +207,8 @@ export function PerformanceView({ transport, snapshot, messages, onSettings }: P
         {learning && review?.transfers !== undefined && <small>{[
           t.comparisons + " " + review.comparisons, t.transfers + " " + review.transfers,
           t.withdrawn + " " + review.withdrawn].join(" · ")}</small>}
+        {learning && review && (!!review.tradeoffs || !!review.qualityHolds) &&
+          <small>{t.tradeoffs} {review.tradeoffs ?? 0} · {t.qualityHolds} {review.qualityHolds ?? 0}</small>}
         {learning && review?.nextAt && <small>{t.next} {t.date(review.nextAt)}</small>}
       </div>
       <button className="smx-btn" onClick={onSettings}>{messages.app.tabSettings} →</button>

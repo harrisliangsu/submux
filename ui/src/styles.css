@@ -1735,6 +1735,12 @@ body {
   gap: 6px;
 }
 
+.smx-agent-sub .smx-probe-one {
+  padding: 2px 7px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .smx-agent-sub {
   display: flex;
   flex-wrap: wrap;

@@ -11,10 +11,14 @@ import { fixture, sequence } from "./transfer-fixtures.mjs";
 
 const [flag, model, ...rest] = process.argv.slice(2);
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
-if (flag !== "--run" || !model || model.startsWith("-") || rest.length) {
-  console.log("Preview only. --run MODEL executes generated code locally and uses real Codex quota.");
-  for (const [i, rows] of sequence.entries()) console.log(i + 1, rows.map(r => r[0]), i < 4 ? "paired observation" : "held out");
-  process.exitCode = flag && flag !== "--dry-run" ? 1 : 0;
+const paired = flag === "--run-pairs" || flag === "--preview-pairs";
+const rounds = paired ? sequence.slice(4).flatMap(rows => [rows, rows]) : sequence;
+const together = i => [1, 2, 5].includes(i);
+if ((flag !== "--run" && flag !== "--run-pairs") || !model || model.startsWith("-") || rest.length) {
+  console.log("Preview only. --run MODEL and --run-pairs MODEL execute generated code locally and use real Codex quota.");
+  for (const [i, rows] of rounds.entries()) console.log(i + 1, rows.map(r => r[0]),
+    paired ? (together(i) ? "single" : "two workers") : i < 4 ? "paired observation" : "held out");
+  process.exitCode = flag && flag !== "--dry-run" && flag !== "--preview-pairs" ? 1 : 0;
 } else {
   console.log(JSON.stringify(await trial(), null, 2));
 }
@@ -46,8 +50,8 @@ async function trial() {
     const cfg = read(configFile);
     Object.assign(cfg.profiles.find(p => p.id === "coding"), options);
     cfg.routing.mode = "rules";
-    cfg.routing.strategy = "economy";
-    cfg.evolution = { enabled:true, intervalSeconds:10, minBatches:2 };
+    cfg.routing.strategy = paired ? "balanced" : "economy";
+    cfg.evolution = { enabled:!paired, intervalSeconds:10, minBatches:2 };
     fs.writeFileSync(configFile, JSON.stringify(cfg));
     const git = (...args) => execFileSync("git", args, {cwd, env:iso.env, shell:false, stdio:"pipe"});
     git("init","-q");
@@ -62,7 +66,7 @@ async function trial() {
     git("-c","user.name=bench","-c","user.email=bench@submux.local","commit","-qm","fixture");
     const { command, args } = read(path.join(iso.homeDir,".gemini/config/plugins/submux/mcp_config.json")).mcpServers.submux;
     await client.connect(new StdioClientTransport({ command, args, cwd, env:iso.env, stderr:"ignore" }));
-    for (const [i, rows] of sequence.entries()) {
+    for (const [i, rows] of rounds.entries()) {
       const f = fixture(rows);
       if (i) { restore(); await new Promise(r => setTimeout(r,11000)); }
       const start = Date.now(), deadline = start + 480000;
@@ -76,8 +80,9 @@ async function trial() {
       const task = { prompt:f.prompt([0,1,2,3]), permission:options.permission, independentPaths:true,
         taskScenario:"coding", taskComplexity:"medium", writePaths:f.files };
       const { recommendation:a } = await call("submux_status", { cwd, brief:true, task });
-      const training = i < 4;
-      const groups = training ? (i%2 ? [[0,1,2,3]] : [[0,1],[2,3]]) :
+      const training = !paired && i < 4;
+      const groups = paired ? (together(i) ? [[0,1,2,3]] : [[0,1],[2,3]]) :
+        training ? (i%2 ? [[0,1,2,3]] : [[0,1],[2,3]]) :
         a.action === "single" ? [[0,1,2,3]] : a.split?.groups;
       if (!groups) throw Error("Expected a scoped assignment");
       const runs = groups.map(indices=>({ prompt:f.prompt(indices), writePaths:indices.map(n=>f.files[n]), timeoutMs:480000 }));
@@ -98,7 +103,7 @@ async function trial() {
       trials.push(result);
       console.error(JSON.stringify(result));
     }
-    return { version:SUBMUX_VERSION, build:buildDigest(), ...options, strategy:"economy", trials };
+    return { version:SUBMUX_VERSION, build:buildDigest(), ...options, strategy:cfg.routing.strategy, trials };
   } finally {
     await client.close();
     await iso.cleanup();

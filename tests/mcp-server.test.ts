@@ -133,6 +133,37 @@ async function setupMcpHarness(options: {
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
+  it("streams fast catalog entries and refreshes a single agent without waiting for the rest", async () => {
+    const gate = createDeferred();
+    const { client, adapters } = await setupMcpHarness({ probeGate: gate.promise });
+    const slow = vi.spyOn(adapters.get("codex")!, "probe");
+    const fast = vi.fn(async (): Promise<BackendProbeResult> => ({
+      backend:"pi", available:true, status:"ready", models:[], supportedPermissions:["read-only"],
+      probedAt:new Date().toISOString()
+    }));
+    adapters.register({ ...adapters.get("codex")!, id:"pi", probe:fast });
+    const snapshot = async () => parseToolJson<DaemonSnapshot>(
+      await client.callTool({name:"app_get_snapshot", arguments:{cached:true}}));
+    try {
+      await snapshot();
+      const partial = await snapshot();
+      expect(partial.catalogPending).toEqual(["codex"]);
+      expect(partial.backends?.pi).toMatchObject({available:true, probeMs:expect.any(Number)});
+      expect(partial.backends?.codex).toBeUndefined();
+      const updated = parseToolJson<DaemonSnapshot>(await client.callTool({
+        name:"app_probe_backends", arguments:{backend:"pi", force:true}
+      }));
+      expect(Object.keys(updated.backends!)).toEqual(["pi"]);
+      expect(fast).toHaveBeenCalledTimes(2);
+      // Startup began the slow probe before this spy was attached.
+      expect(slow).not.toHaveBeenCalled();
+      expect(adapters.pendingIds()).toEqual(["codex"]);
+    } finally { gate.resolve(); }
+    const full = parseToolJson<DaemonSnapshot>(await client.callTool({name:"app_get_snapshot",arguments:{}}));
+    expect(Object.keys(full.backends!).sort()).toEqual(["codex","pi"]);
+    expect(full.catalogPending).toBeUndefined();
+  });
+
   it("opens a queue before initial discovery, joins in-flight probes and later returns the catalog", async () => {
     const gate = createDeferred();
     const { client, adapters, daemonClient } = await setupMcpHarness({ probeGate: gate.promise });

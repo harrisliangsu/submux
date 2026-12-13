@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pathKeys, reviewHistory, shapeKeys } from "../src/daemon/evolution.js";
+import { assessObjectives, compareScope } from "../src/daemon/objectives.js";
 import { TelemetryLedger } from "../src/daemon/telemetry.js";
 import { resolveWorkspaceKey } from "../src/daemon/workspace-lock.js";
 import { recommendDelegation } from "../src/mcp/delegation.js";
@@ -104,7 +105,8 @@ describe("local review", () => {
     expect(advice).toMatchObject({action:"single", reason:"cross_task_history",
       split:{decision:"consider",groups:[[0],[1]]}, evolution:{comparisons:2,minSavingPct:50}});
     expect(JSON.stringify(advice)).not.toMatch(/[a-f0-9]{64}/);
-    expect(advice).toMatchObject({ hint: expect.stringContaining("may take longer") });
+    expect(advice).toMatchObject({ hint: expect.stringContaining("saved time and tokens"),
+      evolution: { objectives: { quality:"unknown", rated:0, workers:6, timeSavedPct:68.2, tokensSavedPct:50 } } });
     for (const override of [{explicit:true},{taskComplexity:"high" as const},{estimates:{directMs:5,workerMs:1,coordinationMs:1}},
       {taskScenario:"testing" as const},{independentReview:true},{assignment:"host" as const},{keepTogether:[[0,1]]}]) {
       expect((await recommendDelegation(snap,dir,{...task,...override})).reason).not.toBe("cross_task_history");
@@ -119,12 +121,57 @@ describe("local review", () => {
       {usage:{totalTokens:20200}},{shapeKeys:undefined},{attempt:2}]) {
       expect(analyze([...rows.slice(0,5),{...rows[5],...patch} as TelemetryRecord]).adjustments).toEqual([]);
     }
+    const quality = { ...policy, strategy:"quality" as const };
+    expect(reviewHistory(rows,quality,now).review).toMatchObject({qualityHolds:1,transfers:0});
+    const rated = rows.map(r => ({...r, feedback:{rating:"positive" as const, tags:[], submittedAt:r.recordedAt}}));
+    expect(reviewHistory(rated,quality,now).review).toMatchObject({transfers:1,
+      objectives:[{quality:"positive",rated:6,workers:6}]});
+    const low = rated.map((v,i) => i === 5 ? {...v, feedback:{...v.feedback,tags:["low_quality" as const]}} : v);
+    expect(analyze(low).adjustments).toHaveLength(0);
+    const overlaps = rows.map((v,i) => (i%3 === 2 ? {...v, timing:{totalMs:5000,runningMs:5000}} : v));
+    expect(analyze(overlaps).review.comparisons).toBe(0);
+    const slower = overlaps.map((v,i) => (i%3 === 2
+      ? {...v, recordedAt:new Date(Date.parse(v.recordedAt) + 2500).toISOString()} : v));
+    const held = reviewHistory(slower,{...policy,strategy:"balanced"},now);
+    expect(held.review).toMatchObject({tradeoffs:1,transfers:0});
+    const economy = analyze(slower);
+    expect(await recommendDelegation({...snap,adjustments:economy.adjustments},dir,task)).toMatchObject({
+      hint:expect.stringContaining("took longer"), evolution:{objectives:{ timeSavedPct:-13.6, tokensSavedPct:50 }}
+    });
     const later = row(6,targets,false);
     expect(analyze([...rows,later]).review.transfers).toBe(1);
     expect(analyze([...rows,{...later,usage:{totalTokens:25000}}]).review).toMatchObject({transfers:0,withdrawn:1});
     expect(reviewHistory(rows,{...policy,evolution:{...c.evolution,crossTask:false}},now).adjustments).toEqual([]);
     expect(reviewHistory(rows,policy,now + 30*86400000).adjustments).toEqual([]);
   });
+  it("weights time and tokens using the selected strategy without imputing acceptance", () => {
+    const costs = (wallMs:number, totalTokens:number, rated = 0) =>
+      ({ groups:{ wallMs:1000, totalTokens:10000 }, single:{ wallMs, totalTokens }, rated, workers:3 });
+    const lowerVolume = [costs(1300,5000), costs(1200,7000)];
+    expect(assessObjectives(lowerVolume,"economy")).toEqual({ evidence: {
+      strategy:"economy", timeSavedPct:-25, tokensSavedPct:40, quality:"unknown", rated:0, workers:6
+    } });
+    for (const strategy of ["fast","balanced"] as const) expect(assessObjectives(lowerVolume,strategy).hold).toBe("tradeoff");
+    const faster = [costs(500,12000),costs(600,11000)];
+    expect(assessObjectives(faster,"fast").hold).toBeUndefined();
+    expect(assessObjectives(faster,"economy").hold).toBe("tradeoff");
+    expect(assessObjectives([costs(5000,9900)],"economy").hold).toBe("tradeoff");
+    expect(assessObjectives([costs(980,90000)],"fast").hold).toBe("tradeoff");
+    expect(assessObjectives([costs(500,8000),costs(600,8500)],"balanced").hold).toBeUndefined();
+    for (const strategy of ["quality","flagship"] as const) {
+      const partial = assessObjectives([costs(400,5000,2)],strategy);
+      expect(partial).toMatchObject({ hold:"quality", evidence:{quality:"partial",rated:2,workers:3} });
+      expect(assessObjectives([costs(400,5000,3)],strategy).hold).toBeUndefined();
+      expect(assessObjectives([costs(1400,5000,3)],strategy).hold).toBe("tradeoff");
+    }
+    const rows = observations();
+    const single = { ...rows[0]!, batchKey:undefined };
+    expect(compareScope([rows.slice(0,2)],[single])?.groups.wallMs).toBe(4400);
+    expect(compareScope([rows.slice(0,2)],[{...single,timing:undefined}])).toBeUndefined();
+    expect(compareScope([rows.slice(0,2)],[{...single,usage:undefined}])).toBeUndefined();
+    expect(compareScope([rows.slice(0,2)],[single,{...single,usage:{totalTokens:60000}}])?.single.totalTokens).toBe(60000);
+  });
+
   it("reviews on a timer, replays once on restart, respects host intent, and forgets immediately", async () => {
     vi.useFakeTimers({ toFake: ["Date","setInterval","clearInterval"] });
     vi.setSystemTime(now);

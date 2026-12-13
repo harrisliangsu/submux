@@ -160,8 +160,8 @@ export async function recommendDelegation(
     if (normalized?.length === paths.length) {
       const key = partitionKey(split.groups.map(group => pathKeys(claim.workspaceKey, group.map(i => normalized[i]!))));
       const match = snapshot.adjustments.find(a => !a.transfer && a.key === key && a.expiresAt > Date.now());
-      if (match) return { ...single, reason: "local_history",
-        evolution: { signal: match.reason, batches: match.batches } };
+      if (match) return { ...single, reason: "local_history", split: { field, ...split },
+        evolution: { signal: match.reason, batches: match.batches, objectives: match.objectives } };
       if (snapshot.config.evolution.crossTask !== false && (complexity === "low" || complexity === "medium")) {
         const shapes = split.groups.map(group => shapeKeys(claim.workspaceKey, group.map(i => normalized[i]!),
           scenario, snapshot.config.routing));
@@ -172,10 +172,14 @@ export async function recommendDelegation(
             !observed.some(p => a.transfer!.observed.includes(p)));
           if (related?.transfer) return { ...single, reason: "cross_task_history", split: { field, ...split },
             evolution: { signal: related.reason, batches: related.batches, comparisons: related.transfer.comparisons,
-              minSavingPct: related.transfer.minSavingPct },
-            hint: related.reason === "input_heavy"
-              ? "One worker used fewer tokens on similar scopes. It may take longer. Keep both groups when parallelism matters."
-              : "One worker finished sooner on similar scopes with queue delays. Keep both groups if they suit this task." };
+              minSavingPct: related.transfer.minSavingPct, objectives: related.objectives },
+            hint: related.objectives && related.objectives.tokensSavedPct < 0
+              ? "One worker finished sooner but used more tokens. Keep both groups if cost matters."
+              : related.objectives && related.objectives.timeSavedPct > 0 && related.objectives.tokensSavedPct > 0
+                ? "One worker saved time and tokens on similar edits. Verify quality and keep both groups if useful."
+                : related.objectives && related.objectives.timeSavedPct < 0
+                  ? "One worker used fewer tokens but took longer. Keep both groups when speed matters."
+                  : "One worker saved resources on similar edits. Keep both groups if useful." };
         }
       }
     }

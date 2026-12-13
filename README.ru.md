@@ -73,6 +73,8 @@ submux ui
 
 По умолчанию анализ выполняется раз в сутки. Интервал можно изменить, а подсказки по другим задачам отключить отдельно. Очередь доступна во время загрузки агентов. Команды `submux bench startup` и `submux bench transfer` позволяют [повторить измерения](benchmarks/README.md#cross-task-advice-and-console-startup).
 
+Сравните время, токены и результаты тестов командой `submux bench objectives`. На вкладке Agents можно обновить одного агента. Для [замера времени обнаружения](benchmarks/README.md#multiple-objectives-and-agent-discovery) запустите `submux bench catalog`.
+
 `submux bench planning` проверяет группировку задач и зависимости. `submux bench supervision` проверяет ход работы и передачу уточнений на имитаторах семи агентов.
 
 ### Воспроизводимый бенчмарк в одном семействе (`3×` повтора · `N = 36` пар / `72` запуска)

@@ -176,11 +176,11 @@ export class HttpDaemonTransport implements TransportAdapter {
     return res.config;
   }
 
-  public async probeBackends(force = false): Promise<Record<string, BackendProbeResult>> {
+  public async probeBackends(force = false, backend?: string): Promise<Record<string, BackendProbeResult>> {
     const res = await this.request<{ backends: Record<string, BackendProbeResult> }>(
       "POST",
       "/api/backends/probe",
-      { force }
+      { force, ...(backend ? { backend } : {}) }
     );
     return res.backends;
   }

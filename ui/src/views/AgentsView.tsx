@@ -30,7 +30,8 @@ export interface AgentsViewProps {
   capabilities?: CapabilityCatalogSnapshot;
   messages: UiMessages;
   saving: boolean;
-  onProbeBackends: (force: boolean) => Promise<void>;
+  pending?: string[];
+  onProbeBackends: (force: boolean, backend?: string) => Promise<void>;
   onSaveConfig: (next: SubmuxConfig) => Promise<boolean>;
 }
 
@@ -60,6 +61,7 @@ function formatPerfMs(ms: number): string {
 export function AgentsView({
   config,
   backends,
+  pending = [],
   telemetry,
   capabilities,
   messages,
@@ -67,7 +69,7 @@ export function AgentsView({
   onProbeBackends,
   onSaveConfig
 }: AgentsViewProps) {
-  const [probing, setProbing] = useState(false);
+  const [probing, setProbing] = useState<string>();
   const [expandedBackends, setExpandedBackends] = useState<Record<string, boolean>>({});
   const [modelPages, setModelPages] = useState<Record<string, number>>({});
   const [tuneDraft, setTuneDraft] = useState<ModelTuneDraft | null>(null);
@@ -76,12 +78,12 @@ export function AgentsView({
   const a = messages.agents;
   const pm = messages.profiles;
 
-  const handleProbe = async (): Promise<void> => {
-    setProbing(true);
+  const handleProbe = async (backend?: string): Promise<void> => {
+    setProbing(backend ?? "*");
     try {
-      await onProbeBackends(true);
+      await onProbeBackends(true, backend);
     } finally {
-      setProbing(false);
+      setProbing(undefined);
     }
   };
 
@@ -392,10 +394,10 @@ export function AgentsView({
               type="button"
               id="btn-probe-backends"
               className="smx-btn"
-              disabled={probing}
+              disabled={!!probing || pending.length > 0}
               onClick={() => void handleProbe()}
             >
-              {probing ? a.probing : a.refreshProbe}
+              {probing === "*" ? a.probing : a.refreshProbe}
             </button>
           </div>
         </div>
@@ -404,6 +406,7 @@ export function AgentsView({
           {agentRows.map((agent) => {
             const probe = backends[agent.id];
             const status = resolveStatus(probe);
+            const busy = pending.includes(agent.id) || probing === agent.id;
             const isNotInstalled = status === "not_installed";
             const expanded = Boolean(expandedBackends[agent.id]);
             const modelCount = probe?.models.length ?? 0;
@@ -451,7 +454,7 @@ export function AgentsView({
                         {(status === "ready" || status === "unauthenticated" || status === "error") && (
                           <span className="smx-dot" />
                         )}
-                        {statusText}
+                        {busy && !probe ? a.probing : statusText}
                       </span>
                       {probe?.version && (
                         <span className="smx-muted smx-mono">{probe.version}</span>
@@ -476,6 +479,11 @@ export function AgentsView({
                     </div>
 
                     <div className="smx-agent-sub">
+                      <button type="button" className="smx-btn smx-probe-one"
+                        aria-label={a.refreshOne(agent.name)} title={a.refreshOne(agent.name)}
+                        disabled={!!probing || busy} onClick={() => void handleProbe(agent.id)}>
+                        {busy ? a.probing : "↻ " + (probe?.probeMs === undefined ? a.refreshLabel : formatPerfMs(probe.probeMs))}
+                      </button>
                       {probe && status !== "not_installed" ? (
                         <>
                           {probe.binaryPath && (

@@ -30,7 +30,7 @@ import {
   parseQoderStreamJsonLine
 } from "../src/adapters/qoder-cli.js";
 import { createDefaultAdapterRegistry } from "../src/adapters/registry.js";
-import type { BackendAdapter } from "../src/adapters/types.js";
+import { AdapterRegistry, type BackendAdapter } from "../src/adapters/types.js";
 import { routeAutoTask } from "../src/daemon/auto-router.js";
 import {
   CapabilityCatalog,
@@ -72,6 +72,35 @@ afterEach(() => {
 });
 
 describe("Multi-Agent Adapter Registry & Parsers", () => {
+  it("keeps forced discovery timings and results when a background read finishes late", async () => {
+    const registry = new AdapterRegistry();
+    const result = (minute: number): BackendProbeResult => ({
+      backend:"pi", status:"ready", available:true, supportedPermissions:["read-only"], models:[],
+      probedAt:new Date(minute * 60000).toISOString()
+    });
+    let release!: (r:BackendProbeResult) => void;
+    const pending = new Promise<BackendProbeResult>(resolve => { release = resolve; });
+    const current = result(2);
+    let first = true;
+    registry.register({
+      id:"pi", supportedPermissions:["read-only"],
+      async probe() {
+        if (!first) return current;
+        first = false;
+        return pending;
+      },
+      async run() { throw Error("Unexpected execution"); }
+    });
+    const stale = registry.probe("pi");
+    const forced = await registry.probe("pi", { force:true });
+    expect(forced.probeMs).toEqual(expect.any(Number));
+    release(result(1));
+    await stale;
+    expect(registry.getCachedProbe("pi")).toEqual(forced);
+    expect(await registry.probe("pi")).toEqual(forced);
+    expect(registry.pendingIds()).toEqual([]);
+  });
+
   it("registers all 7 Phase 1 Agent CLI adapters in canonical order", () => {
     const registry = createDefaultAdapterRegistry();
     expect(registry.listIds()).toEqual([

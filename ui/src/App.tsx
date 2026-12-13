@@ -194,6 +194,16 @@ export function App() {
     };
   }, [mode, authToken, refreshSnapshot]);
 
+  // Only an open directory needs the fast part of discovery. Keep ordinary
+  // queue polling unchanged and never overlap a slow host response.
+  useEffect(() => {
+    if (mode !== "mcp-app" || activeView !== "agents" || !snapshot?.catalogPending?.length) return;
+    const timer = setTimeout(() => {
+      if (pendingSnapshot.current === null) void refreshSnapshot();
+    }, snapshot.catalogPending.length > 2 ? 450 : 1250);
+    return () => clearTimeout(timer);
+  }, [activeView, mode, snapshot, refreshSnapshot]);
+
   const handleSaveConfig = useCallback(
     async (nextConfig: SubmuxConfig): Promise<boolean> => {
       const transport = transportRef.current;
@@ -240,19 +250,20 @@ export function App() {
   );
 
   const handleProbeBackends = useCallback(
-    async (force: boolean) => {
+    async (force: boolean, backend?: string) => {
       const transport = transportRef.current;
       if (!transport) return;
       setError(null);
       try {
-        const probed = await transport.probeBackends(force);
-        setBackends(probed);
+        const probed = await transport.probeBackends(force, backend);
+        setBackends(prev => ({ ...prev, ...probed }));
+        await refreshSnapshot();
         showNotice(t.app.noticeProbeUpdated);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [showNotice, t.app.noticeProbeUpdated]
+    [refreshSnapshot, showNotice, t.app.noticeProbeUpdated]
   );
 
   const handleCancelRun = useCallback(
@@ -622,14 +633,15 @@ export function App() {
               onRefreshSnapshot={refreshSnapshot}
             />
           )}
-          {activeView === "agents" && !initializing && (
+          {activeView === "agents" && (
             <AgentsView
+              pending={snapshot.catalogPending}
               config={snapshot.config}
               backends={backends}
               telemetry={snapshot.telemetry}
               capabilities={snapshot.capabilities}
               messages={t}
-              saving={saving}
+              saving={saving || initializing}
               onProbeBackends={handleProbeBackends}
               onSaveConfig={handleSaveConfig}
             />

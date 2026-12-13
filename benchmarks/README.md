@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.20.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.21.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -14,6 +14,8 @@ With Node.js 22 or later, run `npx -y submux@0.20.0 bench` or `submux bench` aft
 | Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
 | Is the proposed handoff useful and is ownership clear? | `submux bench granularity --json` | Same-input and optional evidence cases |
 | When would measured outcomes change the choice? | `submux bench benefit [FILE] --json` | Paired outcomes under different preferences |
+| Which assignment saves time and tokens? | `submux bench objectives --json` | [Balanced decisions and six measured alternatives](#multiple-objectives-and-agent-discovery) |
+| How long do CLI checks take? | `submux bench catalog --json` | [Simulated by default, installed CLIs with --live](#multiple-objectives-and-agent-discovery) |
 | How fast is the queue available? | `submux bench startup --json` | [Queue and backend readiness](#cross-task-advice-and-console-startup) |
 | Can advice transfer to unseen paths? | `submux bench transfer --json` | [Policy controls and held-out results](#cross-task-advice-and-console-startup) |
 | How much does local history cost? | `submux bench history --json` | Cold startup, reads, HTTP, writes, shutdown and restart |
@@ -428,6 +430,44 @@ node benchmarks/run-multi-cli.mjs --out benchmarks/results/my-multi-cli.json
 # 4. Regenerate Light & Dark SVG charts from any JSON result
 node scripts/generate-benchmark-svg.mjs benchmarks/results/my-3x-run.json
 ```
+
+## Multiple objectives and agent discovery
+
+`submux bench objectives --json` replays the installed policy and scores it alongside the saved 0.20.0 choices on [six real Codex runs](results/objectives-v0.21.0.json). The runs cover both assignments for each of three held-out edits, alternating two workers first, one first, two first. Both choices use the same 0.20.0 executor, `gpt-6.2-sol`, medium effort, workspace write, two slots and a 480-second limit per task. This isolates assignment from executor changes. The host can ignore the advice.
+
+The training replay takes the four earlier [training rounds](results/cross-task-v0.20.0.json) from the candidate arm. It reconstructs local paths, sessions and a common enqueue time per batch, then evaluates those observations under a balanced preference. The original training runs used economy. Training and held-out edits are disjoint. The local script keeps the original groups when the preview leaves planning to the host. Neither version ingests the six test results to make its choice.
+
+| Held-out totals | 0.20.0 preview | 0.21.0 preview |
+|---|---:|---:|
+| Worker launches | 6 | 3 |
+| Preview through completion, seconds | 230.391 | 176.007 |
+| Worker tokens including cache | 464,005 | 236,468 |
+| Uncached input tokens | 71,726 | 29,296 |
+| External assertions | 24/24 | 24/24 |
+| Four files changed, at least 42 passing tests per module | 3/3 | 3/3 |
+
+Time excludes fixture resets, inter-round delays and external grading. The third edit took 2.188 seconds longer with one worker. Training feedback was absent. These checks cover the fixtures only. One attempt per alternative gives no estimate of user acceptance, bills, host adoption or the expected gain on other work.
+
+To repeat from source, run `npm ci` and `npm run build`. Preview with `node benchmarks/transfer-live.mjs --preview-pairs`. The optional `node benchmarks/transfer-live.mjs --run-pairs MODEL` consumes real Codex quota and runs generated code in temporary workspaces. Use a disposable environment. To match the recorded executor, copy this driver to the same path in a built 0.20.0 checkout. To reproduce either preview, place [objective-trial.mjs](lib/objective-trial.mjs) under `benchmarks/lib/` in each build and run the following command there.
+
+```sh
+node --input-type=module -e 'import {previewObjectives} from "./benchmarks/lib/objective-trial.mjs"; console.log(JSON.stringify(await previewObjectives()))'
+```
+
+**Discovery.** Run `submux bench catalog --json` for a scripted fast and slow agent. Use `submux bench catalog --live --json` to run five rounds with installed CLIs. This may contact providers and refresh authentication. Each fresh registry forces all checks, then Codex alone, then requests an ordinary reread. Compare per-agent times, statuses and model counts. Entries can change between calls. An error ends a check and does not count as ready. Rereads can trigger checks on expired entries. The following local samples use milliseconds and the median of five trials per build.
+
+| Seven installed CLIs | 0.20.0 | 0.21.0 |
+|---|---:|---:|
+| Fourth result, old build first | 1,773 | 1,607 |
+| All results, old build first | 11,194 | 16,835 |
+| Fourth result, alternating builds | 3,256 | 2,936 |
+| All results, alternating builds | 19,314 | 19,474 |
+| Kimi / Pi / Qoder, alternating builds | 3,256 / 1,726 / 2,444 | 2,936 / 1,469 / 1,992 |
+| Codex alone via the registry, alternating builds | 28 | 27 |
+
+The first sequence had zero and one Grok timeout respectively. Both alternating arms saw four Grok timeouts. Remote calls and retries dominated full discovery. These runs show no overall full-scan speedup. The console now lets you refresh only the needed entry. With a scripted 3.2-second agent in a local MCP App bridge, the complete directory appeared in 5,127 → 3,967 ms (three opens per build, median). This includes polling and rendering.
+
+To isolate the three changed adapters on POSIX, run `node /path/to/benchmarks/catalog-overlap.mjs` from each built checkout, alternating order. The [script](catalog-overlap.mjs) creates fresh local executables with 280 ms version and list delays. All three returned in 1,492 → 1,475 ms (median, five runs each). A separate fixture reusing the executable across rounds took 698 → 361 ms. Process startup affects the observed benefit.
 
 ## Cross-task advice and console startup
 

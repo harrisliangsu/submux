@@ -85,7 +85,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.20.0" },
+      { name: "submux", version: "0.21.0" },
       {},
       { autoResize: true }
     );
@@ -230,10 +230,10 @@ export class McpAppTransport implements TransportAdapter {
     return res.config;
   }
 
-  public async probeBackends(force = false): Promise<Record<string, BackendProbeResult>> {
+  public async probeBackends(force = false, backend?: string): Promise<Record<string, BackendProbeResult>> {
     const res = await this.callTool<{ backends: Record<string, BackendProbeResult> }>(
       "app_probe_backends",
-      { force }
+      { force, ...(backend ? { backend } : {}) }
     );
     return res.backends;
   }

@@ -1,0 +1,417 @@
+{
+  "baseline": {
+    "version": "0.20.0",
+    "strategy": "balanced",
+    "choices": [
+      {
+        "workers": 2,
+        "reason": "host_planning"
+      },
+      {
+        "workers": 2,
+        "reason": "host_planning"
+      },
+      {
+        "workers": 2,
+        "reason": "host_planning"
+      }
+    ]
+  },
+  "measured": {
+    "version": "0.20.0",
+    "build": "8204d09382fc961fe046388fadbe53e5ab601bb672fbd7ea5c9e27edc4b41f42",
+    "model": "gpt-6.2-sol",
+    "reasoningEffort": "medium",
+    "permission": "workspace-write",
+    "strategy": "balanced",
+    "trials": [
+      {
+        "round": 1,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 2,
+            "timing": {
+              "admissionMs": 385,
+              "probeMs": 382,
+              "routingMs": 1,
+              "decisionMs": 0,
+              "queuedMs": 3,
+              "processStartMs": 36,
+              "firstEventMs": 747,
+              "runningMs": 91891,
+              "totalMs": 91894
+            },
+            "usage": {
+              "inputTokens": 65337,
+              "outputTokens": 456,
+              "cachedInputTokens": 53632,
+              "totalTokens": 65793
+            }
+          },
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 2,
+            "timing": {
+              "admissionMs": 1,
+              "probeMs": 0,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 0,
+              "processStartMs": 27,
+              "firstEventMs": 688,
+              "runningMs": 109115,
+              "totalMs": 109115
+            },
+            "usage": {
+              "inputTokens": 79726,
+              "outputTokens": 471,
+              "cachedInputTokens": 73088,
+              "totalTokens": 80197
+            }
+          }
+        ],
+        "wallMs": 109586,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            42,
+            43
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1248
+      },
+      {
+        "round": 2,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 19,
+              "probeMs": 19,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 1,
+              "processStartMs": 48,
+              "firstEventMs": 187,
+              "runningMs": 59517,
+              "totalMs": 59518
+            },
+            "usage": {
+              "inputTokens": 78104,
+              "outputTokens": 685,
+              "cachedInputTokens": 64512,
+              "totalTokens": 78789
+            }
+          }
+        ],
+        "wallMs": 59602,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            42,
+            43
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 585
+      },
+      {
+        "round": 3,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 21,
+              "probeMs": 20,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 1,
+              "processStartMs": 39,
+              "firstEventMs": 168,
+              "runningMs": 57996,
+              "totalMs": 57997
+            },
+            "usage": {
+              "inputTokens": 70325,
+              "outputTokens": 907,
+              "cachedInputTokens": 62464,
+              "totalTokens": 71232
+            }
+          }
+        ],
+        "wallMs": 58070,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            43,
+            43
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1147
+      },
+      {
+        "round": 4,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 2,
+            "timing": {
+              "admissionMs": 21,
+              "probeMs": 20,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 1,
+              "processStartMs": 52,
+              "firstEventMs": 202,
+              "runningMs": 64583,
+              "totalMs": 64584
+            },
+            "usage": {
+              "inputTokens": 87428,
+              "outputTokens": 738,
+              "cachedInputTokens": 75136,
+              "totalTokens": 88166
+            }
+          },
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 2,
+            "timing": {
+              "admissionMs": 1,
+              "probeMs": 0,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 1,
+              "processStartMs": 37,
+              "firstEventMs": 204,
+              "runningMs": 60568,
+              "totalMs": 60569
+            },
+            "usage": {
+              "inputTokens": 83275,
+              "outputTokens": 520,
+              "cachedInputTokens": 71296,
+              "totalTokens": 83795
+            }
+          }
+        ],
+        "wallMs": 64658,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            44,
+            42
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 590
+      },
+      {
+        "round": 5,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 2,
+            "timing": {
+              "admissionMs": 25,
+              "probeMs": 23,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 1,
+              "processStartMs": 61,
+              "firstEventMs": 213,
+              "runningMs": 51822,
+              "totalMs": 51823
+            },
+            "usage": {
+              "inputTokens": 66524,
+              "outputTokens": 570,
+              "cachedInputTokens": 51072,
+              "totalTokens": 67094
+            }
+          },
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 2,
+            "timing": {
+              "admissionMs": 0,
+              "probeMs": 0,
+              "routingMs": 0,
+              "decisionMs": 0,
+              "queuedMs": 2,
+              "processStartMs": 34,
+              "firstEventMs": 206,
+              "runningMs": 55990,
+              "totalMs": 55992
+            },
+            "usage": {
+              "inputTokens": 78428,
+              "outputTokens": 532,
+              "cachedInputTokens": 64768,
+              "totalTokens": 78960
+            }
+          }
+        ],
+        "wallMs": 56147,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            43,
+            43
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 1141
+      },
+      {
+        "round": 6,
+        "training": false,
+        "reason": "host_planning",
+        "groups": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "model": "gpt-6.2-sol",
+            "effort": "medium",
+            "permission": "workspace-write",
+            "scopeClean": true,
+            "modified": 4,
+            "timing": {
+              "admissionMs": 21,
+              "probeMs": 20,
+              "routingMs": 1,
+              "decisionMs": 0,
+              "queuedMs": 2,
+              "processStartMs": 56,
+              "firstEventMs": 197,
+              "runningMs": 58251,
+              "totalMs": 58253
+            },
+            "usage": {
+              "inputTokens": 85667,
+              "outputTokens": 780,
+              "cachedInputTokens": 77824,
+              "totalTokens": 86447
+            }
+          }
+        ],
+        "wallMs": 58335,
+        "grade": {
+          "passed": 8,
+          "total": 8,
+          "tests": [
+            44,
+            44
+          ],
+          "filesChanged": 4
+        },
+        "verifyMs": 590
+      }
+    ]
+  }
+}

@@ -226,10 +226,11 @@ export class KimiCliAdapter implements BackendAdapter {
       return structuredClone(res);
     }
 
-    const ver = await runProbeCommand(binaryPath, ["--version"], {
-      timeoutMs: this.probeTimeoutMs,
-      env: this.env
-    });
+    const options = { timeoutMs: this.probeTimeoutMs, env: this.env };
+    const [ver, provRun] = await Promise.all([
+      runProbeCommand(binaryPath, ["--version"], options),
+      runProbeCommand(binaryPath, ["provider", "list", "--json"], options)
+    ]);
     if (ver.code !== 0) {
       const res: BackendProbeResult = {
         backend: this.id,
@@ -246,11 +247,6 @@ export class KimiCliAdapter implements BackendAdapter {
       return structuredClone(res);
     }
     const version = ver.stdout.trim().split(/\r?\n/)[0]?.trim() || "unknown";
-
-    const provRun = await runProbeCommand(binaryPath, ["provider", "list", "--json"], {
-      timeoutMs: this.probeTimeoutMs,
-      env: this.env
-    });
 
     const provCombined = `${provRun.stdout}\n${provRun.stderr}`;
     const provUnauth =

@@ -125,6 +125,10 @@ export class AdapterRegistry {
     return Object.fromEntries(this.cachedProbes.entries());
   }
 
+  public pendingIds(): string[] {
+    return [...this.inFlightProbes.keys()];
+  }
+
   public hasCachedAll(): boolean {
     for (const id of this.adapters.keys()) {
       if (!this.cachedProbes.has(id)) return false;
@@ -161,11 +165,18 @@ export class AdapterRegistry {
       }
     }
 
+    const started = performance.now();
     const run = adapter
       .probe(opts)
       .then((result) => {
         if (adapter.steeringMethod) result = { ...result, steeringMethod: adapter.steeringMethod(result) };
-        this.cachedProbes.set(backendId, result);
+        const previous = this.cachedProbes.get(backendId);
+        // A cache hit is not a fresh zero-millisecond discovery. A slower
+        // background read also must not replace a newer forced result.
+        const probeMs = previous?.probedAt === result.probedAt && !opts?.force
+          ? previous.probeMs : Math.round(performance.now() - started);
+        result = { ...result, probeMs };
+        if (this.inFlightProbes.get(backendId) === run) this.cachedProbes.set(backendId, result);
         return result;
       })
       .finally(() => {
@@ -187,12 +198,14 @@ export class AdapterRegistry {
   public async probeAll(opts?: {
     force?: boolean;
     exclude?: readonly string[];
+    onProgress?: (id: string) => void;
   }): Promise<Record<string, BackendProbeResult>> {
     const excluded = new Set(opts?.exclude?.map(id => id.toLowerCase()));
     const ids = this.listIds().filter(id => !excluded.has(id.toLowerCase()));
     const entries = await Promise.all(
       ids.map(async (id) => {
         const result = await this.probe(id, { force: opts?.force });
+        opts?.onProgress?.(id);
         return [id, result] as const;
       })
     );

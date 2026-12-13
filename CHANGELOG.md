@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.21.0
+
+- **Weigh time, tokens and feedback together.** Optional local reviews compare one worker with two. The Performance view shows both changes and rating coverage. Your host keeps both groups and decides what to run.
+- **Refresh a single agent.** See probe progress and timings in Agents. Kimi, Pi and Qoder now overlap independent checks. A standalone CLI can finish a pending retry.
+- **Reproduce the results.** Run `submux bench objectives` and `submux bench catalog`. On three paired edits, the new choices used 49.04% fewer worker tokens and took 23.61% less time in total. Both passed 24/24 checks. One edit slowed down, and full live discovery did not improve.
+
 ## 0.20.0
 
 - **Open the queue sooner.** The MCP App and web console show work while agent discovery runs. A slow response can now finish without the next poll discarding it.
