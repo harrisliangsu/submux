@@ -259,6 +259,8 @@ function spawnDetachedDaemonProcess(
     env: {
       ...process.env,
       ...env,
+      // The launching host's clock must not reach other clients or nested workers.
+      SUBMUX_HOST_DEADLINE_MS: undefined,
       SUBMUX_HOME: dataDir
     }
   });

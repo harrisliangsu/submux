@@ -56,6 +56,7 @@ afterEach(async () => {
 });
 
 async function setupMcpHarness(options: {
+  hostDeadlineMs?: number;
   signedOut?: () => boolean;
   probeGate?: Promise<void>;
   additionalProbe?: BackendAdapter["probe"];
@@ -120,6 +121,7 @@ async function setupMcpHarness(options: {
 
   const mcpServer = createSubmuxMcpServer({
     daemonClient,
+    hostDeadlineMs: options.hostDeadlineMs,
     ...(options.uiHtmlPath ? { uiHtmlPath: options.uiHtmlPath } : {})
   });
 
@@ -140,6 +142,53 @@ async function setupMcpHarness(options: {
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
+  it("scopes host time to one MCP request without inferring a deadline or changing policy", async () => {
+    const { client } = await setupMcpHarness();
+    const key = "io.github.harrisliangsu/hostDeadlineMs";
+    const status = async (value?: unknown) => parseToolJson(await client.callTool({
+      name: "submux_status", arguments: { brief: true },
+      ...(value === undefined ? {} : { _meta: { [key]: value } })
+    }));
+    const [known, expired, normal] = await Promise.all([
+      status(Date.now() + 60_000), status(Date.now() - 1), status()
+    ]);
+    expect(known).toHaveProperty("hostBudget.remainingMs", expect.any(Number));
+    expect(expired).toHaveProperty("hostBudget.remainingMs", 0);
+    expect(normal).not.toHaveProperty("hostBudget");
+    expect(known.delegationGuide).toEqual(normal.delegationGuide);
+    for (const value of [null, Math.floor(Date.now() / 1000), "x", 1e13, Date.now() + 0.25]) {
+      expect(await status(value)).not.toHaveProperty("hostBudget");
+    }
+  });
+
+  it("samples after waiting, permits work after expiry and never writes the host clock to a run", async () => {
+    const { client, dataDir, gates, daemonClient } = await setupMcpHarness({ hostDeadlineMs: Date.now() - 1 });
+    const gate = createDeferred<RunExecutionResult>();
+    gates.set("clock", gate);
+    const launched = parseToolJson<{ run: { runId: string } }>(await client.callTool({
+      name: "submux_run", arguments: { cwd: dataDir, profile: "research", prompt: "clock", async: true }
+    }));
+    expect(launched).toHaveProperty("hostBudget.remainingMs", 0);
+    const runIds = [launched.run.runId];
+    try {
+      const until = Date.now() + 60_000;
+      const watched = parseToolJson<{hostBudget: {remainingMs: number}}>(await client.callTool({
+        name: "submux_wait", arguments: { runIds, waitMs: 100, watch: true },
+        _meta: { "io.github.harrisliangsu/hostDeadlineMs": until }
+      }));
+      expect(watched).toHaveProperty("done", false);
+      expect(watched.hostBudget.remainingMs).toBeGreaterThan(0);
+      expect(watched.hostBudget.remainingMs).toBeLessThan(59_950);
+    } finally {
+      gate.resolve({ resultText: "done" });
+    }
+    const final = parseToolJson(await client.callTool({ name: "submux_wait", arguments: { runIds, waitMs: 3000 } }));
+    expect(final).toMatchObject({ done: true, hostBudget: { remainingMs: 0 } });
+    expect(JSON.stringify(await daemonClient.getSnapshot())).not.toContain("hostBudget");
+    expect(parseToolJson(await client.callTool({ name: "app_get_snapshot", arguments: { cached: true } })))
+      .not.toHaveProperty("hostBudget");
+  });
+
   it("does not loop on an empty fresh catalog and can recover immediately after sign-in", async () => {
     const probe = vi.fn(() => true);
     const { client } = await setupMcpHarness({ signedOut:probe });

@@ -55,6 +55,26 @@ export interface SubmuxMcpServerOptions {
   daemonClient: DaemonClient;
   uiHtmlPath?: string;
   version?: string;
+  /** Unix milliseconds, only for a server dedicated to one host job. */
+  hostDeadlineMs?: number;
+}
+
+// Resolve once per request, sample the clock only when formatting the receipt.
+// A worker timeout, watch cadence or wait duration is never a host deadline.
+const DEADLINE_KEY = "io.github.harrisliangsu/hostDeadlineMs";
+function receipts(meta: Record<string, unknown> | undefined, fallback?: number) {
+  const deadline = meta && Object.hasOwn(meta, DEADLINE_KEY) ? meta[DEADLINE_KEY] : fallback;
+  if (typeof deadline !== "number" || !Number.isSafeInteger(deadline) ||
+      deadline < 1e12 || deadline >= 1e13) return { success: formatSuccess, run: formatRunResult };
+  const budget = () => {
+    const remainingMs = Math.max(0, deadline - Date.now());
+    progress.publish("budget");
+    return { remainingMs, note: "Includes verification and reply." };
+  };
+  return {
+    success: (data: Record<string, unknown>) => formatSuccess({ hostBudget: budget(), ...data }),
+    run: (data: Parameters<typeof formatRunResult>[0]) => formatRunResult({ hostBudget: budget(), ...data })
+  };
 }
 
 export function resolveDefaultUiHtmlPath(): string {
@@ -640,6 +660,7 @@ function isAbortError(err: unknown, signal?: AbortSignal): boolean {
 
 export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServer {
   const { daemonClient } = options;
+  if (options.hostDeadlineMs !== undefined) progress.publish("deadline");
   const uiHtmlPath = options.uiHtmlPath ?? resolveDefaultUiHtmlPath();
   const version = options.version ?? SUBMUX_VERSION;
 
@@ -731,7 +752,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         readOnlyHint: true
       }
     },
-    async (args) => {
+    async (args, extra) => {
+      const reply = receipts(extra._meta, options.hostDeadlineMs);
       try {
         progress.publish("status");
         const includeModels = args.includeModels ?? !(args.brief || args.task || args.planId || args.plan);
@@ -792,7 +814,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
         const guide = delegationGuide(snapshot);
         if (args.brief && !includeModels) {
           const { mode, unmatchedPolicy, hostRole, strategy } = snapshot.config.routing;
-          return formatSuccess({
+          return reply.success({
             ...advice,
             routing: { mode, unmatchedPolicy, hostRole, strategy, decisionProviderMode: decisionProvider.mode,
               ...(preferredDecisionSkill ? { preferredDecisionSkill } : {}) },
@@ -822,7 +844,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             }))
           }));
 
-        return formatSuccess({
+        return reply.success({
           ...advice,
           routing: {
             mode: snapshot.config.routing.mode,
@@ -1017,6 +1039,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       }
     },
     async (args, extra) => {
+      const reply = receipts(extra._meta, options.hostDeadlineMs);
       try {
         if (args.op === "steer") {
           const { op: _op, runId, ...body } = args;
@@ -1025,7 +1048,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             throw new SubmuxError("INVALID_REQUEST", "Use only op=steer, runId, requestId and prompt.");
           }
           const receipt = await daemonClient.steerRun(runId, parsed.data.requestId, parsed.data.prompt);
-          return formatSuccess({ ...receipt, note: receipt.delivery === "accepted"
+          return reply.success({ ...receipt, note: receipt.delivery === "accepted"
             ? receipt.steeringMethod === "interrupt_resume"
               ? "Interrupted and continued in the original session. Inspect partial effects and verify the change."
               : "Input accepted by the active agent. Verify the effect with watch and final evidence."
@@ -1039,7 +1062,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           }
           const { op: _op, ...wave } = args;
           const result = await dispatchWave(daemonClient, { ...wave, runs: args.runs }, extra.signal);
-          const response = formatRunResult({ ...result, runs: result.runs.map(summarizeRunForCompactPayload),
+          const response = reply.run({ ...result, runs: result.runs.map(summarizeRunForCompactPayload),
             ...("waited" in result && result.waited.done ? { execution: executionSummary(result.runs) } : {}) });
           if ("error" in result) progress.publish(result.phase === "wait" ? "wait_error" : "submit_error");
           return "error" in result ? { ...response, isError: true } : response;
@@ -1055,7 +1078,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             },
             { signal: extra.signal }
           );
-          return formatSuccess({
+          return reply.success({
             synced: true,
             plan: synced.plan,
             cancelledRunIds: synced.cancelledRunIds
@@ -1107,7 +1130,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
 
         const shouldWait = !args.async && args.waitMs !== undefined && args.waitMs > 0;
         if (!shouldWait) {
-          return formatRunResult({
+          return reply.run({
             run: summarizeRunForCompactPayload(enqueued.run),
             session: enqueued.session,
             ...(enqueued.deduplicated ? { deduplicated: true } : {}),
@@ -1134,7 +1157,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
               : undefined) ??
             waited.plans?.[0] ??
             enqueued.plan;
-          return formatRunResult({
+          return reply.run({
             run: summarizeRunForCompactPayload(latestRun),
             execution: executionSummary(waited.runs),
             session: enqueued.session,
@@ -1155,7 +1178,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             const detail = await daemonClient
               .getRunDetail(enqueued.run.runId)
               .catch(() => ({ run: enqueued.run }));
-            return formatRunResult({
+            return reply.run({
               run: summarizeRunForCompactPayload(detail.run),
               session: enqueued.session,
               ...(enqueued.deduplicated ? { deduplicated: true } : {}),
@@ -1170,7 +1193,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           progress.publish("wait_error");
           const error = waitErr instanceof SubmuxError ? waitErr.toJSON().error :
             { code: "INTERNAL_ERROR", message: waitErr instanceof Error ? waitErr.message : String(waitErr) };
-          return { ...formatRunResult({
+          return { ...reply.run({
             phase: "wait", error: { code: error.code, message: error.message.slice(0, 2048) },
             run: resultPage(enqueued.run), ...(enqueued.deduplicated ? { deduplicated: true } : {}),
             ...(enqueued.cancelledRunIds?.length ? { cancelledRunIds: enqueued.cancelledRunIds } : {})
@@ -1226,6 +1249,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
       }
     },
     async (args, extra) => {
+      const reply = receipts(extra._meta, options.hostDeadlineMs);
       try {
         if ((!args.runIds || args.runIds.length === 0) && !args.batchId && !args.planId) {
           throw new SubmuxError(
@@ -1255,7 +1279,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             { signal: extra.signal }
           );
           if (args.watch && result.runs.every(r => isActiveRunStatus(r.status))) {
-            return formatSuccess({
+            return reply.success({
               done: result.done, timedOut: result.timedOut, aborted: result.aborted,
               runs: result.runs.map(({ runId, sessionId, status, stepId, activity, eventCount, progress, waitReason }) =>
                 ({ runId, sessionId, status, stepId, activity, eventCount, progress, waitReason })),
@@ -1265,7 +1289,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
                 : "Compare progress to the assignment. Steer only if needed and ready. Repeat watch while active."
             });
           }
-          return formatRunResult({
+          return reply.run({
             done: result.done,
             timedOut: result.timedOut,
             aborted: result.aborted,
@@ -1285,7 +1309,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
                 waitMs: 0
               })
               .catch(() => ({ done: false, timedOut: false, aborted: true, runs: [] }));
-            return formatRunResult({
+            return reply.run({
               done: snapshot.done,
               timedOut: false,
               aborted: true,
@@ -1847,6 +1871,8 @@ export async function runStdioMcpServer(opts: {
 
   const server = createSubmuxMcpServer({
     daemonClient,
+    ...(/^\d{13}$/.test(process.env.SUBMUX_HOST_DEADLINE_MS ?? "")
+      ? { hostDeadlineMs: Number(process.env.SUBMUX_HOST_DEADLINE_MS) } : {}),
     ...(opts.uiHtmlPath ? { uiHtmlPath: opts.uiHtmlPath } : {})
   });
 

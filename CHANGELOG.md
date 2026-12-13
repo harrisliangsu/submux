@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.25.0
+
+- **Keep delegation optional.** The shorter Antigravity rule gives examples of useful independent checks. The host still chooses what to do and when to ask for help.
+- **See time left on a job.** Hosts with a known deadline can include it on a request or in a dedicated MCP process. Existing status, launch and wait receipts show remaining time. Expiry leaves worker and wait policies unchanged.
+- **Recheck the evidence.** Run `submux bench cues` offline to examine guidance and deadline reminders separately. The two-issue pilot includes repeated controls, timeouts, unused tools and incomplete usage.
+
 ## 0.24.0
 
 - **Check end-to-end delivery.** Run `submux bench study` offline to compare the host alone, automatic delegation and an explicit request across 12 repositories. See timeouts, non-use, completed workers, usage coverage and uncertainty.

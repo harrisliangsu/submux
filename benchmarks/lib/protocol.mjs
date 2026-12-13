@@ -55,6 +55,7 @@ export function protocol(suite, opts, ids, catalog) {
   const files = [fixture, "lib/isolated-sandbox.mjs", "lib/protocol.mjs", "run-isolated-" + suite + ".mjs"];
   if (suite === "composite") files.push("lib/grade-composite.mjs");
   if (suite === "swebench") files.push("lib/repository-study.mjs");
+  if (opts.cuePanel) files.push("fixtures/antigravity-v0.24.0.md");
   files.push("lib/mcp-observer.mjs");
   return {
     revision: suite === "composite" ? "composite-api-v2" : opts.withExplicit ? "swebench-triples-v1" : "swebench-verified-v1",
@@ -63,6 +64,7 @@ export function protocol(suite, opts, ids, catalog) {
     agy: cliVersion("agy"), codex: cliVersion("codex"),
     catalogSha256: catalogHash(catalog === undefined ? readCatalog() : catalog),
     ...(catalog !== undefined ? { catalogPinned: true } : {}),
+    ...(opts.cuePanel ? { cuePanel: opts.cuePanel } : {}),
     ...(suite === "composite" || opts.withExplicit || opts.allowSubmuxTools ? { allowSubmuxTools: !!opts.allowSubmuxTools } : {}),
     macosKeychain: !!opts.macosKeychain, empiricalCalibration: false,
     ids

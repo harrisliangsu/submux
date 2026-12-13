@@ -29,7 +29,7 @@ function arm(raw, result, budget) {
   };
 }
 
-function summarizeArm(rows) {
+export function summarizeArm(rows) {
   const count = fn => rows.filter(fn).length;
   const delivered = count(a => a.delivered), unknown = count(a => a.delivered == null);
   const workers = rows.flatMap(a => a.workers);
@@ -63,7 +63,7 @@ function summarizeArm(rows) {
   };
 }
 
-function paired(rows, left, right) {
+export function paired(rows, left, right) {
   function costs(key, deliveredOnly) {
     const usable = rows.filter(r => [r[left], r[right]].every(a =>
       a.complete && a[key] != null && (!deliveredOnly || a.delivered)));
@@ -103,6 +103,7 @@ export function studyReport(samples, labels = []) {
   const seen = new Set();
   const cohorts = samples.map((sample, i) => {
     const { config, buildSha256, version, source } = sample;
+    if (config.protocol?.cuePanel) throw new Error("Use bench cues A B to pair crossover conditions.");
     if (config.protocol?.revision !== "swebench-triples-v1") throw new Error("Expected a three-arm SWE-bench run.");
     const rows = report(sample).pairs.map(({ id, order, left, right, explicit }, j) => {
       if (seen.has(id)) throw new Error("Duplicate issue across cohorts.");

@@ -20,6 +20,24 @@ export const holdout = {
 
 export const arms = ["control", "treatment", "explicit"];
 
+// Two panels on the same issues. Reverse conditions on the second issue
+// so a time trend does not always favor the same condition.
+export const cueIssues = {
+  "django__django-16569": "278881e37619278789942513916acafaa88d26f3",
+  "pytest-dev__pytest-5809": "8aba863a634f40560e25055d179220f0eefabe9a"
+};
+
+export function cueCondition(panel, id, arm) {
+  const index = Object.keys(cueIssues).indexOf(id);
+  if (index < 0 || !["a", "b"].includes(panel) || !arms.includes(arm)) throw new Error("Unknown cue assignment.");
+  const candidate = (panel === "b") === (index === 0);
+  return {
+    candidate,
+    legacyRule: arm === "explicit" || (arm === "treatment" && !candidate),
+    deadline: arm === "explicit" && candidate
+  };
+}
+
 // Each arm occupies each position twice. Each ordered transition occurs twice.
 export function armOrder(index, three) {
   if (!three) return index % 2 ? ["treatment", "control"] : ["control", "treatment"];

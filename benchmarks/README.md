@@ -2,12 +2,13 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.24.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.25.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
 | Do the published numbers add up? | `submux bench` | Rescore bundled observations using fixed rates |
 | Does offering delegation improve delivery? | `submux bench study` | [Real issues in 12 repositories](../docs/delegation-study.md), including non-use, timeouts and usage coverage |
+| Does the host notice an opportunity or leave time for verification? | `submux bench cues` | [Two separate paired comparisons](../docs/delegation-cues.md) |
 | Does a local report agree? | `submux bench report run.json` | Recompute from task rows, ignoring aggregate claims |
 | Can I share my measurements? | `submux bench export run.json --out public.json` | Keep public task IDs, numeric observations, known model labels, versions and fingerprints. Inspect before sharing. |
 | Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |

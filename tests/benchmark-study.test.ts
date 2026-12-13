@@ -8,6 +8,9 @@ const { armOrder, arms, holdout, promptFor, repositoryStudy } = await import(roo
 const { normalize, assertComparable } = await import(root + "evidence.mjs");
 const { differenceInterval, planPairs } = await import(root + "study-statistics.mjs");
 const { studyReport, formatStudy } = await import(root + "study-report.mjs");
+const { cueReport, formatCues } = await import(root + "cue-report.mjs");
+const { cueCondition, cueIssues } = await import(root + "repository-study.mjs");
+const { stages } = await import(root + "mcp-observer.mjs");
 const { patchDigest, loadPairs, writePredictions } = await import(root + "saved-pairs.mjs");
 const ids = Object.keys(repositoryStudy);
 
@@ -36,6 +39,59 @@ function fixture(tasks = ids) {
 }
 
 describe("repository study", () => {
+  it("recomputes the shipped clock pilot with missing starts, usage and non-use intact", () => {
+    const panels = ["a", "b"].map(key => normalize(JSON.parse(
+      fs.readFileSync("benchmarks/results/cues-" + key + "-v0.25.0.json", "utf8"))));
+    const result = cueReport(...panels);
+    expect(result.control.difference).toMatchObject({ both: 2, assigned: 2 });
+    for (const condition of ["before", "after"]) {
+      expect(result.discovery[condition]).toMatchObject({ initialized: 2, submitted: 0, delivered: 2, clockReceipts: 0 });
+    }
+    expect(result.clock).toMatchObject({
+      before: { delivered: 1, hostOutcomes: { no_activity: 1 }, usage: { equalRateUnits: { total: null } } },
+      after: { delivered: 2, clockConfigured: 2, clockReceipts: 2, clockReceiptCount: 7 },
+      difference: { startupSensitivity: { boundsPp: [0, 50] }, bothDelivered: {
+        equalRateUnits: { n: 1, left: 163.017, right: 216.512 }
+      } }
+    });
+    expect(formatCues(result)).toContain("silent starts as unknown");
+  });
+
+  it("crosses one intervention at a time and keeps independent repeats separate", () => {
+    const issues = Object.keys(cueIssues);
+    const panels = ["a", "b"].map(cuePanel => {
+      const sample = fixture(issues);
+      Object.assign(sample.config.protocol, { cuePanel, catalogPinned: true });
+      for (const [i, id] of issues.entries()) {
+        const changed = (cuePanel === "a") === (i === 1);
+        expect(cueCondition(cuePanel, id, "control")).toMatchObject({ legacyRule: false, deadline: false });
+        expect(cueCondition(cuePanel, id, "treatment")).toMatchObject({ legacyRule: !changed, deadline: false });
+        expect(cueCondition(cuePanel, id, "explicit")).toMatchObject({ legacyRule: true, deadline: changed });
+        const entry = sample.tasks[i]!;
+        const observed = Object.fromEntries(stages.map((s: string) => [s, 0]));
+        Object.assign(entry.explicit, { mcpStages: { ...observed, deadline: Number(changed),
+          budget: changed && i === 0 ? 2 : 0 } });
+        if (!changed) entry.treatment.hostOutcome = "empty";
+      }
+      return normalize(sample);
+    });
+    const [a, b] = panels;
+    const result = cueReport(a, b);
+    expect(result).toMatchObject({
+      issues: 2, assignments: 12,
+      discovery: { before: { delivered: 0, hostSuccessAndPass: 2 }, difference: { wins: 2, assigned: 2 } },
+      clock: { after: { clockConfigured: 2, clockReceipts: 1, clockReceiptCount: 2 } },
+      control: { difference: { both: 2 } }
+    });
+    expect(formatCues(result)).toContain("delivered 0 -> 2");
+    expect(() => studyReport([a])).toThrow(/bench cues/);
+    expect(() => cueReport(b, a)).toThrow(/matching A and B/);
+    expect(() => cueReport(a, a)).toThrow(/matching A and B/);
+    expect(() => cueReport(a, { ...b, buildSha256: "1".repeat(64) })).toThrow(/one build/);
+    b.config.timeoutMs++;
+    expect(() => cueReport(a, b)).toThrow(/matching protocol/);
+  });
+
   it("recomputes the shipped cohorts separately and does not confuse timeouts with delivery", () => {
     const samples = ["pilot", "holdout"].map(label => normalize(
       JSON.parse(fs.readFileSync("benchmarks/results/study-" + label + "-v0.24.0.json","utf8"))));
