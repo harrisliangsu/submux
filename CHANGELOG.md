@@ -4,6 +4,11 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.24.0
+
+- **Check end-to-end delivery.** Run `submux bench study` offline to compare the host alone, automatic delegation and an explicit request across 12 repositories. See timeouts, non-use, completed workers, usage coverage and uncertainty.
+- **Reproduce the trials.** SWE-bench supports three arms, a fixed calibration set, per-arm checkpoints and independent Docker regrading. Public exports omit prompts and patches. Normal host behavior and routing defaults are unchanged.
+
 ## 0.23.0
 
 - **Open the queue while Agents loads.** Browse tasks and save preferences during initial discovery. Open Agents to see progress for each CLI. Completed results stay visible during refresh.

@@ -14,7 +14,9 @@ export function loadPairs(reportPath) {
   if (!tasks?.length || new Set(tasks.map(t => t.instanceId)).size !== tasks.length) {
     throw new Error("Expected unique, nonempty SWE-bench pairs.");
   }
-  for (const [arm, key] of [["control", "predictionsControlJsonl"], ["treatment", "predictionsTreatmentJsonl"]]) {
+  const arms = [["control", "predictionsControlJsonl"], ["treatment", "predictionsTreatmentJsonl"]];
+  if ((report.settings ?? report.config)?.withExplicit) arms.push(["explicit", "predictionsExplicitJsonl"]);
+  for (const [arm, key] of arms) {
     const name = report.artifacts?.[key];
     let saved;
     if (name) {

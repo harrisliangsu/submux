@@ -2,7 +2,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { stages } from "./mcp-observer.mjs";
-import { AUTO_ROUTING_STRATEGIES, HOST_ROLES, RUN_STATUSES } from "../../dist/shared/schema.js";
+import { armOrder, arms } from "./repository-study.mjs";
+import { AUTO_ROUTING_STRATEGIES, HOST_ROLES, PermissionLevelSchema, RUN_STATUSES } from "../../dist/shared/schema.js";
 import { resolveModelPricing } from "./isolated-sandbox.mjs";
 
 const count = z.int().nonnegative();
@@ -13,7 +14,8 @@ const model = z.string().refine(name => name === "unknown" || !!resolveModelPric
 const child = z.object({
   model, tokens, enqueuedMs: count.nullable(), startedMs: count.nullable(), finishedMs: count.nullable(),
   firstEventMs: count.nullable(), status: z.enum(RUN_STATUSES).optional(),
-  processStartMs: count.nullable().optional()
+  processStartMs: count.nullable().optional(), permission: PermissionLevelSchema.optional(),
+  probeMs: count.optional(), routingMs: count.optional(), queuedMs: count.nullable().optional()
 });
 const arm = z.object({
   wallMs: count, timedOut: z.boolean(), hostCompleted: z.boolean().nullable(),
@@ -26,18 +28,22 @@ const arm = z.object({
   usageIncomplete: z.boolean().nullable(), retryMs: count, retries: count,
   delegatedRunCount: count, hostTokens: tokens, childTokens: z.array(child),
   checks: z.tuple([count, count.positive()]).optional(), gradeError: z.boolean().optional(),
-  resolved: z.boolean().optional(), patchBytes: count.optional(), graderError: z.boolean().optional()
+  resolved: z.boolean().optional(), patchBytes: count.optional(), patchSha256: hash.optional(),
+  graderError: z.boolean().optional()
 });
 const task = z.string().regex(/^(C[123]|(?:astropy__astropy|matplotlib__matplotlib|mwaskom__seaborn|pydata__xarray|scikit-learn__scikit-learn|django__django|sympy__sympy|sphinx-doc__sphinx|pytest-dev__pytest|pylint-dev__pylint|psf__requests|pallets__flask)-\d+)$/);
 const pair = z.object({
   id: task, order: z.array(z.enum(["control", "treatment", "explicit"])).min(2).max(3),
+  tree: z.string().regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/).optional(),
+  imageId: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
   control: arm, treatment: arm, explicit: arm.optional()
 });
 const runtime = z.object({
-  revision: z.enum(["composite-api-v2", "swebench-verified-v1"]), harnessSha256: hash,
+  revision: z.enum(["composite-api-v2", "swebench-verified-v1", "swebench-triples-v1"]), harnessSha256: hash,
   platform: z.enum(["darwin", "linux", "win32"]), arch: z.enum(["arm64", "x64", "arm", "ia32", "riscv64"]),
   node: version, agy: version.nullable(), codex: version.nullable(),
-  catalogSha256: hash.nullable(), allowSubmuxTools: z.boolean().optional(), macosKeychain: z.boolean(), empiricalCalibration: z.literal(false),
+  catalogSha256: hash.nullable(), catalogPinned: z.literal(true).optional(),
+  allowSubmuxTools: z.boolean().optional(), macosKeychain: z.boolean(), empiricalCalibration: z.literal(false),
   ids: z.array(task), datasetSha256: hash.optional(), harnessVersion: version.optional()
 });
 const evidence = z.object({
@@ -85,11 +91,12 @@ function project(entry, suite, official, id, archived = false) {
     childTokens: (archived ? entry.childTokens : entry.subagentRuns).map(c => ({
       model: priced(c.model), tokens: archived ? c.tokens : triple(c.usage),
       enqueuedMs: c.enqueuedMs ?? null, startedMs: c.startedMs ?? null, finishedMs: c.finishedMs ?? null,
-      firstEventMs: c.timing?.firstEventMs ?? null, status: c.status, processStartMs: c.timing?.processStartMs
+      firstEventMs: c.timing?.firstEventMs ?? null, status: c.status, processStartMs: c.timing?.processStartMs,
+      permission: c.permission, probeMs: c.timing?.probeMs, routingMs: c.timing?.routingMs, queuedMs: c.timing?.queuedMs
     })),
     ...(suite === "composite" ? { checks: counts, gradeError: entry.grade?.score === "grade_error" } :
-      { patchBytes: entry.patchBytes, resolved: entry.resolved,
-        graderError: official?.error_ids?.includes(id) || official?.infra_failure_ids?.includes(id) })
+      { patchBytes: entry.patchBytes, patchSha256: entry.patchSha256, resolved: entry.resolved,
+        graderError: official ? ["error_ids", "infra_failure_ids", "incomplete_ids"].some(k => official[k]?.includes(id)) : undefined })
   };
 }
 
@@ -102,13 +109,22 @@ function validate(input) {
     throw new Error("Protocol does not match the completed sample.");
   }
   const three = record.format === "submux.bench.v2";
-  if (three && (suite !== "composite" || !config.protocol)) throw new Error("Three arms require the composite protocol.");
-  const expected = three ? ["control", "treatment", "explicit"] : ["control", "treatment"];
-  for (const row of pairs) {
+  const study = config.protocol?.revision === "swebench-triples-v1";
+  if ((three && !config.protocol) || (suite === "swebench" && three !== study)) {
+    throw new Error("A three-arm sample needs the matching protocol.");
+  }
+  if (study && !(config.protocol.harnessVersion && config.protocol.datasetSha256 && record.buildSha256)) {
+    throw new Error("Missing study provenance.");
+  }
+  const expected = three ? arms : arms.slice(0, 2);
+  for (const [index, row] of pairs.entries()) {
     if (three !== !!row.explicit || row.order.length !== expected.length || expected.some(k => !row.order.includes(k))) {
       throw new Error("Incomplete benchmark arm order.");
     }
     if (row.control.delegatedRunCount) throw new Error("Control unexpectedly delegated.");
+    if (study && (!row.tree || !row.imageId || !same(row.order, armOrder(index, true)))) {
+      throw new Error("Missing study snapshot or incorrect arm order.");
+    }
     for (const name of expected) {
       const a = row[name];
       if (three && (a.retries || !a.hostOutcome || (name === "control" && a.mcpStages != null) ||
@@ -120,13 +136,16 @@ function validate(input) {
         throw new Error("Inconsistent run observations.");
       }
       if (suite === "composite") {
-        if (a.resolved !== undefined || a.patchBytes !== undefined || a.graderError !== undefined) {
+        if (a.resolved !== undefined || a.patchBytes !== undefined || a.patchSha256 || a.graderError !== undefined) {
           throw new Error("Unexpected patch grade in composite sample.");
         }
         const total = { C1: 12, C2: 13, C3: 6 }[row.id];
         if (!a.checks || a.checks[1] !== total || a.checks[0] > total) throw new Error("Invalid composite checks.");
       } else if (row.id.startsWith("C") || a.resolved === undefined || a.patchBytes === undefined ||
-                 (a.resolved && !a.patchBytes)) throw new Error("Invalid SWE-bench grade.");
+                 (a.resolved && (!a.patchBytes || a.graderError)) ||
+                 (study && (!a.patchSha256 || a.graderError === undefined || a.checks || a.writes))) {
+        throw new Error("Invalid SWE-bench grade.");
+      }
     }
   }
   return record;
@@ -141,10 +160,10 @@ export function normalize(input) {
     version: input.submuxVersion ?? null, buildSha256: input.buildSha256 ?? null, config: settings(input.config),
     pairs: input.tasks.map(row => {
       const id = suite === "composite" ? row.taskId : row.instanceId;
-      return { id, order: row.executionOrder,
+      return { id, order: row.executionOrder, tree: row.tree, imageId: row.imageId,
         control: project(row.control, suite, input.summary?.control?.officialHarnessReport, id),
         treatment: project(row.treatment, suite, input.summary?.treatment?.officialHarnessReport, id),
-        ...(row.explicit ? { explicit: project(row.explicit, suite, null, id) } : {}) };
+        ...(row.explicit ? { explicit: project(row.explicit, suite, input.summary?.explicit?.officialHarnessReport, id) } : {}) };
     })
   });
 }
@@ -167,7 +186,7 @@ export function historical(input) {
 }
 
 export function assertComparable(before, after) {
-  const key = sample => [sample.suite, sample.config, sample.pairs.map(p => [p.id, p.order])];
+  const key = sample => [sample.suite, sample.config, sample.pairs.map(p => [p.id, p.order, p.tree, p.imageId])];
   if (!before.config.protocol?.agy || !before.config.protocol.codex ||
       (before.suite === "swebench" && (!before.config.protocol.harnessVersion || !before.config.protocol.datasetSha256)) || !before.buildSha256 || !after.buildSha256 ||
       !same(key(before), key(after))) {

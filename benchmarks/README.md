@@ -2,11 +2,12 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.23.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.24.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
 | Do the published numbers add up? | `submux bench` | Rescore bundled observations using fixed rates |
+| Does offering delegation improve delivery? | `submux bench study` | [Real issues in 12 repositories](../docs/delegation-study.md), including non-use, timeouts and usage coverage |
 | Does a local report agree? | `submux bench report run.json` | Recompute from task rows, ignoring aggregate claims |
 | Can I share my measurements? | `submux bench export run.json --out public.json` | Keep public task IDs, numeric observations, known model labels, versions and fingerprints. Inspect before sharing. |
 | Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |
@@ -290,6 +291,8 @@ Select tasks with `--tasks C1,C2,C3`. Override `--host-model`, `--host-role`, `-
 
 ### SWE-bench Verified
 
+For the three-arm study, follow the [fixed two-cohort protocol](../docs/delegation-study.md). The older commands below select a two-arm sample.
+
 Use Docker with enough room for evaluation images and a Python environment with `swebench==5.0.2` and dataset access. Set `SWEBENCH_PYTHON` to the interpreter or use `--python`. Selection may download the dataset. The same seed and fixed dataset select the same strata. Use `--instances` with comma-separated IDs to replay specific cases. Generation runs locally against a snapshot copied from the image. The official harness grades patches in Docker.
 
 ```sh
@@ -300,9 +303,9 @@ submux bench grade --out benchmarks/results/local/swe.json
 submux bench report benchmarks/results/local/swe.json.regrade.json
 ```
 
-The grade preview validates saved pairs locally without launching a model, Python or Docker. Grading writes a separate report with per-instance results. The packaged public measurements exclude patches and cannot be submitted to Docker. To regrade your own predictions, keep the private JSON and both adjacent JSONL files together. Current reports include SHA-256 hashes. Older files can have only byte counts and previews.
+The grade preview validates saved pairs locally without launching a model, Python or Docker. Grading writes a separate report with per-instance results. The packaged public measurements exclude patches and cannot be submitted to Docker. To regrade your own predictions, keep the private JSON and all adjacent JSONL files together. Current reports include SHA-256 hashes. Older files can have only byte counts and previews.
 
-From a checkout, run `npm ci && npm run build` and substitute `node dist/cli/index.js` for `submux`. Resume interrupted generation with the same arguments, build and environment. Composite checkpoints preserve each completed arm. SWE-bench checkpoints preserve completed pairs and can be graded independently. A partially generated SWE-bench pair may run again. Use a fresh output path for a new experiment. Keep raw reports, checkpoints and predictions private.
+From a checkout, run `npm ci && npm run build` and substitute `node dist/cli/index.js` for `submux`. Resume interrupted generation with the same arguments, build and environment. Both suites checkpoint each returned arm. SWE-bench grading uses completed issues only. A process interrupted before the arm was saved may run again. Use a fresh output path for a new experiment. Keep raw reports, checkpoints and predictions private.
 
 ## Earlier same-family and multi-CLI benchmarks
 

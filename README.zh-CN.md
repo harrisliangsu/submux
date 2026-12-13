@@ -65,6 +65,8 @@ submux ui
 
 更多多宿主与通用 stdio MCP 接入方式见 [docs/host-setup.md](docs/host-setup.md)。
 
+用 `submux bench study` 离线核算 [12 个仓库的按时交付结果](docs/delegation-study.md)。自动组保留了主 Agent 自己完成的任务。
+
 用 `submux bench` 离线核算[配对评测](benchmarks/README.md)，一起看按时交付、超时、实际委派和用量覆盖。用 `submux bench probes` 在本地模拟慢后端，测量派发开销。`submux bench delivery` 用脚本模拟执行器，离线验证分工计划、文件改动和压缩回执。 真实复合任务评测加 `--with-explicit`，可对照宿主独立完成、自主委派和明确要求委派三种情形，核实子进程是否启动。 `submux bench delegation` 可离线重算三组实测结果。
 
 `submux bench granularity` 验证委派建议和需要一起完成的文件分组。

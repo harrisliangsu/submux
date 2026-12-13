@@ -36,28 +36,34 @@ export function validateOptions(opts) {
   }
 }
 
-function catalogHash(cache) {
-  if (!fs.existsSync(cache)) return null;
-  const raw = fs.readFileSync(cache, "utf8");
+export function readCatalog() {
+  const file = path.join(os.homedir(), ".codex", "models_cache.json");
+  try { return fs.readFileSync(file, "utf8"); }
+  catch (err) { if (err.code === "ENOENT") return null; throw err; }
+}
+
+function catalogHash(raw) {
+  if (raw === null) return null;
   try {
     // Refresh timestamps change even when the provider catalog has not.
     return digest(JSON.stringify(JSON.parse(raw).models ?? raw));
   } catch { return digest(raw); }
 }
 
-export function protocol(suite, opts, ids) {
+export function protocol(suite, opts, ids, catalog) {
   const fixture = suite === "composite" ? "fixtures/order-engine-builder.mjs" : "lib/saved-pairs.mjs";
   const files = [fixture, "lib/isolated-sandbox.mjs", "lib/protocol.mjs", "run-isolated-" + suite + ".mjs"];
   if (suite === "composite") files.push("lib/grade-composite.mjs");
+  if (suite === "swebench") files.push("lib/repository-study.mjs");
   files.push("lib/mcp-observer.mjs");
-  const cache = path.join(os.homedir(), ".codex", "models_cache.json");
   return {
-    revision: suite === "composite" ? "composite-api-v2" : "swebench-verified-v1",
+    revision: suite === "composite" ? "composite-api-v2" : opts.withExplicit ? "swebench-triples-v1" : "swebench-verified-v1",
     harnessSha256: digest(JSON.stringify(files.map(f => [f, digest(fs.readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n"))]))),
     platform: process.platform, arch: process.arch, node: process.versions.node,
     agy: cliVersion("agy"), codex: cliVersion("codex"),
-    catalogSha256: catalogHash(cache),
-    ...(suite === "composite" ? { allowSubmuxTools: !!opts.allowSubmuxTools } : {}),
+    catalogSha256: catalogHash(catalog === undefined ? readCatalog() : catalog),
+    ...(catalog !== undefined ? { catalogPinned: true } : {}),
+    ...(suite === "composite" || opts.withExplicit || opts.allowSubmuxTools ? { allowSubmuxTools: !!opts.allowSubmuxTools } : {}),
     macosKeychain: !!opts.macosKeychain, empiricalCalibration: false,
     ids
   };

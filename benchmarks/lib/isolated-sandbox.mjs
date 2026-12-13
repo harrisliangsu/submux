@@ -141,6 +141,7 @@ export function createIsolatedSandbox({
   hostRole = "sub-full",
   maxConcurrent = 4,
   traceMcp = false,
+  catalog,
   macosKeychain = false,
   realHome = os.homedir()
 }) {
@@ -157,14 +158,14 @@ export function createIsolatedSandbox({
       fs.mkdirSync(path.join(homeDir, "Library"));
       fs.symlinkSync(keychains, path.join(homeDir, "Library", "Keychains"), "dir");
     }
-    return configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp });
+    return configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp, catalog });
   } catch (error) {
     fs.rmSync(homeDir, { recursive: true, force: true });
     throw error;
   }
 }
 
-function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp }) {
+function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp, catalog }) {
 
   const inherited = ["PATH", "LANG", "LC_ALL", "TERM", "TMPDIR", "TMP", "TEMP", "SystemRoot",
     "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy",
@@ -194,9 +195,13 @@ function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realH
     }
     fs.symlinkSync(realCodexAuth, path.join(codexHome, "auth.json"), "file");
 
-    const realModelsCache = path.join(realHome, ".codex", "models_cache.json");
-    if (fs.existsSync(realModelsCache)) {
-      fs.copyFileSync(realModelsCache, path.join(codexHome, "models_cache.json"));
+    const cache = path.join(codexHome, "models_cache.json");
+    if (catalog === undefined) {
+      const source = path.join(realHome, ".codex", "models_cache.json");
+      if (fs.existsSync(source)) fs.copyFileSync(source, cache);
+    } else if (catalog !== null) {
+      // Supply identical initial bytes to every plugin arm, even across a host cache refresh.
+      fs.writeFileSync(cache, catalog, { mode: 0o600 });
     }
 
     // Never inherit a host's private ranking overrides or empirical telemetry.
