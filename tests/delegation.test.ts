@@ -104,6 +104,100 @@ describe("delegation preview", () => {
     }
   });
 
+  it("compares the whole handoff with local work only on comparable host estimates", async () => {
+    const task = { prompt: "Update the function", taskComplexity: "medium" as const };
+    const decide = (coordinationMs: number, fields = {}) => recommendDelegation(snapshot, cwd, {
+      ...task, estimates: { directMs: 100, workerMs: 60, coordinationMs }, ...fields
+    });
+    expect(await decide(55)).toMatchObject({
+      action: "direct", reason: "handoff_cost", estimate: { delegatedMs: 115, savingMs: -15 }
+    });
+    expect(await decide(40)).toMatchObject({ reason: "handoff_cost", estimate: { savingMs: 0 } });
+    expect(await decide(30)).toMatchObject({ action: "single", estimate: { delegatedMs: 90, savingMs: 10 } });
+    expect(await recommendDelegation(snapshot, cwd, task)).not.toHaveProperty("estimate");
+    expect(await decide(50, { assignment: "single" })).toMatchObject({ action: "single" });
+    expect(await decide(50, { explicit: true })).toMatchObject({ action: "single" });
+    expect(await decide(50, { independentReview: true })).toMatchObject({ action: "single", permission: "read-only" });
+    expect(await decide(0, { assignment: "host" })).toEqual({ action: "direct", reason: "host_only" });
+    snapshot.config.triggerMode = "explicit";
+    expect(await decide(0)).toEqual({ action: "direct", reason: "explicit_required" });
+    snapshot.config.enabled = false;
+    expect(await decide(0, { explicit: true })).toEqual({ action: "direct", reason: "disabled" });
+  });
+
+  it("keeps host boundaries through implementation and testing without guessing independence", async () => {
+    const writePaths = ["a.ts", "b.ts", "a.test.ts", "b.test.ts"];
+    const task = { prompt: "Investigate the behavior, implement changes and run tests", writePaths };
+    for (const name of writePaths) fs.writeFileSync(path.join(cwd, name), "export {};\n");
+    const ask = (extras = {}) => recommendDelegation(snapshot, cwd, { ...task, ...extras });
+    expect(await ask()).toMatchObject({ split: { decision: "clarify" } });
+    expect(await ask({ independentPaths: true })).toMatchObject({
+      reason: "host_planning", split: { decision: "consider", groups: [[0, 2], [1, 3]] }
+    });
+    expect(await ask({ independentPaths: true, permission: "workspace-exec" })).toMatchObject({
+      split: { decision: "keep", reason: "permission_scope" }
+    });
+    expect(await ask({ independentPaths: true, assignment: "single" })).toMatchObject({ action: "single" });
+    expect(snapshot.runs).toEqual([]);
+  });
+
+  it("uses the small outcome shortcut only on complete low-risk scopes", async () => {
+    const writePaths = ["a.ts", "a.test.ts", "b.ts", "b.test.ts"];
+    const task = { prompt: "Update the exports", writePaths, independentPaths: true };
+    const ask = (changes = {}) => recommendDelegation(snapshot, cwd, { ...task, ...changes });
+    for (const name of writePaths) fs.writeFileSync(path.join(cwd, name), "x\n".repeat(50));
+    expect(await ask()).toMatchObject({ reason: "small_outcomes", lines: 200 });
+    for (const override of [{ taskComplexity: "high" }, { explicit: true }, { independentReview: true },
+      { targetPaths: ["extra"] }, { writePaths: [...writePaths, "new.ts"] }]) {
+      expect((await ask(override)).reason).not.toBe("small_outcomes");
+    }
+    fs.appendFileSync(path.join(cwd, "a.ts"), "y\n");
+    expect((await ask()).reason).not.toBe("small_outcomes");
+    fs.writeFileSync(path.join(cwd, "a.ts"), "x".repeat(42000));
+    expect((await ask()).reason).not.toBe("small_outcomes");
+    fs.rmSync(path.join(cwd, "a.ts"));
+    expect((await ask()).reason).not.toBe("small_outcomes");
+  });
+
+  it("merges related paths transitively and preserves original indices without echoing names", async () => {
+    const targetPaths = ["a.ts", "./a.ts", "b.ts", "c.ts", "d.ts"];
+    const task = { prompt, permission: "read-only" as const, independentPaths: true, explicit: true, targetPaths };
+    const ask = (keepTogether: number[][]) => recommendDelegation(snapshot, cwd, { ...task, keepTogether });
+    const advice = await ask([[1, 2], [2, 3]]);
+    expect(advice).toMatchObject({ split: { field: "targetPaths", groups: [[0, 1, 2, 3], [4]] } });
+    expect(JSON.stringify(advice)).not.toContain("b.ts");
+    expect(await ask([[0, 5]])).toMatchObject({ split: { decision: "clarify", reason: "unknown_path_index" } });
+    expect(await recommendDelegation(snapshot, cwd, { ...task, keepTogether: [[0, 1]], independentPaths: false }))
+      .toMatchObject({ split: { reason: "independence_unknown" } });
+    const sensitive = await recommendDelegation(snapshot, cwd, {
+      ...task, targetPaths: ["auth.ts", "b.ts", "c.ts"], keepTogether: [[0, 1]]
+    });
+    expect(sensitive).toMatchObject({ split: { decision: "clarify" } });
+    expect(JSON.stringify(sensitive)).not.toContain("auth.ts");
+  });
+
+  it("uses matching test directories only when they disambiguate one owner", async () => {
+    const ask = (writePaths: string[], keepTogether?: number[][]) => recommendDelegation(snapshot, cwd, {
+      prompt: "Change the implementations", writePaths, independentPaths: true, explicit: true, keepTogether
+    });
+    const files = ["src/a/index.ts", "src/b/index.ts", "tests/b/index.test.ts", "src/a/__tests__/index.spec.ts"];
+    expect(await ask(files)).toMatchObject({ split: { groups: [[0, 3], [1, 2]] } });
+    expect(await ask(["index.ts", "lib/index.ts", "index.test.ts"])).toMatchObject({
+      split: { decision: "clarify", reason: "ambiguous_test_owner" }
+    });
+    expect(await ask(["src/a.ts", "src/b.ts", "tests", "tests/a.test.ts"])).toMatchObject({
+      split: { groups: [[0, 2, 3], [1]] }
+    });
+    expect(await ask(["src/a.ts", "src/b.ts", "tests", "tests/a.test.ts", "tests/b.test.ts"]))
+      .toMatchObject({ split: { decision: "keep", reason: "coupled_scope" } });
+    const ambiguous = ["src/a/index.ts", "src/a/index.js", "src/b/other.ts", "tests/a/index.test.ts"];
+    expect(await ask(ambiguous)).toMatchObject({ split: { decision: "clarify" } });
+    expect(await ask(ambiguous, [[0, 3]])).toMatchObject({ split: { groups: [[0, 3], [1], [2]] } });
+    expect(await ask(["impl", "impl/a.ts", "b.ts", "c.ts"], [[1, 2]])).toMatchObject({
+      split: { groups: [[0, 1, 2], [3]] }
+    });
+  });
+
   it("reports shared inputs and overlapping writes while preserving unrelated candidates", () => {
     snapshot.concurrency.maxConcurrent = 4;
     const plan = { title: "Check scopes", steps: [

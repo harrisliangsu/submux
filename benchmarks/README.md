@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.15.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.17.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -12,6 +12,7 @@ With Node.js 22 or later, run `npx -y submux@0.15.0 bench` or `submux bench` aft
 | Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |
 | Did the host call a worker? | `submux bench delegation` | Recompute three-arm trials and check worker, timing and test evidence |
 | Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
+| Is the proposed handoff useful and is ownership clear? | `submux bench granularity --json` | Same-input and optional evidence cases |
 | Can the host keep a change and its tests together? | `submux bench planning --json` | Technical scope hints, host plans and changed dependencies |
 | Can the host follow and guide a live worker? | `submux bench supervision --json` |  MCP and seven real adapters with scripted CLI peers |
 | Can a host submit and verify the suggested work? | `submux bench delivery --json` | Local MCP, scheduler and Git workspaces with a scripted worker |
@@ -23,6 +24,32 @@ With Node.js 22 or later, run `npx -y submux@0.15.0 bench` or `submux bench` aft
 **Usage.** Observed estimates require nonzero host and worker token records on both sides of a pair. They can include partial streams. Complete estimates additionally require final usage, host success and no timeout or retry. Unknown prices remove both arms from that dollar comparison. Equal-rate units still use the recorded tokens. Each metric reports its denominator. [Fixed rates](lib/isolated-sandbox.mjs) are analysis assumptions. Wall time excludes the initial cooldown, setup and grading. Worker timings, when available, show time to first submission, the union of active intervals, per-worker queue and first-event times, and time from last worker completion to host return. A missing interval leaves these phases unknown.
 
 **Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public formats `submux.bench.v1` (pairs) and `submux.bench.v2` (three arms) support re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
+
+### Check delegation and task granularity
+
+Run `npx -y submux@0.17.0 bench granularity --json` or `submux bench granularity`. The [offline driver](lib/granularity-trial.mjs) calls the real MCP status tool against a simulated daemon snapshot. Each case must return the expected action or exact path partition in both path orders at 0, 1 and 4 free slots. Six variations of one case count once. There are no live model calls.
+
+| Authored cases | 0.16.0 | 0.17.0 |
+| --- | ---: | ---: |
+| Same inputs on both versions | 9/13 | 13/13 |
+| Cases with optional grouping or timing evidence | 6/14 | 14/14 |
+| Cases that changed with order or capacity | 0/27 | 0/27 |
+
+For the second row, the driver checks the advertised schema and omits unsupported fields on 0.16.0. That row measures additional coverage. The first row isolates changes on identical inputs. These cases measure expected behavior on specific examples, not model accuracy. To repeat the comparison, build both source checkouts with `npm ci` and `npm run build`. Copy only `benchmarks/lib/granularity-trial.mjs` from 0.17.0 into the same location in 0.16.0. Run `node benchmarks/lib/granularity-trial.mjs` in each checkout.
+
+#### Live check with two small changes
+
+The [source-only trial](granularity-live.mjs) uses two small functions and their test files. The driver adopts the proposed groups when present. Otherwise it performs the local work in one Codex invocation. This isolates the cost of the suggested boundary from a host model's choice. With a disposable Codex account and a built checkout, preview using `node benchmarks/granularity-live.mjs --dry-run`. The explicit command `node benchmarks/granularity-live.mjs --run MODEL` uses real quota, links the local Codex login file into a temporary home and executes generated code locally. Review the code and use a disposable environment. Copy the same driver into the old checkout to run that side.
+
+Three pairs used Codex CLI 0.177.4, `gpt-6.2-sol`, medium effort, workspace-write and an eight-minute execution budget. The first two pairs ran old/new then new/old. The third ran new/old after fixing an unrelated ambiguous test path. Both new builds returned the same local recommendation for this fixture. Wall time covers MCP startup through completion and excludes grading.
+
+| Pair | Two parallel workers on 0.16.0 | One local owner on 0.17.0 | Checks on each side |
+| --- | ---: | ---: | ---: |
+| 1 | 150,688 tokens / 60.809 s | 75,928 tokens / 63.593 s | 8/8 |
+| 2 | 135,083 tokens / 56.821 s | 75,915 tokens / 64.983 s | 8/8 |
+| 3 | 150,973 tokens / 59.825 s | 75,720 tokens / 65.803 s | 8/8 |
+
+Each run changed all four files and passed the generated tests. Total reported input plus output fell from 436,744 to 227,563 tokens (47.9% lower), including cached inputs. Uncached input fell from 50,302 to 28,228. Summed elapsed time **increased** from 177.455 to 194.379 seconds (9.5%). These are repeated observations of one task. Network conditions and caching vary. Token counts do not measure billed cost. When latency matters, the host can choose parallel work or [supply comparable timings](../docs/reference.md#compare-delegation-and-local-work).
 
 ### Check technical advice and plan revisions
 

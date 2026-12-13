@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.17.0
+
+- **Choose when delegation pays off.** Compare known local and worker times including handoff and verification. Small edits that share acceptance checks can stay together. All estimates are optional and the host makes the decision.
+- **Keep related files together.** Tell `submux_status` which paths share an owner with `task.keepTogether`. Separate implementations can include their tests, even for repeated filenames in distinct modules.
+- **Replay the decisions.** Run `submux bench granularity` offline. On the 13 cases both versions can express, the expected recommendation rose from 9 to 13 matches. Another 14 cases exercise optional hints.
+
 ## 0.16.0
 
 - **Redirect work across all seven agents.** Use the same steering request for native input or an interruption followed by a continuation in the original session. The receipt tells you how the change was sent. Check the final answer to verify adoption.

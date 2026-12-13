@@ -3,47 +3,69 @@ import { isSensitiveRepoPath } from "../daemon/repo-facts.js";
 import { pathsConflict, resolveWriteLockClaim } from "../daemon/workspace-lock.js";
 import type { PlanStepRecord } from "../shared/types.js";
 
-// The host supplies independence. A filename can join related work, never establish
-// independence. Keep ambiguous tests with the host instead of guessing their owner.
+// Directory evidence can disambiguate two matching stems, but never establishes
+// independence. Strip only conventional source/test roots and colocated test folders.
 function fileRole(file: string) {
-  const { name } = path.parse(file);
-  const test = name.replace(/^test_|[._-](test|spec)$/gi, "");
-  return { stem: test, check: test !== name };
+  const { name, dir } = path.posix.parse(file);
+  const stem = name.replace(/^test_|[._-](test|spec)$/gi, "");
+  const module = dir.split("/").filter((part, i, all) =>
+    !(i === 0 && /^(src|tests?|__tests__)$/.test(part)) &&
+    !(i === all.length - 1 && part === "__tests__")).join("/");
+  return { stem, check: stem !== name, module };
 }
 
-// Use the same canonical targets as the scheduler, including directory overlap and aliases.
-// Expose only zero-based references into the caller's original list.
-export function scopeGroups(cwd: string, paths: string[]) {
+// Every path starts with one owner. Host constraints and normalized scheduler
+// overlaps can only join owners, never split a previously declared unit.
+export function scopeGroups(cwd: string, paths: string[], keepTogether: number[][] = []) {
   const targets: string[] = [];
+  const roles: ReturnType<typeof fileRole>[] = [];
   for (const file of paths) {
     const claim = resolveWriteLockClaim({ cwd, permission: "workspace-write", writePaths: [file] });
-    if (!claim.normalizedWritePaths || isSensitiveRepoPath(claim.normalizedWritePaths[0]!)) {
+    const normalized = claim.normalizedWritePaths?.[0];
+    if (!normalized || isSensitiveRepoPath(normalized)) {
       return { decision: "clarify", reason: "uncertain_scope" } as const;
     }
     targets.push(claim.lockTargets[0]!);
-  }
-  const roles = targets.map(fileRole);
-  const groups: number[][] = [];
-  for (let i = 0; i < targets.length; i++) {
-    const group = [i];
-    for (let j = groups.length - 1; j >= 0; j--) {
-      if (groups[j]!.some(k => pathsConflict(targets[i]!, targets[k]!))) {
-        group.push(...groups.splice(j, 1)[0]!);
-      }
-    }
-    groups.push(group);
+    roles.push(fileRole(normalized));
   }
 
-  for (const [index, role] of roles.entries()) {
-    if (!role.check) continue;
-    const owners = groups.filter(g => g.some(i => !roles[i]!.check && roles[i]!.stem === role.stem));
-    if (owners.length !== 1) return { decision: "clarify", reason: "ambiguous_test_owner" } as const;
-    const checks = groups.find(g => g.includes(index))!;
-    if (checks !== owners[0]) {
-      owners[0]!.push(...checks);
-      groups.splice(groups.indexOf(checks), 1);
+  const groups = paths.map((_, i) => [i]);
+  const owner = (i: number) => groups.find(g => g.includes(i))!;
+  function join(a: number, b: number) {
+    const left = owner(a), right = owner(b);
+    if (left === right) return;
+    left.push(...right);
+    groups.splice(groups.indexOf(right), 1);
+  }
+  for (const group of keepTogether) {
+    if (group.some(i => !Number.isInteger(i) || i < 0 || i >= paths.length)) {
+      return { decision: "clarify", reason: "unknown_path_index" } as const;
+    }
+    for (const i of group.slice(1)) join(group[0]!, i);
+  }
+  // Only a host link can name a test's owner up front. A directory lock
+  // joining tests by containment is not evidence that they have an owner.
+  const assigned = new Set(groups.flatMap(group => group.some(i => !roles[i]!.check)
+    ? group.filter(i => roles[i]!.check).map(i => targets[i]!) : []));
+  for (const [i, target] of targets.entries()) {
+    for (let j = 0; j < i; j++) {
+      if (pathsConflict(target, targets[j]!)) join(i, j);
     }
   }
+
+  // Resolve every test against the same partition before merging any inferred links.
+  const links: [number, number][] = [];
+  for (const [index, role] of roles.entries()) {
+    if (!role.check || assigned.has(targets[index]!)) continue;
+    const matches = roles.flatMap((r, i) => !r.check && r.stem === role.stem ? [i] : []);
+    // A root-level check carries no module identity. Do not prefer a root
+    // implementation over another same-stem file in a subdirectory.
+    const mirrored = role.module ? matches.filter(i => roles[i]!.module === role.module) : [];
+    const owners = new Set((mirrored.length ? mirrored : matches).map(owner));
+    if (owners.size !== 1) return { decision: "clarify", reason: "ambiguous_test_owner" } as const;
+    links.push([index, [...owners][0]![0]!]);
+  }
+  for (const [a, b] of links) join(a, b);
   if (groups.length <= 1) return { decision: "keep", reason: "coupled_scope" } as const;
   for (const group of groups) group.sort((a, b) => a - b);
   groups.sort((a, b) => a[0]! - b[0]!);
