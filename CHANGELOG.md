@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.23.0
+
+- **Open the queue while Agents loads.** Browse tasks and save preferences during initial discovery. Open Agents to see progress for each CLI. Completed results stay visible during refresh.
+- **Load output when you expand a task.** Queue requests skip local skill discovery and full output. The original full snapshot and run detail APIs remain available.
+- **Compare delivered work separately.** `submux bench report` separates graded artifacts from on-time deliveries, excludes grading errors from wins and shows usage coverage. The architecture review explains the limits of the published experiments.
+
 ## 0.22.0
 
 - **Reuse host decisions.** When self-evolution is on, a plan update can supply acceptance or rejection for a completed worker. Performance separates host decisions, withdrawals and unknowns from user ratings. Disable this source independently in Settings. Your host keeps control of the plan.

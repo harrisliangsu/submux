@@ -10,6 +10,7 @@ import {
   SubmuxError,
   type BackendProbeResult,
   type CapabilityCatalogSnapshot,
+  type ConsolePanel,
   type DaemonLock,
   type DaemonSnapshot,
   type EnqueueRunRequest,
@@ -54,6 +55,7 @@ export class DaemonClient {
   private readonly keepAliveSse: boolean;
 
   private lock?: DaemonLock;
+  private connecting?: Promise<DaemonLock>;
   private sseReq?: http.ClientRequest;
   private closed = false;
   private deferred = false;
@@ -120,7 +122,9 @@ export class DaemonClient {
 
   private async getLock(forceRefresh = false): Promise<DaemonLock> {
     if (forceRefresh || !this.lock || this.deferred) {
-      this.lock = await this.ensureDaemonFn();
+      // The stdio handshake and first app request may overlap on a cold launch.
+      this.connecting ??= this.ensureDaemonFn().finally(() => { this.connecting = undefined; });
+      this.lock = await this.connecting;
     }
     // A new client must let an older daemon drain and exit naturally.
     if (!this.deferred && this.keepAliveSse && !this.sseReq && !this.closed) {
@@ -225,9 +229,9 @@ export class DaemonClient {
     return this.requestJson<DaemonHealthResponse>("GET", "/health");
   }
 
-  public async getSnapshot(options?: { view: "status"; includeModels: boolean } | { view: "console" }): Promise<DaemonSnapshot> {
+  public async getSnapshot(options?: { view: "status"; includeModels: boolean } | { view: "console"; panel?: ConsolePanel }): Promise<DaemonSnapshot> {
     // Older daemons ignore these query parameters and return a full snapshot.
-    const query = options?.view === "console" ? "?view=console"
+    const query = options?.view === "console" ? "?view=console" + (options.panel ? "&panel=" + encodeURIComponent(options.panel) : "")
       : options ? `?view=status&includeModels=${options.includeModels}` : "";
     return this.requestJson<DaemonSnapshot>("GET", `/api/snapshot${query}`);
   }

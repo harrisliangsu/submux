@@ -1418,13 +1418,17 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "App: Get Snapshot",
       description: "Fetch compact daemon snapshot (config, concurrency, runs, sessions, cached backends) for the Submux UI.",
-      inputSchema: { cached: z.boolean().optional().describe("Show the queue immediately and refresh backend information in the background.") },
+      inputSchema: {
+        cached: z.boolean().optional().describe("Use cached discovery results without waiting for CLIs."),
+        panel: z.enum(["queue", "profiles", "agents", "performance", "settings"]).optional()
+          .describe("Load only the data needed by this panel in cached mode.")
+      },
       annotations: { readOnlyHint: true },
       _meta: appOnlyMeta
     },
-    async ({ cached }) => {
+    async ({ cached, panel }) => {
       try {
-        const snapshot = await daemonClient.getSnapshot(cached ? { view: "console" } : undefined);
+        const snapshot = await daemonClient.getSnapshot(cached ? { view: "console", panel } : undefined);
         const compact = compactSnapshotForMcp(snapshot);
         // A partial emergency copy must never overwrite the full config.
         return formatSuccess({
@@ -1836,8 +1840,8 @@ export async function runStdioMcpServer(opts: {
     keepAliveSse: true
   });
 
-  // Lazily ensure daemon connects on startup so the keepalive SSE session registers immediately.
-  await daemonClient.connect().catch(() => {
+  // Resource reads and the stdio handshake do not depend on the local daemon.
+  void daemonClient.connect().catch(() => {
     // Allow MCP server to finish stdio handshake even if first connect retries on first tool call.
   });
 

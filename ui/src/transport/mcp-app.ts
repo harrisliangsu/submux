@@ -85,7 +85,7 @@ export class McpAppTransport implements TransportAdapter {
 
     const generation = ++this.connectionGeneration;
     const app = new App(
-      { name: "submux", version: "0.22.0" },
+      { name: "submux", version: "0.23.0" },
       {},
       { autoResize: true }
     );
@@ -210,8 +210,8 @@ export class McpAppTransport implements TransportAdapter {
     return this.callTool<PerformanceHistory>("app_get_telemetry", { performance: true, limit: 100 });
   }
 
-  public async getSnapshot(): Promise<DaemonSnapshot> {
-    return this.callTool<DaemonSnapshot>("app_get_snapshot", { cached: true });
+  public async getSnapshot(panel?: SubmuxViewId): Promise<DaemonSnapshot> {
+    return this.callTool<DaemonSnapshot>("app_get_snapshot", { cached: true, panel });
   }
 
   public async getRunDetail(

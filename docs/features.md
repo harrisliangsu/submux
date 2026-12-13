@@ -154,6 +154,8 @@ Run `submux bench` to audit bundled measurements offline. [Paired evaluations](.
 
 ## 6. Observability & Dual-Mode Console
 
+The queue opens while CLI checks run. Expand a run to load its output and diff. **Agents** shows pending checks, previous results and a progress bar. See [console startup and current limitations](architecture-review.md).
+
 ### Performance
 
 Run `submux ui` and open **Performance**. Choose the last 20, 50 or 100 runs, then select a bar. The completion rate includes failed and cancelled attempts. A completed process alone cannot establish acceptance. Each percentile uses the nearest rank among reported values for that stage, including zeros. A dash means unavailable.
@@ -199,4 +201,4 @@ A preview with `reason: "cross_task_history"` includes the comparison count and 
 Disabling learning drops the advice immediately and stops collecting new per-path fingerprints. Re-enabling can use eligible records from earlier enabled periods. **Clear Records** removes historical evidence. Existing empirical routing and explicit comparisons retain their own controls.
 
 - **Read-only transcript UI**: Queue details show the delegated prompt, collapsible execution step counters, routing decision provenance, timing/token/cache pills (retaining partial `usage` even on timeouts), formatted Markdown result, and 1-click quality feedback.
-- **MCP App + Localhost Web UI**: Identical React application compiled via `vite-plugin-singlefile` to `dist/ui/app.html` (`~870 KB`, zero external network assets, strict `default-src 'none'` CSP compliant, bilingual `English` / `简体中文`).
+- **MCP App + Localhost Web UI**: Identical React application compiled via `vite-plugin-singlefile` to `dist/ui/app.html` (zero external network assets, strict `default-src 'none'` CSP compliant, bilingual `English` / `简体中文`).

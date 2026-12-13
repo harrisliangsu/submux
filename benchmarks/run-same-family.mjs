@@ -19,6 +19,7 @@
  */
 
 import assert from "node:assert/strict";
+import { byTask, matchedP } from "./lib/paired.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -550,24 +551,6 @@ function sampleSd(values) {
   return Math.sqrt(variance);
 }
 
-/** Exact two-sided binomial sign-test p-value (wins out of n non-tied pairs). */
-function exactSignTestPValue(wins, n) {
-  if (n <= 0) return 1;
-  const k = Math.min(wins, n - wins);
-  const choose = (num, den) => {
-    let res = 1;
-    for (let i = 1; i <= den; i++) {
-      res = (res * (num - den + i)) / i;
-    }
-    return res;
-  };
-  let tail = 0;
-  for (let i = 0; i <= k; i++) {
-    tail += choose(n, i) * Math.pow(0.5, n);
-  }
-  return Number(Math.min(1, 2 * tail).toFixed(6));
-}
-
 function parseCliArgs(argv) {
   const opts = {
     dryRun: false,
@@ -953,12 +936,13 @@ async function main() {
         treatment: aggTreatment,
         comparison: aggComparison,
         statistics: {
+          byTask: byTask(allPairs),
           wallTimeFasterPairs: `${wallWins}/${allPairs.length}`,
-          wallTimeSignTestP: exactSignTestPValue(wallWins, wallNonTies),
+          wallTimeSignTestP: matchedP(wallWins, wallNonTies - wallWins),
           outputTokensLowerPairs: `${outWins}/${allPairs.length}`,
-          outputTokensSignTestP: exactSignTestPValue(outWins, outNonTies),
+          outputTokensSignTestP: matchedP(outWins, outNonTies - outWins),
           normCostLowerPairs: `${costWins}/${allPairs.length}`,
-          normCostSignTestP: exactSignTestPValue(costWins, costNonTies),
+          normCostSignTestP: matchedP(costWins, costNonTies - costWins),
           acrossReplicates: {
             controlWallSecMean: Number(mean(runReports.map((rr) => rr.summary.control.totalWallSec)).toFixed(1)),
             controlWallSecSd: Number(sampleSd(runReports.map((rr) => rr.summary.control.totalWallSec)).toFixed(1)),

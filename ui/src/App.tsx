@@ -25,6 +25,18 @@ import { QueueView } from "./views/QueueView.js";
 import { PerformanceView } from "./views/PerformanceView.js";
 import { SettingsView } from "./views/SettingsView.js";
 
+function initialPanel(): SubmuxViewId {
+  const view = new URLSearchParams(window.location.search).get("view");
+  return view === "agents" || view === "profiles" || view === "settings" || view === "performance" ? view : "queue";
+}
+
+function LoadingPanel({ label }: { label: string }) {
+  return <section className="smx-panel smx-loading-rows" role="status">
+    <div><i className="smx-spinner" aria-hidden="true" />{label}</div>
+    {[0, 1, 2].map(i => <div key={i} aria-hidden="true"><i /><i /><i /></div>)}
+  </section>;
+}
+
 export function App() {
   const initialToken = useMemo(() => extractHashToken(), []);
   const mode = useMemo(() => detectTransportMode(initialToken), [initialToken]);
@@ -32,7 +44,11 @@ export function App() {
   const [manualToken, setManualToken] = useState(initialToken ?? "");
   const [authToken, setAuthToken] = useState(initialToken ?? "");
   const [hostLocale, setHostLocale] = useState<string | undefined>(undefined);
-  const [activeView, setActiveView] = useState<SubmuxViewId>("queue");
+  const [activeView, renderView] = useState<SubmuxViewId>(initialPanel);
+  const panel = useRef(activeView);
+  const chosenByUser = useRef(false);
+  const connected = useRef(false);
+  const [catalogSeen, setCatalogSeen] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<DaemonSnapshot | null>(null);
   const [backends, setBackends] = useState<Record<string, BackendProbeResult>>({});
@@ -72,17 +88,20 @@ export function App() {
     if (!transport) return;
     const reqSeq = ++snapshotSeqRef.current;
     pendingSnapshot.current = reqSeq;
+    const requested = panel.current;
     try {
-      const next = await transport.getSnapshot();
+      const next = await transport.getSnapshot(requested);
       // Discard out-of-order / stale snapshot responses superseded by a newer save or poll.
       if (reqSeq !== snapshotSeqRef.current) return;
       setSnapshot(next);
+      if (requested === "agents" || next.backends) setCatalogSeen(true);
       if (next.backends && Object.keys(next.backends).length > 0) {
         setBackends((prev) => ({ ...prev, ...next.backends }));
       }
       setError(null);
     } catch (err) {
       if (reqSeq !== snapshotSeqRef.current) return;
+      if (requested === "agents") setCatalogSeen(true);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (pendingSnapshot.current === reqSeq) {
@@ -97,6 +116,19 @@ export function App() {
       }
     }
   }, []);
+
+  const setActiveView = useCallback((view: SubmuxViewId, fromHost = false) => {
+    if (fromHost && chosenByUser.current) return;
+    if (!fromHost) chosenByUser.current = true;
+    if (panel.current === view) return;
+    panel.current = view;
+    renderView(view);
+    // A pending snapshot already has the queue and config. Coalesce requests
+    // for a new panel's optional data instead of cancelling the first paint.
+    if (!connected.current || view === "queue" || view === "performance") return;
+    if (pendingSnapshot.current !== null) liveDirty.current = true;
+    else void refreshSnapshot();
+  }, [refreshSnapshot]);
 
   useEffect(() => {
     if (mode === "http-daemon" && !authToken) {
@@ -116,10 +148,13 @@ export function App() {
     const unsubs: Array<() => void> = [];
 
     if (transport.onInitialOpen) {
+      let first = true;
       unsubs.push(
         transport.onInitialOpen((ctx) => {
           if (cancelled) return;
-          if (ctx.view) setActiveView(ctx.view);
+          if (!first) chosenByUser.current = false;
+          first = false;
+          if (ctx.view) setActiveView(ctx.view, true);
           if (ctx.runId) setSelectedRunId(ctx.runId);
           if (ctx.snapshot) {
             setSnapshot(ctx.snapshot);
@@ -155,6 +190,7 @@ export function App() {
       try {
         await transport.connect();
         if (cancelled) return;
+        connected.current = true;
         await refreshSnapshot();
       } catch (err) {
         if (!cancelled) {
@@ -182,6 +218,7 @@ export function App() {
 
     return () => {
       cancelled = true;
+      connected.current = false;
       snapshotSeqRef.current++;
       pendingSnapshot.current = null;
       liveDirty.current = false;
@@ -192,7 +229,7 @@ export function App() {
         transportRef.current = null;
       }
     };
-  }, [mode, authToken, refreshSnapshot]);
+  }, [mode, authToken, refreshSnapshot, setActiveView]);
 
   // Only an open directory needs the fast part of discovery. Keep ordinary
   // queue polling unchanged and never overlap a slow host response.
@@ -470,7 +507,7 @@ export function App() {
     );
   }
 
-  const initializing = snapshot?.catalogRefresh === "initializing";
+  const loadingAgents = activeView === "agents" && !catalogSeen && !error;
   const activeCount = snapshot
     ? snapshot.concurrency.running + snapshot.concurrency.queued
     : 0;
@@ -510,7 +547,7 @@ export function App() {
                 id="btn-toggle-locale"
                 className="smx-btn smx-btn-ghost"
                 title={t.app.switchLangTitle}
-                disabled={saving || initializing}
+                disabled={saving}
                 onClick={() =>
                   void handleSaveConfig({
                     ...snapshot.config,
@@ -527,7 +564,7 @@ export function App() {
                 <input
                   id="toggle-global-enabled"
                   type="checkbox"
-                  disabled={initializing}
+                  disabled={saving}
                   checked={snapshot.config.enabled}
                   onChange={(e) =>
                     void handleSaveConfig({
@@ -612,14 +649,13 @@ export function App() {
         </div>
       )}
 
-      {loading && !snapshot ? (
-        <div className="smx-panel smx-muted">{t.app.connecting}</div>
+      {(loading && !snapshot) || loadingAgents ? (
+        <LoadingPanel label={activeView === "agents" ? t.agents.loading : t.app.connecting} />
       ) : snapshot ? (
         <>
-          {snapshot.catalogRefresh && (initializing || activeView === "agents" || activeView === "profiles") && (
-            <div className="smx-panel smx-muted" role="status">
-              {snapshot.catalogRefresh === "failed" ? t.app.catalogFailed :
-                initializing ? t.app.initializing : t.app.refreshing}
+          {snapshot.catalogRefresh === "failed" && (activeView === "agents" || activeView === "profiles") && (
+            <div className="smx-panel smx-muted" role="alert">
+              {t.app.catalogFailed}
             </div>
           )}
           {activeView === "queue" && (
@@ -634,7 +670,7 @@ export function App() {
               onSubmitFeedback={handleSubmitFeedback}
             />
           )}
-          {activeView === "profiles" && !initializing && (
+          {activeView === "profiles" && (
             <ProfilesView
               config={snapshot.config}
               backends={backends}
@@ -658,7 +694,7 @@ export function App() {
               telemetry={snapshot.telemetry}
               capabilities={snapshot.capabilities}
               messages={t}
-              saving={saving || initializing}
+              saving={saving}
               onProbeBackends={handleProbeBackends}
               onSaveConfig={handleSaveConfig}
             />
@@ -667,9 +703,9 @@ export function App() {
             <PerformanceView transport={transportRef.current} snapshot={snapshot} messages={t}
               onSettings={() => setActiveView("settings")} />
           )}
-          {activeView === "settings" && !initializing && (
+          {activeView === "settings" && (
             <SettingsView
-              backends={snapshot.backends}
+              backends={backends}
               config={snapshot.config}
               telemetry={snapshot.telemetry}
               messages={t}

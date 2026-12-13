@@ -79,24 +79,24 @@ MCP만 연결하려면 `--no-skill`을, 변경 사항을 미리 보려면 `--dry
 
 `submux bench planning`은 작업 그룹과 의존성을 확인합니다. `submux bench supervision`은 7개 에이전트의 모의 실행기로 진행 상황 확인과 실시간 지시 전달을 테스트합니다.
 
-### 재현 가능한 동종 모델 벤치마크 (`3×` 반복 · `N = 36` 페어 / `72`회 Codex 실측)
+### 이전 라우팅 실험 · v0.7.2 · 12 × 3
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 반복 동종 모델 벤치마크(36페어/72실행): 통과율 34/36 동일, 총 시간 -18.1%(p=0.029), 출력 토큰 -29.2%, 비용 -8.3%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 반복 동종 모델 벤치마크(36페어/72실행): 통과율 34/36 동일, 총 시간 -18.1%, 출력 토큰 -29.2%, 비용 -8.3%" />
   </picture>
 </p>
 
-독립 오픈소스 픽스처 `benchmarks/fixtures/mini-ledger`의 12개 자동 채점 과제를 **동일한 Codex CLI 및 동종 모델군**에서 **3회 독립 교차 반복(`36` 페어 / `72`회 실행)**한 결과:
+독립 오픈소스 픽스처 `benchmarks/fixtures/mini-ledger`의 12개 자동 채점 과제를 **동일한 Codex CLI 및 동종 모델군**에서 **3회 교차 반복(`36` 페어 / `72`회 실행)**한 결과:
 
 | 구성 | 통과율 | 총 소요 시간 | 중앙값 시간 | 출력 토큰 | 동종 정규화 비용 |
 |---|---:|---:|---:|---:|---:|
 | Control (`gpt-6.2-sol @ xhigh` 고정) | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85` (`1.00x`) |
 | **Treatment (`submux v0.7.2` Balanced · Top-4)** | **`34/36 (94.4%)`** | **`1854.9s` (`-18.1%` / `1.22x`)** | **`49.6s` (`-8.1%`)** | **`82,776` (`-29.2%`)** | **`2,174.33` (`-8.3%`)** |
 
-> 3회 반복 모두 정확히 동일한 통과율 유지, **25/36 페어 고속화**(`p = 0.029`), **34/36 페어 출력 토큰 절감**(`p < 1e-6`). 전체 로그 및 원커맨드 재현(`node benchmarks/run-same-family.mjs --runs 3`): [benchmarks/README.md](benchmarks/README.md).
+> 같은 12개 과제를 세 번씩 실행했습니다. 총 소요 시간은 10개 과제에서 줄었습니다. 통과 횟수는 1개에서 증가했고 10개는 같았으며 1개는 감소했습니다. 1개 과제는 사용량이 누락됐습니다. 이 결과만으로 품질이 동등하거나 현재 버전의 위임이 유리하다고 판단할 수 없습니다. [재집계와 한계](benchmarks/README.md#task-level-reanalysis) · [설계 검토와 다음 단계](docs/architecture-review.md)
 
 ---
 

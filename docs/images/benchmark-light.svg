@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 568" width="960" height="568" role="img" aria-label="submux v0.7.2 3x replicated same-family benchmark (36 paired tasks, 72 live Codex runs): 34/36 equal pass rate, -18.1% wall time (p = 0.029), -29.2% output tokens, -8.3% same-family cost">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 568" width="960" height="568" role="img" aria-label="submux v0.7.2 3x replicated same-family benchmark (12 tasks, 36 pairs, 72 live Codex runs): 34/36 equal pass rate, -18.1% wall time, -29.2% output tokens, -8.3% same-family cost">
   <rect width="960" height="568" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
 
   <!-- Header -->
-  <text x="30" y="34" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="17" font-weight="750" fill="#0f172a">submux Same-Family Benchmark (3× Replicates · N = 36 Paired)</text>
+  <text x="30" y="34" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="17" font-weight="750" fill="#0f172a">submux Same-Family Benchmark (12 tasks × 3 runs · 36 pairs)</text>
   <text x="30" y="55" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="11.2" fill="#475569">Independent mini-ledger fixture · 72 live Codex CLI runs · interleaved A/B · empirical = off · lower bars are better</text>
 
   <!-- Legend -->
@@ -26,8 +26,8 @@
   <g transform="translate(258, 78)">
     <rect width="216" height="82" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
     <text x="14" y="21" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="9.5" font-weight="650" letter-spacing="0.04em" fill="#64748b">WALL TIME</text>
-    <rect x="97" y="9" width="109" height="17" rx="8.5" fill="#dcfce7"/>
-    <text x="151.5" y="20.8" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="8.6" font-weight="700" fill="#166534">25/36 · p = 0.029</text>
+    <rect x="125" y="9" width="81" height="17" rx="8.5" fill="#dcfce7"/>
+    <text x="165.5" y="20.8" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="8.6" font-weight="700" fill="#166534">25/36 FASTER</text>
     <text x="14" y="51" font-family="-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif" font-size="22.5" font-weight="750" fill="#d97757">-18.1%</text>
     <text x="14" y="70" font-family="ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace" font-size="10.2" fill="#475569">2265.7s → 1854.9s (1.22×)</text>
   </g>

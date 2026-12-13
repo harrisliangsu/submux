@@ -117,8 +117,6 @@ export interface UiMessages {
     tabsAriaLabel: string;
     dismiss: string;
     connecting: string;
-    initializing: string;
-    refreshing: string;
     catalogFailed: string;
     snapshotFailedBeforeCode: string;
     snapshotFailedAfterCode: string;
@@ -423,6 +421,8 @@ export interface UiMessages {
   };
   agents: {
     title: string;
+    loading: string;
+    checking: (count: number, name: string) => string;
     probing: string;
     refreshProbe: string;
     refreshDue: string;
@@ -558,8 +558,6 @@ const ZH_CN: UiMessages = {
     tabsAriaLabel: "Submux 视图切换",
     dismiss: "关闭",
     connecting: "正在连接 submux 守护进程...",
-    initializing: "首次使用，正在检测可用的 Agent 并准备默认设置。任务队列已可用。",
-    refreshing: "正在后台检测 Agent 和模型，列表会自动更新。",
     catalogFailed: "Agent 列表更新失败。可在 Agents 页重新检测。",
     snapshotFailedBeforeCode: "无法加载守护进程快照，请确认 ",
     snapshotFailedAfterCode: " 正在运行。",
@@ -1066,6 +1064,8 @@ const ZH_CN: UiMessages = {
   },
   agents: {
     title: "Agent 后端",
+    loading: "正在加载 Agent 目录",
+    checking: (n, name) => n === 1 ? "正在检查 " + name : "正在检查 " + n + " 个 Agent",
     probing: "探测中...",
     refreshProbe: "强制刷新全部",
     refreshDue: "增量刷新", rechecking: "复查中 · 上次结果", checked: "上次探测",
@@ -1319,8 +1319,6 @@ const EN: UiMessages = {
     tabsAriaLabel: "Submux views",
     dismiss: "Dismiss",
     connecting: "Connecting to submux daemon...",
-    initializing: "Detecting agents and preparing first-run defaults. You can already use the queue.",
-    refreshing: "Checking agents and models in the background. The list will update automatically.",
     catalogFailed: "Could not refresh the catalog. Try scanning again in Agents.",
     snapshotFailedBeforeCode: "Unable to load daemon snapshot. Ensure ",
     snapshotFailedAfterCode: " is running.",
@@ -1813,6 +1811,8 @@ const EN: UiMessages = {
   },
   agents: {
     title: "Agent Backends",
+    loading: "Loading agent catalog",
+    checking: (n, name) => n === 1 ? "Checking " + name : "Checking " + n + " agents",
     probing: "Probing...",
     refreshProbe: "Force refresh all",
     refreshDue: "Refresh changes", rechecking: "Checking · last result", checked: "Last check",

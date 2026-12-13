@@ -1478,11 +1478,17 @@ export class RunStore {
     return result;
   }
 
-  public listRuns(options: { activeOnly?: boolean } = {}): RunRecord[] {
+  public listRuns(options: { activeOnly?: boolean; omitOutput?: boolean } = {}): RunRecord[] {
     const runs = Array.from(this.runs.values());
     // Skip terminal results before cloning potentially large prompts and output.
     return (options.activeOnly ? runs.filter((r) => isActiveRunStatus(r.status)) : runs)
-      .map((r) => cloneRecord(r))
+      .map((r) => {
+        if (!options.omitOutput) return cloneRecord(r);
+        // The console fetches output when a run expands. Avoid copying it
+        // into every poll before HTTP serialization and MCP compaction.
+        const { resultText, diffSummary, ...summary } = r;
+        return cloneRecord(summary);
+      })
       .sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt));
   }
 

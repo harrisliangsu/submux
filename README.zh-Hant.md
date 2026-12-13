@@ -79,24 +79,24 @@ submux ui
 
 `submux bench planning` 驗證技術分組與相依關係變化。`submux bench supervision` 用模擬執行器驗證七種 Agent 的進度檢查與即時引導。
 
-### 可重現同族模型基準評測（`3×` 獨立複測 · `N = 36` 配對 / `72` 次實機執行）
+### 歷史路由實驗 · v0.7.2 · 12 × 3
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/images/benchmark-light.svg" />
-    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 同族模型複測對比圖（36 組配對 / 72 次執行）：通過率持平 34/36，總耗時 -18.1% (p=0.029)，輸出 Token -29.2%，同族費用 -8.3%" />
+    <img src="docs/images/benchmark-light.svg" width="820" alt="submux v0.7.2 3x 同族模型複測對比圖（36 組配對 / 72 次執行）：通過率持平 34/36，總耗時 -18.1%，輸出 Token -29.2%，同族費用 -8.3%" />
   </picture>
 </p>
 
-於獨立開源測試固件 `benchmarks/fixtures/mini-ledger` 對 12 題自動評分任務執行 **3 輪獨立交替複測（`36` 組配對 / `72` 次 Codex 實機執行）**，在**相同 Codex CLI 與同模型族**下跨題與跨輪交替執行：
+於獨立開源測試固件 `benchmarks/fixtures/mini-ledger` 對 12 題自動評分任務執行 **3 輪交替複測（`36` 組配對 / `72` 次 Codex 實機執行）**，在**相同 Codex CLI 與同模型族**下跨題與跨輪交替執行：
 
 | 配置組 | 通過率（護欄） | 總耗時 | 中位數單題耗時 | 輸出 Token | 同族歸一化費用 |
 |---|---:|---:|---:|---:|---:|
 | Control（固定 `gpt-6.2-sol @ xhigh`） | `34/36 (94.4%)` | `2265.7s` | `54.0s` | `116,992` | `2,371.85`（`1.00x`） |
 | **Treatment（`submux v0.7.2` 均衡檔 · Top-4）** | **`34/36 (94.4%)`** | **`1854.9s`（`-18.1%` / `1.22x`）** | **`49.6s`（`-8.1%`）** | **`82,776`（`-29.2%`）** | **`2,174.33`（`-8.3%`）** |
 
-> 3 輪通過率全數精確持平，**25/36 組更快**（符號檢定 `p = 0.029`）、**34/36 組輸出 Token 更少**（`p < 1e-6`）；完整逐輪統計與一行重現指令（`node benchmarks/run-same-family.mjs --runs 3`）：[benchmarks/README.md](benchmarks/README.md)。
+> 同一批 12 道題各跑 3 輪。按題加總，10 道耗時較短。通過次數 1 道增加、10 道持平、1 道減少。1 道缺少用量紀錄。樣本不足以證明品質等價，也無法推論目前版本的委派效益。 [重算與樣本限制](benchmarks/README.md#task-level-reanalysis) · [架構檢視與下一步](docs/architecture-review.md)
 
 ---
 

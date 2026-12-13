@@ -347,7 +347,8 @@ export function AgentsView({
     name: b.name,
     loginHint: b.loginHint
   }));
-  const extraBackendIds = Object.keys(backends).filter(
+  const observed = new Set([...Object.keys(backends), ...pending]);
+  const extraBackendIds = [...observed].filter(
     (id) => !knownAgentList.some((agent) => agent.id === id)
   );
   const agentRows = [
@@ -360,6 +361,7 @@ export function AgentsView({
   );
 
   const readyAgentCount = agentRows.filter((row) => backends[row.id]?.available).length;
+  const remaining = pending.map(id => agentRows.find(row => row.id === id)?.name ?? id);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -407,11 +409,20 @@ export function AgentsView({
           </div>
         </div>
 
+        {remaining.length > 0 && (
+          <div className="smx-catalog-progress" role="status">
+            <div>
+              <span>{a.checking(remaining.length, remaining[0]!)}</span>
+              <span className="smx-mono">{observed.size - remaining.length} / {observed.size}</span>
+            </div>
+            <div aria-hidden="true"><i style={{ width: (1 - remaining.length / observed.size) * 100 + "%" }} /></div>
+          </div>
+        )}
         <div className="smx-agent-list">
           {agentRows.map((agent) => {
             const probe = backends[agent.id];
             const status = resolveStatus(probe);
-            const busy = pending.includes(agent.id) || probing === agent.id;
+            const busy = pending.includes(agent.id) || probing === agent.id || probing === "*";
             const isNotInstalled = status === "not_installed";
             const expanded = Boolean(expandedBackends[agent.id]);
             const modelCount = probe?.models.length ?? 0;
@@ -450,15 +461,16 @@ export function AgentsView({
                 className={`smx-agent-row${isNotInstalled ? " is-planned" : ""}`}
                 data-backend-id={agent.id}
                 data-backend-status={status}
+                aria-busy={busy}
               >
                 <div className="smx-agent-main">
                   <div className="smx-agent-info">
                     <div className="smx-agent-title-line">
                       <strong>{agent.name}</strong>
-                      <span className={`smx-badge ${statusBadgeClass}`}>
-                        {(status === "ready" || status === "unauthenticated" || status === "error") && (
-                          <span className="smx-dot" />
-                        )}
+                      <span className={`smx-badge ${busy ? "smx-badge-info" : statusBadgeClass}`}>
+                        {busy ? <i className="smx-spinner" aria-hidden="true" /> :
+                          (status === "ready" || status === "unauthenticated" || status === "error") &&
+                          <span className="smx-dot" />}
                         {busy ? (probe ? a.rechecking : a.probing) : statusText}
                       </span>
                       {probe?.version && (

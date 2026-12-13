@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.22.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.23.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -28,9 +28,13 @@ With Node.js 22 or later, run `npx -y submux@0.22.0 bench` or `submux bench` aft
 | How much does discovery cost? | `submux bench probes --json` | Local daemon with synthetic probe delays and no real agents |
 | Which agents and programs are needed? | `submux bench --help` | Show live run and regrading options |
 
-**Reading the report.** The left arm runs Antigravity alone. The right arm enables submux with only Codex eligible for automatic routing. The host can choose to do all work itself. Check the worker count. Wins, ties and losses use paired task passes, including ties where both failed. A host success counts as delivered only when the task also passed, a successful result and zero exit code were observed, and elapsed time including retries stayed within the deadline. Older samples show `n/a` for missing evidence. A patch can pass after timeout. The weaker “passed without timeout” count remains visible for history.
+**Reading the report.** The left arm runs Antigravity alone. The right arm enables submux with only Codex eligible for automatic routing. The host can choose to do all work itself. Check the worker count. The headline wins, ties and losses count pairs where both graders returned a verdict. An error on either side makes that pair ungraded. The assigned count still includes it. A host success counts as delivered only when the task also passed, a successful result and zero exit code were observed, and elapsed time including retries stayed within the deadline. Older samples show `n/a` for missing evidence. A patch can pass after timeout. The weaker “passed without timeout” count remains visible for history.
 
 **Usage.** Observed estimates require nonzero host and worker token records on both sides of a pair. They can include partial streams. Complete estimates additionally require final usage, host success and no timeout or retry. Unknown prices remove both arms from that dollar comparison. Equal-rate units still use the recorded tokens. Each metric reports its denominator. [Fixed rates](lib/isolated-sandbox.mjs) are analysis assumptions. Wall time excludes the initial cooldown, setup and grading. Worker timings, when available, show time to first submission, the union of active intervals, per-worker queue and first-event times, and time from last worker completion to host return. A missing interval leaves these phases unknown.
+
+**Comparable outcomes.** `paired.grade` compares the artifact. `paired.delivery` also requires observed host completion within budget. Both report wins for the right arm, losses, ties split into joint passes and joint failures, ungraded pairs and other unknowns. Count each exclusion once, grading errors first. Arm totals and their deltas remain descriptive counts across assignments. Compare outcomes using the matched rows. `deliveredComplete` is the subset with complete usage and successful on-time delivery on both sides. It is useful for cost per comparable success but omits failure costs.
+
+`discordant` counts pairs that differ. `twoSidedP` is the [exact conditional McNemar test](https://www.statsmodels.org/stable/generated/statsmodels.stats.contingency_tables.mcnemar.html) on these binary outcomes. Under equal chances of winning and losing, double the smaller binomial tail at probability 0.5 and cap at one. With no discordance the report shows `null`. Interpret this as an exploratory check conditional on independent pairs. It gives neither the probability that a build is better nor an equivalence guarantee. Repeated tasks, shared repositories and multiple comparisons restrict interpretation. See the [architecture review](../docs/architecture-review.md).
 
 **Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public formats `submux.bench.v1` (pairs) and `submux.bench.v2` (three arms) support re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
 
@@ -330,13 +334,30 @@ Raw per-task & per-replicate JSON artifacts:
 
 ---
 
-## Latest `3×` Replicated Same-Family Results (`v0.7.2`, `codex-cli 0.177.1`, 2026-12-11)
+## Task-level reanalysis
+
+The historical routing experiment used 12 distinct tasks three times each. The chart below counts runs. For a sensitivity check, give each task one vote using the sign of its summed paired differences. Require all three repetitions to have usage for usage metrics. Recompute from a checkout with no agents or model calls.
+
+```sh
+node --input-type=module -e 'import fs from "node:fs"; import { byTask } from "./benchmarks/lib/paired.mjs"; console.log(JSON.stringify(byTask(JSON.parse(fs.readFileSync("benchmarks/results/same-family-v0.7.2.json")).tasks)))'
+```
+
+| Metric | Better tasks | Tied | Worse | Excluded tasks | Two-sided sign test |
+|---|---:|---:|---:|---:|---:|
+| Number of passes | 1 | 10 | 1 | 0 | 1 |
+| Wall time, including timeouts | 10 | 0 | 2 | 0 | 0.0386 |
+| Output tokens | 11 | 0 | 0 | 1 | 0.0010 |
+| Normalized cost | 7 | 0 | 4 | 1 | 0.5488 |
+
+Control timed out without usage on T2 in repetition two. The historical aggregates below used zero for that missing record. The task-level usage comparison omits T2. A2 passed fewer times with routing and T2 passed more often. Both arms passing 34/36 can hide this tradeoff. Tasks still share one fixture. This measures an older routing policy with one model family, distinct from a host deciding whether to delegate.
+
+## Historical `3×` Replicated Same-Family Results (`v0.7.2`, `codex-cli 0.177.1`, 2026-12-11)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../docs/images/benchmark-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="../docs/images/benchmark-light.svg" />
-    <img src="../docs/images/benchmark-light.svg" width="840" alt="submux v0.7.2 3x replicated same-family benchmark (N=36 paired, 72 live runs): equal 34/36 pass rate, -18.1% wall time (p=0.029), -29.2% output tokens, -8.3% normalized cost" />
+    <img src="../docs/images/benchmark-light.svg" width="840" alt="submux v0.7.2 3x replicated same-family benchmark (N=36 paired, 72 live runs): equal 34/36 pass rate, -18.1% wall time, -29.2% output tokens, -8.3% normalized cost" />
   </picture>
 </p>
 
@@ -347,10 +368,10 @@ Raw per-task & per-replicate JSON artifacts:
 | Metric | Control (`gpt-6.2-sol @ xhigh` pinned) | Treatment (`submux v0.7.2` Smart Balanced) | Delta & Significance |
 |---|---:|---:|---|
 | **Pass Rate (Quality Guardrail)** | `34/36 (94.4%)` | **`34/36 (94.4%)`** | **`0.0pp`** *(exact tie in all 3 replicates)* |
-| **Total Wall-Clock Time** | `2,265.7s` *(755.2 ± 204.6s/run)* | **`1,854.9s`** *(618.3 ± 149.3s/run)* | **`-18.1%` (`1.22×` faster)** · `25/36` faster (**$p = 0.029$**) |
+| **Total Wall-Clock Time** | `2,265.7s` *(755.2 ± 204.6s/run)* | **`1,854.9s`** *(618.3 ± 149.3s/run)* | **`-18.1%` (`1.22×` faster)** · `25/36` faster |
 | **Median Task Time** | `54.0s` | **`49.6s`** | **`-8.1%`** *(faster in 3/3 replicates)* |
 | **Total Input Tokens** | `7,284,526` *(89.2% cached)* | **`6,830,801`** *(86.5% cached)* | **`-6.2%`** |
-| **Total Output Tokens** | `116,992` | **`82,776`** | **`-29.2%`** · `34/36` lower (**$p < 10^{-6}$**) |
+| **Total Output Tokens** | `116,992` | **`82,776`** | **`-29.2%`** · `34/36` lower |
 | **Same-Family Normalized Cost** | `2,371.85 u` | **`2,174.33 u`** | **`-8.3%`** *(incl. 1 Control timeout billed `0 u`; `-13.5%` on 35 non-timeout pairs)* |
 | **Timeouts (`> 240s`)** | `1/36` (`R2 T2`) | **`0/36`** | Zero timeouts on Treatment |
 
@@ -393,7 +414,7 @@ Running our initial `3×` replicate suite uncovered an extrapolation inflation b
 |---|---:|---:|---|
 | **Treatment Pass Rate** | `33/36 (91.7%)` (`-8.3pp` vs Ctrl) | **`34/36 (94.4%)`** (`0.0pp` vs Ctrl) | **+2.7pp (restored parity)** |
 | **Treatment Timeouts (`> 240s`)** | `2/36` | **`0/36`** | Eliminated older-gen hangs |
-| **Total Wall Time vs Control** | `+13.2%` (`0.88×`) | **`-18.1%` (`1.22×`, $p = 0.029$)** | **-31.3pp swing** |
+| **Total Wall Time vs Control** | `+13.2%` (`0.88×`) | **`-18.1%` (`1.22×`)** | **-31.3pp swing** |
 | **Prompt Cache Hit Rate** | `83.5%` | **`86.5%`** | **+3.0pp** |
 | **`T1` Mean Wall Time (`testing/medium`)** | `81.0 ± 16.6s` (`gpt-6.1-terra`) | **`51.3 ± 8.5s`** (`gpt-6.2-sol @ med`) | **`-36.7%` faster** |
 
@@ -502,6 +523,22 @@ node --input-type=module -e 'import {previewObjectives} from "./benchmarks/lib/o
 The first sequence had zero and one Grok timeout respectively. Both alternating arms saw four Grok timeouts. Remote calls and retries dominated full discovery. These runs show no overall full-scan speedup. The console now lets you refresh only the needed entry. With a scripted 3.2-second agent in a local MCP App bridge, the complete directory appeared in 5,127 → 3,967 ms (three opens per build, median). This includes polling and rendering.
 
 To isolate the three changed adapters on POSIX, run `node /path/to/benchmarks/catalog-overlap.mjs` from each built checkout, alternating order. The [script](catalog-overlap.mjs) creates fresh local executables with 280 ms version and list delays. All three returned in 1,492 → 1,475 ms (median, five runs each). A separate fixture reusing the executable across rounds took 698 → 361 ms. Process startup affects the observed benefit.
+
+## Panel startup and queue size
+
+Run `submux bench startup --json` for queue latency, UTF-8 JSON bytes and time to complete discovery. The test starts before the daemon, includes the in-memory SDK handshake and ends at the relevant response. For a matched comparison use the same [driver](lib/startup-trial.mjs) in both built checkouts. Older tools ignore the panel parameter. The optional live form below uses the locally installed CLI probes. No prompts are submitted.
+
+| Cold starts on one machine, Node 22.24.0 | 0.22.0 | 0.23.0 candidate |
+|---|---:|---:|
+| Queue median with a 300 ms simulated delay, 10 trials | 62.24 ms | 5.53 ms |
+| Complete simulated catalog median | 304.27 ms | 303.81 ms |
+| Queue median with seven CLI adapters, 3 trials | 174.86 ms | 17.35 ms |
+| Queue JSON with those adapters | 55,689 B | 2,363 B |
+| Complete local catalog median | 36.06 s | 20.94 s |
+
+A prior candidate run measured **38.55 s** to the complete local catalog. CLI state, available skills and caches vary. The change isolates queue loading from discovery. The data cannot establish a speedup for the probes. In a separate browser check using a local MCP host and a 3.2 s simulated slow agent, the median click-to-edit time in Settings fell from 4,208 ms to 6 ms across three first opens per build. That check excludes desktop host startup.
+
+From each built checkout run `node /path/to/benchmarks/queue-history.mjs` using the same [script](queue-history.mjs). It makes an isolated run with a 4 KiB result, replays its request after restart and cleanup, then generates 0, 200 and 1,000 completed sessions. At 1,000, the uncompressed HTTP queue went from 6,104,915 to 1,939,704 bytes. The median of seven reads after one warmup was 67.13 ms vs 15.62 ms, including JSON parsing. The active-only status response stayed at 2,706 bytes. MCP can further trim the queue after this HTTP hop. Exact bytes depend on path lengths and local catalogs.
 
 ## Cross-task advice and console startup
 
