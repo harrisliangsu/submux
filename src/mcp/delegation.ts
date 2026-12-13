@@ -5,6 +5,7 @@ import { collectRepoFacts } from "../daemon/repo-facts.js";
 import { PlanStepRecordSchema, PreviewRoutingRequestSchema } from "../shared/schema.js";
 import type { DaemonSnapshot, PlanDeclarationInput, PlanRecord, PlanStepRecord } from "../shared/types.js";
 import { batchOverlap, scopeGroups } from "./scope-advice.js";
+import { compareOutcomes, ComparisonSchema } from "./comparison.js";
 import { MAX_WAVE_RUNS } from "./wave.js";
 
 export const DelegationTaskSchema = PreviewRoutingRequestSchema.pick({
@@ -12,6 +13,7 @@ export const DelegationTaskSchema = PreviewRoutingRequestSchema.pick({
 }).extend({
   explicit: z.boolean().optional().describe("The user explicitly requested delegation."),
   independentReview: z.boolean().optional().describe("An independent second opinion is required."),
+  comparison: ComparisonSchema.optional(),
   assignment: z.enum(["host", "single"]).optional().describe("Keep work local or request exactly one cohesive assignment."),
   keepTogether: z.array(z.array(z.number().int().nonnegative()).max(64)).max(64).optional()
     .describe("Optional groups of zero-based writePaths indices (targetPaths for reads) that share one outcome. Only with independentPaths."),
@@ -97,22 +99,34 @@ export async function recommendDelegation(
     !facts.sensitivePaths.length && facts.targetFileCount === targets.length;
   const bounded = measured && boundedComplexity && !facts.compositeUnsplit &&
     facts.diffSource === "none" && (facts.targetByteCount ?? Infinity) <= namedReadThreshold.maxBytes;
-  if (localCandidate) {
+  const field = read ? "targetPaths" : "writePaths";
+  const paths = task[field];
+  const allowed = read || ((!task.permission || task.permission === "workspace-write") &&
+    snapshot.config.defaults.permissionCeiling !== "read-only");
+  // Look past a size shortcut only when the whole measured scope matches.
+  // Reuse this partition below. No extra filesystem work on ordinary requests.
+  const partition = localCandidate && task.comparison && snapshot.config.routing.enableEmpiricalCalibration &&
+    task.independentPaths && cwd && allowed && measured && paths && paths.length > 1 &&
+    targets.every(p => paths.includes(p)) ? scopeGroups(cwd, paths, task.keepTogether) : undefined;
+  const comparison = partition?.decision === "consider" && task.comparison
+    ? compareOutcomes(task.comparison, partition.groups, snapshot.config.routing) : undefined;
+  const advice = comparison ? { ...context, comparison } : context;
+  if (comparison?.prefer === "direct") return { ...advice, action: "direct", reason: "observed_outcomes" };
+  const useSize = localCandidate && comparison?.prefer !== "delegated";
+  if (useSize) {
     if (measured && targets.length <= threshold.maxKnownFiles && facts.targetLineCount <= threshold.maxLines &&
         complexity !== "high" && complexity !== "extreme") {
-      return { ...context, action: "direct", reason: "small_scope" };
+      return { ...advice, action: "direct", reason: "small_scope" };
     }
     if (bounded && task.permission === "read-only" && !task.writePaths?.length &&
         facts.targetLineCount <= namedReadThreshold.maxLines) {
-      return { ...context, action: "direct", reason: "named_read" };
+      return { ...advice, action: "direct", reason: "named_read" };
     }
     if (!targets.length && complexity === "low") {
       return { ...context, action: "direct", reason: "simple_task" };
     }
   }
 
-  const field = read ? "targetPaths" : "writePaths";
-  const paths = task[field];
   const unbounded = !targets.length && (complexity === "high" || complexity === "extreme");
   // A host can identify independent deliverables even when each includes several phases.
   if (unbounded || (facts?.compositeUnsplit && !(task.independentPaths && paths && paths.length >= 2))) {
@@ -122,22 +136,21 @@ export async function recommendDelegation(
   }
   if (!paths || paths.length < 2) return single;
   if (!task.independentPaths) return { ...single, split: { decision: "keep", reason: "independence_unknown" } };
-  if (!read && ((task.permission && task.permission !== "workspace-write") ||
-      snapshot.config.defaults.permissionCeiling === "read-only")) {
+  if (!allowed) {
     return { ...single, split: { decision: "keep", reason: "permission_scope" } };
   }
   const split = cwd && facts?.status === "ok" && !facts.sensitivePaths.length
-    ? scopeGroups(cwd, paths, task.keepTogether) : { decision: "clarify", reason: "uncertain_scope" } as const;
+    ? partition ?? scopeGroups(cwd, paths, task.keepTogether) : { decision: "clarify", reason: "uncertain_scope" } as const;
 
   // Count coherent units only for a fully measured edit. A partial or missing
   // target, extra input, or ambiguous check prevents the small-work shortcut.
-  if (localCandidate && !read && bounded && targets.every(p => paths.includes(p)) &&
+  if (useSize && !read && bounded && targets.every(p => paths.includes(p)) &&
       split.decision !== "clarify" && (split.decision === "keep" || split.groups.length <= smallOutcomeLimit) &&
       facts.targetLineCount <= threshold.maxLines) {
-    return { ...context, action: "direct", reason: "small_outcomes" };
+    return { ...advice, action: "direct", reason: "small_outcomes" };
   }
   if (split.decision === "keep") return { ...single, split };
-  return { ...context, action: "direct", reason: "host_planning", split: { field, ...split },
+  return { ...advice, action: "direct", reason: "host_planning", split: { field, ...split },
     hint: split.decision === "consider"
       ? "Candidate groups use zero-based path indices. Confirm separate checks and stable shared inputs before delegating. Keep coupled work together."
       : "Keep one owner unless the inputs and independent checks are clear. Preserve explicit requests." };

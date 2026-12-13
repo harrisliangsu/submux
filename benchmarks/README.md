@@ -2,7 +2,7 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.17.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.18.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
@@ -13,6 +13,7 @@ With Node.js 22 or later, run `npx -y submux@0.17.0 bench` or `submux bench` aft
 | Did the host call a worker? | `submux bench delegation` | Recompute three-arm trials and check worker, timing and test evidence |
 | Can I recover work after a failed wait? | `submux bench recovery --json` | Exercise eight faults without real agents |
 | Is the proposed handoff useful and is ownership clear? | `submux bench granularity --json` | Same-input and optional evidence cases |
+| When would measured outcomes change the choice? | `submux bench benefit [FILE] --json` | Paired outcomes under different preferences |
 | Can the host keep a change and its tests together? | `submux bench planning --json` | Technical scope hints, host plans and changed dependencies |
 | Can the host follow and guide a live worker? | `submux bench supervision --json` |  MCP and seven real adapters with scripted CLI peers |
 | Can a host submit and verify the suggested work? | `submux bench delivery --json` | Local MCP, scheduler and Git workspaces with a scripted worker |
@@ -24,6 +25,33 @@ With Node.js 22 or later, run `npx -y submux@0.17.0 bench` or `submux bench` aft
 **Usage.** Observed estimates require nonzero host and worker token records on both sides of a pair. They can include partial streams. Complete estimates additionally require final usage, host success and no timeout or retry. Unknown prices remove both arms from that dollar comparison. Equal-rate units still use the recorded tokens. Each metric reports its denominator. [Fixed rates](lib/isolated-sandbox.mjs) are analysis assumptions. Wall time excludes the initial cooldown, setup and grading. Worker timings, when available, show time to first submission, the union of active intervals, per-worker queue and first-event times, and time from last worker completion to host return. A missing interval leaves these phases unknown.
 
 **Before and after.** Use the same runner, dataset, host, strategy, environment, time budget and task order for both builds. Keep different output files. The public formats `submux.bench.v1` (pairs) and `submux.bench.v2` (three arms) support re-import. Comparison checks recorded settings, protocol, tool versions, model catalog digest, ordered IDs and arm order. It rejects legacy archives and mismatched conditions. Build hashes identify the two implementations. Server-side model changes, cache effects and network variation remain possible. Repeat with fresh output paths and examine control drift. Report passes and timeouts before interpreting speed or cost.
+
+### Compare paired observations
+
+Run `npx -y submux@0.18.0 bench benefit --json` offline after download. The [driver](lib/benefit-trial.mjs) calls the actual MCP status tool with simulated observations and a local fixture. It checks exact groups or the requested host action. Run it in built checkouts of both versions, copying this driver into the same location on 0.17.0. The 13 control cases match on both. The other eight need a field 0.17.0 does not support, so the driver omits that field there. Total coverage changes from 13/21 to 21/21. This measures contract coverage, not speed or model accuracy.
+
+To inspect your own data, pass a file containing the [comparison object](../docs/reference.md#use-paired-observations). The offline command uses the default minimum of two pairs, without reading local settings. The [example](fixtures/granularity-history.json) contains four previously measured pairs of small edits. Their checks passed in both arms. The fourth pair took 161.032 seconds locally and 62.283 seconds with two workers. The input uses execution time before independent grading, consistently for both arms. Positive differences favor delegation.
+
+```bash
+npx -y submux@0.18.0 bench benefit --example --json
+submux bench benefit benchmarks/fixtures/granularity-history.json --json
+```
+
+For that history the paired median time saving is 7.070 seconds, and the paired median increase is 75,006.5 tokens. `economy` favors local work. `fast` reports a tradeoff because the time advantage fails the [weighted comparison](../docs/features.md#paired-delegation-feedback). Most of the time gain in the sum comes from the fourth pair.
+
+#### Reproduce a live comparison
+
+Use an isolated environment with a disposable Codex login. The [source trial](granularity-live.mjs) links the local Codex login file into a temporary home. Each `--run` spends quota and executes generated code. A host can start additional workers. Inspect `--dry-run` first. Run from a built source checkout. Keep both sides on the same available model, permissions and time budget.
+
+```bash
+node benchmarks/granularity-live.mjs --dry-run
+node benchmarks/granularity-live.mjs --run MODEL --feedback fast benchmarks/fixtures/granularity-history.json
+node benchmarks/granularity-live.mjs --run MODEL --feedback fast benchmarks/fixtures/granularity-history.json --host
+```
+
+The first live command follows the suggested grouping. The other uses a [Codex host](granularity-host.mjs) asked to consult the tool and decide independently. Compare `observations` with `workers`, their start receipts and actual path indices, then check the grade. A consultation cannot establish adoption. The host prompt includes the measured pairs only if the server supports them. To reproduce the baseline copy both scripts and the sample JSON to their matching paths in a built 0.17.0 checkout.
+
+Append `--existing-tests` to use a separate fixture with 40 passing tests per module. Collect fresh paired observations for that fixture. Use `--direct --existing-tests` for local work and `--existing-tests` for the ordinary 0.17.0 split. Check actual starts and groups before pairing. Include both arms' failures and leave out missing token counts. Keep subsequent evaluation runs separate from the history being supplied.
 
 ### Check delegation and task granularity
 

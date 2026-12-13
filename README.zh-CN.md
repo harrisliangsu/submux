@@ -69,6 +69,8 @@ submux ui
 
 `submux bench granularity` 验证委派建议和需要一起完成的文件分组。
 
+用 `submux bench benefit` 回放本地执行与委派的取舍。附上自己的配对观测 JSON 文件，即可比较五种策略的建议。
+
 `submux bench planning` 验证技术分组与依赖变化。`submux bench supervision` 用模拟执行器验证七种 Agent 的进度检查与实时引导。
 
 ### 可复现同族模型基准评测（`3×` 独立复测 · `N = 36` 配对 / `72` 次真机执行）

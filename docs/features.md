@@ -72,6 +72,17 @@ Executions that fail, time out or are cancelled after starting still count, even
 
 ---
 
+### Paired delegation feedback
+
+The host can supply [matched outcomes](reference.md#use-paired-observations) when considering a group of independent tasks. The comparison uses the existing routing preferences. Only measured pairs with distinct IDs and matching path groups can change advice. Turning empirical calibration off skips the comparison. With no comparable observations, ordinary scope advice still works.
+
+1. Compare acceptance first. If one approach passed every check and the other did not, prefer the reliable approach. If both had failures, remain neutral. Never count a fast failure as saved time.
+2. If rework was recorded, require coverage on both sides of every pair before preferring the side with fewer repairs. Otherwise report incomplete evidence.
+3. With equal observed quality, `fast` considers wall time and `economy` considers reported token volume. For either metric the winner must win a strict majority of pairs and improve the total. `balanced` needs both metrics to agree. `quality` and `flagship` keep equal-quality choices with the host. Unknown token totals cannot establish a volume advantage.
+4. With full usage data, `fast` and `economy` also check the tradeoff. For each pair calculate `(direct − delegated) / max(direct, delegated)` separately for time and tokens. Add the two fractions using the tier's speed and cost weights. Only change the advice if the weighted differences favor the same side by both majority and sum. Token volume is a proxy, never a price. With missing usage only `fast` can rely on time alone.
+
+Run `submux bench benefit` to [replay the conditions](../benchmarks/README.md#compare-paired-observations). These comparisons inform a single decision. They do not change model scores, start workers or persist task data.
+
 ## 4. Multi-Source Leaderboards, Route Simulator & Replay Eval
 
 - **Benchmark Presets**:

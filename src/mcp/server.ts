@@ -41,6 +41,7 @@ import {
 import { DelegationTaskSchema, delegationGuide, planCheckpoint, previewPlan, recommendDelegation } from "./delegation.js";
 import { MAX_WAVE_RUNS, WaveItemSchema, dispatchWave } from "./wave.js";
 import { runNextAction } from "./delivery.js";
+import { executionSummary } from "./comparison.js";
 import { DaemonClient } from "./daemon-client.js";
 
 export const SUBMUX_APP_RESOURCE_URI = "ui://submux/app.html";
@@ -1038,7 +1039,8 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           }
           const { op: _op, ...wave } = args;
           const result = await dispatchWave(daemonClient, { ...wave, runs: args.runs }, extra.signal);
-          const response = formatRunResult({ ...result, runs: result.runs.map(summarizeRunForCompactPayload) });
+          const response = formatRunResult({ ...result, runs: result.runs.map(summarizeRunForCompactPayload),
+            ...("waited" in result && result.waited.done ? { execution: executionSummary(result.runs) } : {}) });
           if ("error" in result) progress.publish(result.phase === "wait" ? "wait_error" : "submit_error");
           return "error" in result ? { ...response, isError: true } : response;
         }
@@ -1134,6 +1136,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             enqueued.plan;
           return formatRunResult({
             run: summarizeRunForCompactPayload(latestRun),
+            execution: executionSummary(waited.runs),
             session: enqueued.session,
             ...(enqueued.deduplicated ? { deduplicated: true } : {}),
             ...(latestPlan ? { plan: latestPlan } : {}),
@@ -1266,6 +1269,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             done: result.done,
             timedOut: result.timedOut,
             aborted: result.aborted,
+            execution: executionSummary(result.runs),
             runs: result.runs.map(r => resultPage(r, args.resultOffset)),
             ...(result.plans && result.plans.length > 0 ? { plans: result.plans } : {})
           });

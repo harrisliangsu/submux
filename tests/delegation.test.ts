@@ -21,6 +21,30 @@ afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
 
 describe("delegation preview", () => {
   const prompt = "Find the entry point";
+  it("applies fresh matched observations without storing them or widening the declared scope", async () => {
+    const writePaths = ["a.ts", "b.ts"];
+    for (const name of [...writePaths, "extra.ts"]) fs.writeFileSync(path.join(cwd, name), "export {};");
+    const comparison = { groups: [[0], [1]], pairs: ["a","b"].map(id => ({
+      id, direct: { accepted: true, wallMs: 300 }, delegated: { accepted: true, wallMs: 150 }
+    })) };
+    snapshot.config.routing.strategy = "fast";
+    const task = { prompt: "Implement a toggle", permission: "workspace-write" as const, independentPaths: true, writePaths };
+    const before = await recommendDelegation(snapshot, cwd, task);
+    expect(before.reason).toBe("small_scope");
+    expect(await recommendDelegation(snapshot, cwd, { ...task, comparison }))
+      .toMatchObject({ split: { groups: comparison.groups }, comparison: { prefer: "delegated" } });
+    expect(await recommendDelegation(snapshot, cwd, task)).toEqual(before);
+    for (const more of [{ independentPaths: false }, { targetPaths: ["extra.ts"] },
+      { writePaths: ["a.ts", "missing.ts"] }, { writePaths: ["a.ts", "auth.ts"] },
+      { keepTogether: [[0,1]] }, { explicit: true }, { assignment: "single" as const }]) {
+      expect(await recommendDelegation(snapshot, cwd, { ...task, comparison, ...more }))
+        .toEqual(await recommendDelegation(snapshot, cwd, { ...task, ...more }));
+    }
+    snapshot.config.defaults.permissionCeiling = "read-only";
+    expect(await recommendDelegation(snapshot, cwd, { ...task, comparison })).toEqual(before);
+    expect(snapshot.runs).toEqual([]);
+  });
+
   it("respects trigger policy, explicit requests, second opinions and capacity", async () => {
     const decide = (options = {}) => recommendDelegation(snapshot, cwd, { prompt, ...options });
     expect(await decide()).toMatchObject({ action: "direct" });

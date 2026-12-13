@@ -24,6 +24,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench delegation [--json]` | Audit real host calls, workers, delivered changes and elapsed times in the bundled three-arm trials offline |
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
 | `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
+| `submux bench benefit [FILE\|--example] [--json]` | Replay paired scenarios or compare all five strategies on your [measured pairs](#use-paired-observations) or a bundled example offline |
 | `submux bench planning [--json]` | Replay technical grouping suggestions, host plans and invalidated evidence offline |
 | `submux bench supervision [--json]` | Exercise progress checks and live steering with scripted peers for all seven adapters |
 | `submux bench delivery [--json]` | Check intent, suggested waves, duplicate submissions and receipt evidence offline with Git and a scripted worker |
@@ -122,6 +123,30 @@ If you already have comparable timings, optionally supply `task.estimates` for t
 | `coordinationMs` | Additional time for context, queues, integration and verification outside that path |
 
 With `{"directMs":60000,"workerMs":45000,"coordinationMs":20000}`, `recommendation.estimate` reports `delegatedMs: 65000` and `savingMs: -5000`. A nonpositive saving favors local work (`handoff_cost`). A positive saving bypasses small-work shortcuts and still requires an appropriate scope. These estimates come from the caller. They never override trigger policy, a user assignment, a second opinion or a host plan.
+
+### Use paired observations
+
+When you already have matched trials, pass an optional `task.comparison` to `submux_status` alongside `independentPaths: true` and the paths. For example, for two independent paths in the same order in all trials, the comparison can look like this.
+
+```json
+{
+  "groups": [[0], [1]],
+  "pairs": [
+    { "id": "a", "direct": { "wallMs": 9000, "totalTokens": 900, "accepted": true },
+      "delegated": { "wallMs": 7000, "totalTokens": 1500, "accepted": true } },
+    { "id": "b", "direct": { "wallMs": 8000, "totalTokens": 950, "accepted": true },
+      "delegated": { "wallMs": 6000, "totalTokens": 1400, "accepted": true } }
+  ]
+}
+```
+
+Use 1–50 distinct pairs. Both sides must use comparable tasks, models, permissions, acceptance checks and measurement boundaries. Include failures. Prefer elapsed time through verification, counting simultaneous work once. Omit unknown `totalTokens` (input including cache plus output) or `reworked` (boolean). Only the host can tell whether the result met the acceptance criteria. Keep estimates for the current task in `task.estimates`. They take precedence over historical pairs.
+
+The existing `routing.enableEmpiricalCalibration` switch and `routing.empiricalMinSamples` apply. The host supplies the history on each request. submux stores no pairs, runs no experiments and does not reconstruct a local baseline from worker telemetry. It checks the measured scope and the exact path partition, ignoring group order. Only use index groups for the paths to which they refer. No independent partition means no comparison. Explicit assignments, independent review, permissions and a host plan take precedence.
+
+Read `recommendation.comparison` when present. Positive median savings favor delegation. The figures are paired differences from earlier measurements. `prefer: "delegated"` keeps the candidate groups for host review. `action: "direct"` with `reason: "host_planning"` means the host decides what to do with them. `prefer: "neutral"` leaves the ordinary size advice intact. See [how the strategies use evidence](features.md#paired-delegation-feedback).
+
+After a wait, `execution` summarizes the returned terminal run IDs, counting each once. A synchronous `submux_run` can return it too. `runs` and `completed` count attempts, including earlier retries in the returned set. `queueToFinishMs` spans first enqueue to last finish, including queue time and any gaps. Invalid timestamps omit that field. `tokenRuns` counts reported totals. Only complete coverage yields `totalTokens`. No summary is returned while any selected run is active. Host work, integration and acceptance are outside this measurement. Avoid adding summaries from overlapping waits.
 
 ### Monitor and guide long work
 

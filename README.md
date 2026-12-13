@@ -69,6 +69,8 @@ Run `submux bench` to recompute [paired measurements](benchmarks/README.md) offl
 
 `submux bench granularity` checks delegation decisions and which files should stay together.
 
+Run `submux bench benefit` to replay when matched results favor local work or delegation. Add a JSON file of your observations to compare all five strategies.
+
 `submux bench planning` checks technical grouping and dependencies. `submux bench supervision` tests live steering with a scripted worker.
 
 ### Reproducible Same-Family Benchmark (`3×` Replicates · `N = 36` Paired / `72` Live Codex Runs)

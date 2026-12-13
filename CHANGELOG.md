@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.18.0
+
+- **Compare real outcomes before delegating.** Supply matched local and delegated results with `task.comparison`. Advice considers acceptance, rework, time and token volume using the existing calibration settings. The host retains control.
+- **See what workers used.** Terminal waits summarize distinct runs, elapsed time including queueing and token coverage. The host still checks delivery.
+- **Replay the tradeoffs.** Try `submux bench benefit` offline or pass a paired JSON file to compare all five strategies.
+
 ## 0.17.0
 
 - **Choose when delegation pays off.** Compare known local and worker times including handoff and verification. Small edits that share acceptance checks can stay together. All estimates are optional and the host makes the decision.

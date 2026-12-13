@@ -1,0 +1,66 @@
+{
+  "groups": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ]
+  ],
+  "pairs": [
+    {
+      "id": "1",
+      "direct": {
+        "wallMs": 63593,
+        "totalTokens": 75928,
+        "accepted": true
+      },
+      "delegated": {
+        "wallMs": 60809,
+        "totalTokens": 150688,
+        "accepted": true
+      }
+    },
+    {
+      "id": "2",
+      "direct": {
+        "wallMs": 64983,
+        "totalTokens": 75915,
+        "accepted": true
+      },
+      "delegated": {
+        "wallMs": 56821,
+        "totalTokens": 135083,
+        "accepted": true
+      }
+    },
+    {
+      "id": "3",
+      "direct": {
+        "wallMs": 65803,
+        "totalTokens": 75720,
+        "accepted": true
+      },
+      "delegated": {
+        "wallMs": 59825,
+        "totalTokens": 150973,
+        "accepted": true
+      }
+    },
+    {
+      "id": "4",
+      "direct": {
+        "wallMs": 161032,
+        "totalTokens": 75249,
+        "accepted": true
+      },
+      "delegated": {
+        "wallMs": 62283,
+        "totalTokens": 151329,
+        "accepted": true
+      }
+    }
+  ]
+}

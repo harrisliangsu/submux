@@ -1,5 +1,5 @@
-// Source-only real-model check. The driver accepts the candidate grouping to
-// isolate the effect of granularity from the host's independent choice.
+// Source-only real-model check. The driver accepts the candidate grouping
+// unless --host explicitly gives the choice to a real Codex host.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,7 +21,15 @@ const prompt = (indices) => [
   ...entries.flatMap(([name, goal], i) => indices.includes(2 * i) ? [name + ".mjs: " + goal + "."] : [])
 ].join("\n");
 const [flag, model, ...extra] = process.argv.slice(2);
-if (flag !== "--run" || !model || extra.length) {
+const existing = extra.at(-1) === "--existing-tests";
+if (existing) extra.pop();
+const direct = extra.at(-1) === "--direct";
+if (direct) extra.pop();
+const hostChoice = extra.at(-1) === "--host";
+if (hostChoice) extra.pop();
+const feedback = extra.length === 3 && extra[0] === "--feedback" &&
+  ["fast", "economy", "balanced", "quality", "flagship"].includes(extra[1]);
+if (flag !== "--run" || !model || model.startsWith("-") || (extra.length && !feedback) || (hostChoice && direct)) {
   console.log("Preview only. --run MODEL spends real Codex quota and executes generated code in a temporary project.");
   console.log(prompt([0, 1, 2, 3]));
   process.exitCode = flag && flag !== "--dry-run" ? 1 : 0;
@@ -33,6 +41,12 @@ function setup(cwd, env) {
   for (const [name, , arg, expr] of entries) {
     fs.writeFileSync(path.join(cwd, name + ".mjs"), "export function " + name + "(" + arg + ") { return " + expr + "; }\n");
     fs.writeFileSync(path.join(cwd, name + ".test.mjs"), "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { " + name + " } from './" + name + ".mjs';\n");
+    if (existing) {
+      const scale = name === "minutes" ? 60 : 10;
+      const checks = Array.from({ length: 40 }, (_, i) =>
+        'test("exact multiple ' + i + '", () => {\n  assert.equal(' + name + '(' + i * scale + '), ' + i + ');\n});\n');
+      fs.appendFileSync(path.join(cwd, name + ".test.mjs"), checks.join(""));
+    }
   }
   const git = (...args) => execFileSync("git", args, { cwd, env, shell: false, encoding: "utf8", stdio: "pipe" });
   git("init", "-q");
@@ -75,6 +89,11 @@ async function trial() {
     const options = { model, reasoningEffort: "medium", permission: "workspace-write" };
     Object.assign(cfg.profiles.find(p => p.id === "coding"), options);
     cfg.routing.mode = "rules";
+    if (hostChoice) cfg.defaults.permissionCeiling = options.permission;
+    if (feedback) {
+      cfg.routing.strategy = extra[1];
+      cfg.routing.enableEmpiricalCalibration = true;
+    }
     fs.writeFileSync(config, JSON.stringify(cfg));
     setup(cwd, iso.env);
     const { command, args } = read(path.join(iso.homeDir, ".gemini/config/plugins/submux/mcp_config.json")).mcpServers.submux;
@@ -86,9 +105,36 @@ async function trial() {
     };
     await client.connect(new StdioClientTransport({ command, args, cwd, env: iso.env, stderr: "ignore" }));
     const task = { prompt: prompt([0,1,2,3]), permission: options.permission, independentPaths: true, writePaths: files };
+    if (direct) task.assignment = "host";
+    if (feedback) {
+      const status = (await client.listTools()).tools.find(t => t.name === "submux_status");
+      if (status.inputSchema.properties.task.properties.comparison) {
+        const { ComparisonSchema } = await import("../dist/mcp/comparison.js");
+        const parsed = ComparisonSchema.safeParse(read(extra[2]));
+        if (!parsed.success) throw new Error("Expected paired measurements for the fixture.");
+        task.comparison = parsed.data;
+        // Keep experiment labels out of the prompt and preserve any duplicate IDs.
+        const ids = new Map();
+        for (const pair of task.comparison.pairs) {
+          if (!ids.has(pair.id)) ids.set(pair.id, String(ids.size + 1));
+          pair.id = ids.get(pair.id);
+        }
+      }
+    }
+    if (hostChoice) {
+      await client.close();
+      const { observeHost } = await import("./granularity-host.mjs");
+      const outcome = await observeHost({ cwd, iso, task, options, start, deadline, command, args, strategy: cfg.routing.strategy });
+      await iso.cleanup();
+      stopped = true;
+      const verifyStart = Date.now();
+      return { version: SUBMUX_VERSION, build: buildDigest(), existing, ...options, ...outcome,
+        grade: grade(cwd), verifyMs: Date.now() - verifyStart };
+    }
     const { recommendation } = await call("submux_status", { cwd, brief: true, task });
     const groups = recommendation.split?.groups;
     const result = { version: SUBMUX_VERSION, build: buildDigest(), ...options,
+      existing, direct, strategy: cfg.routing.strategy, comparisonSent: !!task.comparison, comparison: recommendation.comparison,
       reason: recommendation.reason, adviceMs: Date.now() - start, groups, workers: [] };
     if (groups) {
       const wave = await call("submux_run", { cwd, requestId: "pairs", async: true, profile: "coding",
@@ -96,10 +142,14 @@ async function trial() {
       const runIds = wave.runs.map(run => run.runId);
       while (deadline - Date.now() > 100) {
         const wait = await call("submux_wait", { runIds, waitMs: Math.min(30000, deadline - Date.now() - 50) });
-        if (wait.done) break;
+        if (wait.done) {
+          result.execution = wait.execution;
+          break;
+        }
       }
       const state = read(path.join(iso.submuxHome, "state.json"));
       result.workers = Object.values(state.runs).map(r => ({
+        paths: r.writePaths?.map(file => files.indexOf(file)),
         status: r.status, model: r.model, effort: r.reasoningEffort, permission: r.permission,
         startMs: r.timing?.processStartMs, usage: r.usage
       }));
@@ -113,7 +163,8 @@ async function trial() {
     await client.close();
     await iso.cleanup();
     stopped = true;
-    return { ...result, grade: grade(cwd) };
+    const verifyStart = Date.now();
+    return { ...result, grade: grade(cwd), verifyMs: Date.now() - verifyStart };
   } finally {
     if (!stopped) {
       await client.close();
