@@ -10,6 +10,7 @@ const usage = [
   "submux bench delegation [--json]            Recompute real host and worker observations offline",
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
   "submux bench supervision [--json]           Exercise progress checks and live message receipts",
+  "submux bench granularity [--json]           Check handoff decisions and scope boundaries offline",
   "submux bench planning [--json]              Replay host plans and changing dependencies offline",
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
@@ -62,6 +63,14 @@ export async function runBench(argv) {
     console.log("Offline supervision trial for submux " + trial.version + " with scripted CLI peers.");
     console.table(trial.agents);
     return console.table(trial.cases);
+  }
+  if (cmd === "granularity" && !args.length) {
+    const { granularityTrial } = await import("./lib/granularity-trial.mjs");
+    const trial = await granularityTrial();
+    if (json) return console.log(JSON.stringify(trial, null, 2));
+    console.log("Offline MCP advice on submux " + trial.version + ". Each case includes both path orders at 0, 1 and 4 free slots.");
+    console.table(trial.cases);
+    return console.log(trial.correct + "/" + trial.total + " correct, " + trial.unstable + " unstable.");
   }
   if (cmd === "planning" && !args.length) {
     const { planningTrial } = await import("./lib/planning-trial.mjs");

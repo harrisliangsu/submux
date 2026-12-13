@@ -11,6 +11,9 @@ Honor user assignments and workflow constraints. Use host TODOs as context.
 Keep focused work local. For explicit delegation, independent implementations
 or an independent review, ask `submux_status` with `cwd`, `brief: true` and
 `task`. Set `task.explicit` only when requested. Follow the live policy.
+For separable outcomes use `independentPaths`. Group paths that need one
+owner with `keepTogether`. Use timing estimates only when known. Weigh the
+handoff and review effort against work that can genuinely run in parallel.
 For a single assignment, call `submux_run` once with a clear deliverable.
 Define steps by verifiable outcomes. Keep related code and tests together.
 Preview your own `plan` when useful. Submit ready steps in `runs` with disjoint

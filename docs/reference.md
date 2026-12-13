@@ -23,6 +23,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench export FILE --out PUBLIC.json` | Project a completed run onto the fixed public schema |
 | `submux bench delegation [--json]` | Audit real host calls, workers, delivered changes and elapsed times in the bundled three-arm trials offline |
 | `submux bench recovery [--json]` | Reproduce eight inline wait failures and measure advice size offline |
+| `submux bench granularity [--json]` | Replay handoff decisions and ownership across path orders and available capacity offline |
 | `submux bench planning [--json]` | Replay technical grouping suggestions, host plans and invalidated evidence offline |
 | `submux bench supervision [--json]` | Exercise progress checks and live steering with scripted peers for all seven adapters |
 | `submux bench delivery [--json]` | Check intent, suggested waves, duplicate submissions and receipt evidence offline with Git and a scripted worker |
@@ -52,7 +53,7 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 - A finalized run's `timing.processStartMs` measures the delay from scheduler start to first adapter child PID registration. Zero is valid. Null means finalization saw no registration. An absent field supplies no evidence. A preparatory event can precede registration, and a registered process can still fail.
 
 - Use `submux_status({ includeModels: false })` to get policy and `delegationGuide` without the full catalog. On a configured daemon, these reads, task advice and plan checkpoints skip backend discovery by default. A fresh install can still probe to initialize profiles. Set `includeModels: true` to request the catalog with the same snapshot. If `upgradeDeferred` is true, the connected daemon is older. Let its work finish and close older clients so it can exit. The new proxy avoids keeping it alive and checks again on subsequent requests.
-- Describe the **current subtask** in `task: { prompt, permission?, targetPaths?, writePaths?, independentPaths?, independentReview?, explicit?, assignment?, taskScenario?, taskComplexity? }` with `cwd`. Set `explicit: true` only for a user request. Use `assignment: "host"` to keep it local or `"single"` for one cohesive assignment. Trigger policy still applies. An explicit single assignment with multiple pending worker steps produces `reconcile_scope` before dispatch.
+- Describe the **current subtask** in `task: { prompt, permission?, targetPaths?, writePaths?, independentPaths?, keepTogether?, estimates?, independentReview?, explicit?, assignment?, taskScenario?, taskComplexity? }` with `cwd`. Set `explicit: true` only for a user request. Use `assignment: "host"` to keep it local or `"single"` for one cohesive assignment. Trigger policy still applies. An explicit single assignment with multiple pending worker steps produces `reconcile_scope` before dispatch.
 - Without a plan, `recommendation.action` is `direct` or `single`. For `direct` with `reason: "host_planning"`, resolve the boundary in the host and honor explicit delegation. The optional `split` explains whether to keep the work together, clarify the boundary or consider separate checks. See [technical grouping](#workspace-advice-and-parallel-dispatch).
 - Preview the host's own `plan` using the same declaration as `submux_run`. The read-only `checkpoint` contains `preview: true`, ordered `stepIds` and the next suggested batch. This creates no record or reservation. Send the declaration once on the first run or with `op: "sync_plan"`. An existing plan in scope takes precedence over a draft with the same ID. An explicit `planId` looks up saved work only. A draft or live checkpoint replaces independent task recommendations. Catalogs default off for all advice. Pass `task.explicit` on each check in explicit mode.
 - Inspect `submux_status({ planId })` for a `checkpoint` even after failure. Its suggested action covers the earliest unfinished wave. Inspect `verify` or `recover` via original run IDs, check output, then accept steps or revise dependencies through `planPatch`. `dispatch` lists candidate steps. `handoff` references accepted dependencies, with no automatic copying of output. Summaries are bounded to 32 entries per category. Queued or active work stays in `waiting`. `not_found` means the plan is absent. Never replay a write solely because a record is missing.
@@ -67,7 +68,7 @@ For an explicitly read-only task, the host can keep a set of named files togethe
 
 The host owns user intent, workflow stages, verification and the decision to delegate. Host TODOs can inform the current step. Submux does not import them. Use `source`, `externalRef`, `stage` and stable `stepId` values to connect related work. Use `horizon: "rolling"` while later steps depend on new information.
 
-With `independentPaths: true` and `cwd`, the host identifies separable scopes for one subtask. If useful, `recommendation.split.groups` contains zero-based indices into `split.field` (`writePaths` for edits or `targetPaths` for reads). For example, `["a.ts","b.ts","a.test.ts","b.test.ts"]` can yield `[[0,2],[1,3]]`. Normalized aliases and parent/child paths stay together. A test stem such as `a.test`, `a.spec`, `a_test` or `test_a` can join a single matching source. Ambiguous matches ask for clarification of ownership. The host checks actual dependencies and independent acceptance criteria. For migration from 0.14, replace consumption of generated `recommendation.plan` with your own declaration. Filenames alone cannot establish semantic independence.
+With `independentPaths: true` and `cwd`, the host identifies separable scopes for one subtask. If useful, `recommendation.split.groups` contains zero-based indices into `split.field` (`writePaths` for edits or `targetPaths` for reads). For example, `["a.ts","b.ts","a.test.ts","b.test.ts"]` can yield `[[0,2],[1,3]]`. Normalized aliases and parent/child paths stay together. A test stem such as `a.test`, `a.spec`, `a_test` or `test_a` can join a single matching source. If multiple stems match, a unique directory match after removing conventional source and test roots can identify the module. A check at the root gives no such evidence. Ambiguous matches ask for clarification of ownership. The host checks actual dependencies and independent acceptance criteria. For migration from 0.14, replace consumption of generated `recommendation.plan` with your own declaration. Filenames alone cannot establish semantic independence.
 
 Checkpoints preserve host boundaries. The first 12 ready worker steps are candidates. With a known working directory and up to 64 declared paths in that window, `overlap.conflicts` identifies shared writes or input/write intersections. The suggested batch defers conflicting candidates while allowing unrelated ones. Larger declarations report `checked: false` if a write comparison was needed. Missing scopes remain unknown. Free slots affect only `dispatch`. The daemon applies the actual locks at launch.
 
@@ -91,6 +92,36 @@ Use `submux_run` with `runs` for 1–12 independent assignments. Each item carri
 - Supply a unique wave `requestId` before sending. The MCP server derives a stable key per item position. If omitted, the wave uses `batchId` as its key, generating one when neither ID was given. A generated key cannot protect a retry if the response was lost. Use a fresh request ID for a different wave.
 - Submission can succeed partially. Errors include `phase`, `batchId`, acknowledged `runs` and, during enqueue, zero-based `failedIndex`. The failed request may itself have reached the daemon. Retry the **same ordered wave** with the same key while the records remain available. Recovered receipts appear in `deduplicatedRunIds`. Never automatically repeat writes after clearing history. A wait failure only affects observation.
 - A large response may return `truncated: true` with compact receipts. Use `submux_wait` with one original ID in `runIds` and `resultOffset: 0`. Append `resultText` and pass back `nextResultOffset` when present. Offsets use UTF-16 code units. Wait completion covers dispatched runs only. Consult the plan checkpoint for verification and undispatched work.
+
+### Compare delegation and local work
+
+Advice never starts a worker, changes the schedule or rewrites a host plan. Keep a focused task local if passing context and checking the answer would cost more than the work. Delegate an independent review when requested, even if it takes longer. For distinct outputs, compare the work that could overlap with the cost of assigning and verifying it.
+
+The host can mark files that must share an owner. For example, this task keeps the codec and its caller under one check, with the viewer assessed separately.
+
+```json
+{
+  "prompt": "Implement the changes and run tests",
+  "permission": "workspace-write",
+  "writePaths": ["codec.ts", "view.ts", "caller.ts", "view.test.ts"],
+  "independentPaths": true,
+  "keepTogether": [[0, 2]]
+}
+```
+
+Pass this `task` with `cwd` to `submux_status`. The optional `keepTogether` lists use the same zero-based indices as `split.groups`. Links combine transitively with aliases and overlapping paths. The example can yield `[[0,2],[1,3]]`. A missing index calls for clarification. The host's declaration of separable outcomes can take precedence over wording that combines implementation and testing. Only the host can confirm independence. Without `independentPaths`, the preview never infers independent owners from filenames.
+
+The existing two-file shortcut still applies. A fully measured low- or medium-complexity edit with at most two coherent outcomes can also receive `small_outcomes` across more files. The entire scope must fit 200 lines and 40 KiB, with no extra inputs, ambiguous ownership, sensitive paths, composite flag or diff signal. These are advice criteria, with no effect on launch permissions.
+
+If you already have comparable timings, optionally supply `task.estimates` for the whole option. Use elapsed milliseconds from the same starting point and count each cost once. Omit this field if the numbers are unknown.
+
+| Input | Meaning |
+| --- | --- |
+| `directMs` | Total time for the host to finish and verify the task locally |
+| `workerMs` | Time on the critical path of the proposed worker assignments, counting overlapping work once |
+| `coordinationMs` | Additional time for context, queues, integration and verification outside that path |
+
+With `{"directMs":60000,"workerMs":45000,"coordinationMs":20000}`, `recommendation.estimate` reports `delegatedMs: 65000` and `savingMs: -5000`. A nonpositive saving favors local work (`handoff_cost`). A positive saving bypasses small-work shortcuts and still requires an appropriate scope. These estimates come from the caller. They never override trigger policy, a user assignment, a second opinion or a host plan.
 
 ### Monitor and guide long work
 

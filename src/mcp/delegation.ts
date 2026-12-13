@@ -13,10 +13,18 @@ export const DelegationTaskSchema = PreviewRoutingRequestSchema.pick({
   explicit: z.boolean().optional().describe("The user explicitly requested delegation."),
   independentReview: z.boolean().optional().describe("An independent second opinion is required."),
   assignment: z.enum(["host", "single"]).optional().describe("Keep work local or request exactly one cohesive assignment."),
+  keepTogether: z.array(z.array(z.number().int().nonnegative()).max(64)).max(64).optional()
+    .describe("Optional groups of zero-based writePaths indices (targetPaths for reads) that share one outcome. Only with independentPaths."),
+  estimates: z.object({
+    directMs: z.number().int().positive(),
+    workerMs: z.number().int().positive(),
+    coordinationMs: z.number().int().nonnegative()
+  }).optional().describe("Optional comparable times for this task. Direct work, worker critical path and total handoff/queue/verification overhead. Omit if unknown."),
   independentPaths: z.boolean().optional().describe("The host identifies separable scopes in this subtask. Request candidate groups, never automatic dispatch.")
 });
 
 const threshold = { maxKnownFiles: 2, maxLines: 200 };
+const smallOutcomeLimit = 2;
 const namedReadThreshold = { maxLines: 1200, maxBytes: 40 * 1024 };
 
 function availableSlots({ concurrency }: DaemonSnapshot) {
@@ -30,6 +38,7 @@ export function delegationGuide(snapshot: DaemonSnapshot) {
       rule: "Keep small, known, low-risk work in the host unless delegation or independent review is requested."
     },
     namedReadThreshold,
+    smallOutcomeLimit,
     availableSlots: availableSlots(snapshot),
     maxWaveRuns: MAX_WAVE_RUNS,
     routing: snapshot.config.routing.mode === "rules"
@@ -41,6 +50,11 @@ export function delegationGuide(snapshot: DaemonSnapshot) {
 }
 
 type Task = z.infer<typeof DelegationTaskSchema>;
+
+function compareTime(estimate: NonNullable<Task["estimates"]>) {
+  const delegatedMs = estimate.workerMs + estimate.coordinationMs;
+  return { delegatedMs, savingMs: estimate.directMs - delegatedMs };
+}
 
 function localReason(snapshot: DaemonSnapshot, task?: Task) {
   if (!snapshot.config.enabled) return "disabled";
@@ -63,20 +77,33 @@ export async function recommendDelegation(
   const complexity = task.taskComplexity ?? (facts ? calibrateComplexityWithRepoFacts({
     baseComplexity: classified.complexity, repoFacts: facts, hasExplicitHostComplexity: false
   }).complexity : classified.complexity);
-  const context = { scenario, complexity, files: facts?.targetFileCount, lines: facts?.targetLineCount };
+  const estimate = task.estimates;
+  const timing = estimate && compareTime(estimate);
+  const context = { scenario, complexity, files: facts?.targetFileCount, lines: facts?.targetLineCount,
+    ...(timing ? { estimate: timing } : {}) };
+  const read = task.independentReview || task.permission === "read-only" ||
+    (!task.writePaths?.length && (scenario === "research" || scenario === "review"));
+  const single = { ...context, action: "single", reason: "one_assignment", ...(read ? { permission: "read-only" } : {}) };
+  if (task.assignment || task.independentReview) return single;
+
+  // The host estimates the whole option, including context transfer, queueing
+  // and verification. Never extrapolate a duration from file counts or slots.
+  if (!task.explicit && timing && timing.savingMs <= 0) {
+    return { ...context, action: "direct", reason: "handoff_cost" };
+  }
+  const localCandidate = !task.explicit && !timing;
+  const boundedComplexity = ["low", "medium"].includes(task.taskComplexity ?? classified.complexity);
   const measured = facts?.status === "ok" && facts.allTargetsMeasured &&
     !facts.sensitivePaths.length && facts.targetFileCount === targets.length;
-  const small = measured && targets.length <= threshold.maxKnownFiles && facts.targetLineCount <= threshold.maxLines;
-  const namedRead = measured && task.permission === "read-only" && !task.writePaths?.length &&
-    facts.targetLineCount <= namedReadThreshold.maxLines && (facts.targetByteCount ?? Infinity) <= namedReadThreshold.maxBytes;
-  if (!task.explicit && !task.independentReview && !task.assignment) {
-    if (small && complexity !== "high" && complexity !== "extreme") {
+  const bounded = measured && boundedComplexity && !facts.compositeUnsplit &&
+    facts.diffSource === "none" && (facts.targetByteCount ?? Infinity) <= namedReadThreshold.maxBytes;
+  if (localCandidate) {
+    if (measured && targets.length <= threshold.maxKnownFiles && facts.targetLineCount <= threshold.maxLines &&
+        complexity !== "high" && complexity !== "extreme") {
       return { ...context, action: "direct", reason: "small_scope" };
     }
-    // A handful of named files at repository root can count as separate modules.
-    // Keep the routing floor for dispatch, but don't split a cheap read on that basis.
-    if (namedRead && !facts.compositeUnsplit && facts.diffSource === "none" &&
-        (["low", "medium"].includes(task.taskComplexity ?? classified.complexity))) {
+    if (bounded && task.permission === "read-only" && !task.writePaths?.length &&
+        facts.targetLineCount <= namedReadThreshold.maxLines) {
       return { ...context, action: "direct", reason: "named_read" };
     }
     if (!targets.length && complexity === "low") {
@@ -84,20 +111,15 @@ export async function recommendDelegation(
     }
   }
 
-  const read = task.independentReview || task.permission === "read-only" ||
-    (!task.writePaths?.length && (scenario === "research" || scenario === "review"));
-  const single = { ...context, action: "single", reason: "one_assignment", ...(read ? { permission: "read-only" } : {}) };
-  if (task.assignment || task.independentReview) return single;
-
+  const field = read ? "targetPaths" : "writePaths";
+  const paths = task[field];
   const unbounded = !targets.length && (complexity === "high" || complexity === "extreme");
-  if (unbounded || facts?.compositeUnsplit) {
+  // A host can identify independent deliverables even when each includes several phases.
+  if (unbounded || (facts?.compositeUnsplit && !(task.independentPaths && paths && paths.length >= 2))) {
     return { ...context, action: "direct", reason: "host_planning",
       split: { decision: "clarify", reason: "uncertain_boundary" },
       hint: "Identify the next verifiable result and its inputs. Keep later decisions in the host. Preserve explicit requests." };
   }
-
-  const field = read ? "targetPaths" : "writePaths";
-  const paths = task[field];
   if (!paths || paths.length < 2) return single;
   if (!task.independentPaths) return { ...single, split: { decision: "keep", reason: "independence_unknown" } };
   if (!read && ((task.permission && task.permission !== "workspace-write") ||
@@ -105,7 +127,15 @@ export async function recommendDelegation(
     return { ...single, split: { decision: "keep", reason: "permission_scope" } };
   }
   const split = cwd && facts?.status === "ok" && !facts.sensitivePaths.length
-    ? scopeGroups(cwd, paths) : { decision: "clarify", reason: "uncertain_scope" };
+    ? scopeGroups(cwd, paths, task.keepTogether) : { decision: "clarify", reason: "uncertain_scope" } as const;
+
+  // Count coherent units only for a fully measured edit. A partial or missing
+  // target, extra input, or ambiguous check prevents the small-work shortcut.
+  if (localCandidate && !read && bounded && targets.every(p => paths.includes(p)) &&
+      split.decision !== "clarify" && (split.decision === "keep" || split.groups.length <= smallOutcomeLimit) &&
+      facts.targetLineCount <= threshold.maxLines) {
+    return { ...context, action: "direct", reason: "small_outcomes" };
+  }
   if (split.decision === "keep") return { ...single, split };
   return { ...context, action: "direct", reason: "host_planning", split: { field, ...split },
     hint: split.decision === "consider"

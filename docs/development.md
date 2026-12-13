@@ -59,6 +59,8 @@ node dist/cli/index.js ui
 
 ---
 
+Run `submux bench granularity --json` to check optional timing and ownership hints with multiple input orders and capacities. The [benchmark guide](../benchmarks/README.md#check-delegation-and-task-granularity) also documents an opt-in real-model trial.
+
 Run `submux bench supervision --json` for adapter protocol coverage. [Steering tests](../tests/steering.test.ts) exercise live settings, cancellation, permission checks, session mismatch and termination races. Verify a new adapter's delivery method with its own peer before advertising support.
 
 ## UI Localization (`ui/src/i18n.ts`)

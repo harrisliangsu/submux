@@ -165,6 +165,15 @@ describe("packaged benchmark entry points", () => {
     ]);
   }, 70000);
 
+  it("checks handoff and ownership with both path orders and three capacity levels", () => {
+    const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "granularity", "--json"],
+      { encoding: "utf8", timeout: 30000 });
+    expect(run.status, run.stderr).toBe(0);
+    const result = JSON.parse(run.stdout);
+    expect(result).toMatchObject({ variantsPerCase: 6, total: 27, correct: 27, unstable: 0 });
+    expect(result.cases.filter((row: { hints: boolean }) => !row.hints)).toHaveLength(13);
+  }, 35000);
+
   it("replays draft and registered host steps without misusing invalid evidence", () => {
     const run = spawnSync(process.execPath, ["dist/cli/index.js", "bench", "planning", "--json"],
       { encoding: "utf8", timeout: 20000 });
