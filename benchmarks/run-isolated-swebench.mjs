@@ -2,7 +2,7 @@
 // Paired SWE-bench Verified runs with isolated CLI settings and Docker scoring.
 // Generation runs on the host. See benchmarks/README.md for the trust boundary.
 import { loadPairs, patchDigest, writePredictions } from "./lib/saved-pairs.mjs";
-import { modulePins, modulePrompt, readModuleTests } from "./lib/module-cases.mjs";
+import { discoveryBaseline, discoveryOrder, modulePins, modulePrompt, readModuleTests } from "./lib/module-cases.mjs";
 import { armOrder, arms, cueCondition, cueIssues, holdout, promptFor, repositoryStudy } from "./lib/repository-study.mjs";
 import { observations, protocol, readCatalog, validateOptions, writeReport } from "./lib/protocol.mjs";
 import { SUBMUX_VERSION } from "../dist/shared/schema.js";
@@ -52,10 +52,10 @@ function parseArgs(argv) {
       if (opts.study) throw new Error("Select one study cohort.");
       opts.study = repositoryStudy;
       if (argv[i + 1] === "holdout") { opts.study = holdout; i++; }
-      else if (argv[i + 1] === "modules") {
+      else if (["modules", "discovery"].includes(argv[i + 1])) {
         opts.study = modulePins;
         opts.moduleStudy = true;
-        i++;
+        opts.discovery = argv[++i] === "discovery";
       } else if (["cues-a", "cues-b"].includes(argv[i + 1])) {
         opts.study = cueIssues;
         opts.cuePanel = argv[++i].slice(-1);
@@ -73,6 +73,7 @@ function parseArgs(argv) {
     else if (a === "--host-role" && argv[i + 1]) opts.hostRole = argv[++i];
     else if (a === "--timeout-ms" && argv[i + 1]) opts.timeoutMs = Number(argv[++i]);
     else if (a === "--python" && argv[i + 1]) opts.pythonBin = argv[++i];
+    else if (a === "--baseline" && argv[i + 1]) opts.baseline = path.resolve(argv[++i]);
     else if (a === "--out" && argv[i + 1]) opts.out = path.resolve(argv[++i]);
     else throw new Error(`Unknown or incomplete option: ${a}`);
   }
@@ -82,10 +83,21 @@ function parseArgs(argv) {
     }
     opts.instances = Object.keys(opts.study);
     opts.seed = opts.cuePanel || opts.moduleStudy ? 20261214 : 20261213;
-    opts.withExplicit = true;
+    if (opts.discovery && opts.withExplicit) throw new Error("Discovery compares two automatic plugin arms.");
+    opts.withExplicit = !opts.discovery;
     if (!argv.includes("--timeout-ms")) opts.timeoutMs = opts.cuePanel || opts.moduleStudy ? 900000 : 300000;
   }
+  if (opts.baseline && !opts.discovery) throw new Error("--baseline requires --study discovery.");
+  if (opts.discovery && !opts.dryRun && !opts.baseline) throw new Error("Supply --baseline with a trusted submux 0.26.0 package directory.");
   return opts;
+}
+
+function checkBaseline(root) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  if (pkg.name !== "submux" || pkg.version !== discoveryBaseline.version ||
+      buildDigest(root) !== discoveryBaseline.buildSha256) {
+    throw new Error("Expected the published submux 0.26.0 baseline.");
+  }
 }
 
 /**
@@ -541,6 +553,7 @@ export async function main(argv) {
   const opts = parseArgs(argv);
   if (opts.gradeOnly) return gradeSaved(opts);
   validateOptions(opts);
+  if (opts.baseline) checkBaseline(opts.baseline);
   if (!Number.isSafeInteger(opts.seed) || !Number.isSafeInteger(opts.count) || opts.count < 1 ||
       (opts.instances && new Set(opts.instances).size !== opts.instances.length)) throw new Error("Invalid seed, count or duplicate IDs.");
   const instances = selectStratifiedInstances({
@@ -558,12 +571,15 @@ export async function main(argv) {
     throw new Error("Study base commits have changed.");
   }
   const names = arms.slice(0, opts.withExplicit ? 3 : 2);
+  const orderFor = index => opts.discovery ? discoveryOrder(index) : armOrder(index, opts.withExplicit);
+  const observed = opts.withExplicit || opts.discovery;
+  if (opts.discovery) console.log("Automatic delegation, control = 0.26.0, treatment = " + SUBMUX_VERSION);
   console.log(instances.length * names.length, "host runs, budget per run (ms)", opts.timeoutMs,
-    "| plugin MCP grants", !!opts.allowSubmuxTools, "| automatic retries", opts.withExplicit ? 0 : 2);
+    "| plugin MCP grants", !!opts.allowSubmuxTools, "| automatic retries", observed ? 0 : 2);
   console.log(`\n=== Isolated SWE-bench Verified Benchmark (seed=${opts.seed}, N=${instances.length}) ===`);
   console.log(`Host Model (pinned identically): ${opts.hostModel}`);
   for (const [index, inst] of instances.entries()) {
-    console.log(" ", armOrder(index, opts.withExplicit).join(" -> "));
+    console.log(" ", orderFor(index).join(" -> "));
     if (opts.moduleStudy) console.log(" ", modulePrompt(inst.instance_id, "").trim());
     if (opts.cuePanel) console.log(cueCondition(opts.cuePanel, inst.instance_id, "treatment").candidate
       ? "  Auto: short rule. Explicit: original rule with host clock."
@@ -587,8 +603,9 @@ export async function main(argv) {
 
   const buildSha256 = buildDigest();
   // Only its digest enters the report. Keep absence stable too.
-  const catalog = opts.withExplicit ? readCatalog() : undefined;
+  const catalog = observed ? readCatalog() : undefined;
   const measurement = { ...protocol("swebench", opts, instances.map(i => i.instance_id), catalog),
+    ...(opts.discovery ? { baseline: discoveryBaseline } : {}),
     ...(opts.moduleStudy ? { moduleInputs: instances.map(i => [i.patchSha256, i.test_patchSha256]) } : {}),
     datasetSha256: patchDigest(JSON.stringify(instances)), harnessVersion: harnessVersion(opts.pythonBin) };
   const settings = { protocol: measurement, submuxVersion: SUBMUX_VERSION, buildSha256, seed: opts.seed,
@@ -608,7 +625,7 @@ export async function main(argv) {
     pairedRows = prev.tasks.length ? loadPairs(checkpointPath).tasks : [];
     pending = prev.pending;
     if (pending && (pending.instanceId !== settings.ids[pairedRows.length] ||
-        JSON.stringify(pending.executionOrder) !== JSON.stringify(armOrder(pairedRows.length, opts.withExplicit)))) {
+        JSON.stringify(pending.executionOrder) !== JSON.stringify(orderFor(pairedRows.length)))) {
       throw new Error("Incorrect pending issue or arm order.");
     }
     for (const t of pairedRows) completedIds.add(t.instanceId);
@@ -621,7 +638,7 @@ export async function main(argv) {
       continue;
     }
 
-    const order = armOrder(i, opts.withExplicit);
+    const order = orderFor(i);
     console.log(
       `\n[${i + 1}/${instances.length}] ${inst.instance_id} (${inst.stratum}, order: ${order.join(" -> ")})`
     );
@@ -643,10 +660,13 @@ export async function main(argv) {
         continue;
       }
       if (buildDigest() !== buildSha256) throw new Error("Build changed during the run.");
+      const baseline = opts.discovery && armMode === "control";
+      if (baseline) checkBaseline(opts.baseline);
       const cues = opts.cuePanel && cueCondition(opts.cuePanel, inst.instance_id, armMode);
       const sandbox = createIsolatedSandbox({
-        mode: armMode === "control" ? "control" : "treatment", macosKeychain: opts.macosKeychain,
-        traceMcp: !!opts.withExplicit, catalog,
+        mode: armMode === "control" && !baseline ? "control" : "treatment", macosKeychain: opts.macosKeychain,
+        ...(baseline ? { pluginRoot: opts.baseline } : {}),
+        traceMcp: !!observed, catalog,
         label: "sweb",
         strategy: opts.strategy,
         hostRole: opts.hostRole,
@@ -668,7 +688,7 @@ export async function main(argv) {
           prompt: promptFor(armMode, prompt),
           shareHostDeadline: cues?.deadline,
           allowSubmuxTools: opts.allowSubmuxTools,
-          ...(opts.withExplicit ? { maxZeroTokenRetries: 0 } : {}),
+          ...(observed ? { maxZeroTokenRetries: 0 } : {}),
           cwd: workDir,
           sandbox,
           hostModel: opts.hostModel,

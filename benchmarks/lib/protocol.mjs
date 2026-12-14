@@ -59,14 +59,15 @@ export function protocol(suite, opts, ids, catalog) {
   if (opts.moduleStudy) files.push("lib/module-cases.mjs");
   files.push("lib/mcp-observer.mjs");
   return {
-    revision: suite === "composite" ? "composite-api-v2" : opts.withExplicit ? "swebench-triples-v1" : "swebench-verified-v1",
+    revision: suite === "composite" ? "composite-api-v2" : opts.discovery ? "swebench-discovery-v1" :
+      opts.withExplicit ? "swebench-triples-v1" : "swebench-verified-v1",
     harnessSha256: digest(JSON.stringify(files.map(f => [f, digest(fs.readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n"))]))),
     platform: process.platform, arch: process.arch, node: process.versions.node,
     agy: cliVersion("agy"), codex: cliVersion("codex"),
     catalogSha256: catalogHash(catalog === undefined ? readCatalog() : catalog),
     ...(catalog !== undefined ? { catalogPinned: true } : {}),
     ...(opts.cuePanel ? { cuePanel: opts.cuePanel } : {}),
-    ...(suite === "composite" || opts.withExplicit || opts.allowSubmuxTools ? { allowSubmuxTools: !!opts.allowSubmuxTools } : {}),
+    ...(suite === "composite" || opts.discovery || opts.withExplicit || opts.allowSubmuxTools ? { allowSubmuxTools: !!opts.allowSubmuxTools } : {}),
     macosKeychain: !!opts.macosKeychain, empiricalCalibration: false,
     ids
   };

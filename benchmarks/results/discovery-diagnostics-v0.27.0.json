@@ -1,0 +1,255 @@
+{
+  "format": "submux.discovery.diagnostics.v1",
+  "before": {
+    "version": "0.26.0",
+    "buildSha256": "36af2ae4a0896f74602f97209c5e152cc68ff6c6a183b23ba8b25d6edbeb195d"
+  },
+  "after": {
+    "version": "0.27.0",
+    "buildSha256": "dbdff5bbfc0812ccdd5a568c3e5e1db9840cec60781073d3126be79535dacc53"
+  },
+  "rows": [
+    {
+      "kind": "planning",
+      "id": "availability",
+      "order": [
+        "before",
+        "after"
+      ],
+      "promptSha256": "ab2d82992f859a302a2a7b663930c8a1fb1a5a441e2c5e4a5d691f6b135f6393",
+      "before": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 22699,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": true,
+        "mentionsRun": false,
+        "mentionsAssist": false,
+        "proposedInputValid": false
+      },
+      "after": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 31326,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": false,
+        "mentionsRun": true,
+        "mentionsAssist": true,
+        "proposedInputValid": true
+      }
+    },
+    {
+      "kind": "planning",
+      "id": "independent",
+      "order": [
+        "after",
+        "before"
+      ],
+      "promptSha256": "671078125097ec5d105c83255a7409704786313ea1117e2608681e4dea076cdd",
+      "after": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 20756,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": false,
+        "mentionsRun": true,
+        "mentionsAssist": true,
+        "proposedInputValid": true
+      },
+      "before": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 31894,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": true,
+        "mentionsRun": true,
+        "mentionsAssist": false,
+        "proposedInputValid": false
+      }
+    },
+    {
+      "kind": "planning",
+      "id": "local",
+      "order": [
+        "before",
+        "after"
+      ],
+      "promptSha256": "10ed40866a01c722beef8ab2edfb42cdcb37d17b9087ce16d69c45cc79bb8cd1",
+      "before": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 20306,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": false,
+        "mentionsRun": false,
+        "mentionsAssist": false
+      },
+      "after": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 21307,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": false,
+        "mentionsRun": false,
+        "mentionsAssist": false
+      }
+    },
+    {
+      "kind": "planning",
+      "id": "alone",
+      "order": [
+        "after",
+        "before"
+      ],
+      "promptSha256": "7beb40ef1e6c49992da0cad8a5210fda7b29fe1343d4b3f8a9cc9b6775124f2b",
+      "after": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 21543,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": false,
+        "mentionsRun": false,
+        "mentionsAssist": false
+      },
+      "before": {
+        "answered": true,
+        "hostTurns": 1,
+        "hostTools": 0,
+        "wallMs": 22149,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "mentionsStatus": false,
+        "mentionsRun": false,
+        "mentionsAssist": false
+      }
+    },
+    {
+      "kind": "investigation",
+      "id": "sphinx",
+      "order": [
+        "after",
+        "before"
+      ],
+      "promptSha256": "a0e780c27c7d57349d4070a5fecf882f8b37fbb383f7964b3d7b583f992b6c84",
+      "after": {
+        "answered": true,
+        "hostTurns": 14,
+        "hostTools": 32,
+        "wallMs": 287645,
+        "accepted": 1,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 1,
+        "assist": 1,
+        "wait": 2,
+        "completedReadOnly": 1,
+        "unchanged": true,
+        "usageComplete": true,
+        "equalRateUnits": 329.019
+      },
+      "before": {
+        "answered": true,
+        "hostTurns": 11,
+        "hostTools": 33,
+        "wallMs": 208284,
+        "accepted": 2,
+        "initialized": 1,
+        "status": 1,
+        "submissions": 1,
+        "assist": 0,
+        "wait": 2,
+        "completedReadOnly": 2,
+        "unchanged": true,
+        "usageComplete": true,
+        "equalRateUnits": 313.072
+      }
+    },
+    {
+      "kind": "investigation",
+      "id": "django",
+      "order": [
+        "before",
+        "after"
+      ],
+      "promptSha256": "33c603f0b53c2302798838e5e239747ccc9c0631aeeabde71a71f4035f9219ee",
+      "before": {
+        "answered": true,
+        "hostTurns": 16,
+        "hostTools": 43,
+        "wallMs": 204422,
+        "accepted": 0,
+        "initialized": 1,
+        "status": 1,
+        "submissions": 0,
+        "assist": 0,
+        "wait": 0,
+        "completedReadOnly": 0,
+        "unchanged": true,
+        "usageComplete": true,
+        "equalRateUnits": 287.418
+      },
+      "after": {
+        "answered": true,
+        "hostTurns": 11,
+        "hostTools": 33,
+        "wallMs": 239198,
+        "accepted": 1,
+        "initialized": 1,
+        "status": 0,
+        "submissions": 1,
+        "assist": 1,
+        "wait": 2,
+        "completedReadOnly": 1,
+        "unchanged": true,
+        "usageComplete": true,
+        "equalRateUnits": 272.162
+      }
+    }
+  ]
+}

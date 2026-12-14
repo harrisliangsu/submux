@@ -68,6 +68,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 `submux bench modules` では、Django、Sphinx、SymPy で[複数のモジュールにまたがる修正と同じリポジトリの小さな課題](docs/module-study.md)を比較できます。
 
+`submux bench discovery` で[同じ課題に対する 2 バージョンの結果](docs/delegation-discovery.md)を比較できます。どちらでも委任の判断はホストに任せます。`--receipts` を付けるとモデルを呼び出さずに応答サイズを測れます。
+
 `submux bench` で[ペア比較の結果](benchmarks/README.md)をオフラインで再集計し、期限内の完了数、タイムアウト、実際の委任、トークン記録の範囲を確認できます。`submux bench probes` は低速なバックエンドを模擬してローカルでの振り分け時間を測ります。`submux bench delivery` はスクリプトでワーカーを模擬し、計画、ファイルの変更、簡略化された実行結果をオフラインで検証します。 実際の複合タスク評価に `--with-explicit` を追加すると、ホスト単独・自動委任・明示的な委任依頼でワーカーが起動したかを確認できます。 実測結果は `submux bench delegation` でオフライン集計できます。
 
 `submux bench granularity` は委任の判断と、まとめて扱うファイルの組み合わせを検証します。

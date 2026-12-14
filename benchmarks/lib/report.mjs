@@ -36,6 +36,7 @@ function delegation(row) {
     registered.length ? "process_observed" :
     children.length ? (known ? "no_process_observed" : "accepted_only") :
     stages?.submit_error ? "submission_error" :
+    stages?.assist_skipped && stages.assist_skipped === stages.submit ? "assist_skipped" :
     stages?.submit ? "submitted_no_record" :
     stages?.direct ? "direct_advice" :
     stages?.single || stages?.plan ? "advice_only" :

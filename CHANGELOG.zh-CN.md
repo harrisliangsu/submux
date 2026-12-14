@@ -4,6 +4,12 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.27.0
+
+- **一次调用发起并行核查。** 发现值得单独求证的线索时，主 Agent 可以给 `submux_run` 传入 `op: "assist"`、`cwd` 和 `prompt`。拿到简短回执后继续自己的工作，随后用 `submux_wait` 取回并核验证据。无需新增工具、前置查询或逐轮决策。
+- **沿用已有设置。** 可选核查只读。仅允许显式委派、已有任务排队或没有空闲容量时会跳过。主 Agent 始终可以独立完成。常规派发、默认路由和写入权限保持不变。
+- **同题比较两个版本。** `submux bench discovery` 可离线复算 12 次宿主运行，保留未委派的任务。加上 `--receipts` 可在本地用模拟后端测量启动回执大小。回执缩短本身不能证明交付改善。
+
 ## 0.26.0
 
 - **比较不同任务的委派和交付。** 用 `submux bench modules` 离线查看主 Agent 何时求助、子任务是否完成、主 Agent 是否按时交付。Django、Sphinx 和 SymPy 各有一道跨模块题和一道同仓小题。
