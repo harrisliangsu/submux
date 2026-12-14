@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { ZodError } from "zod";
 import type { AdapterRegistry } from "../adapters/types.js";
 import {
+  AssistRequestSchema,
   EnqueueRunRequestSchema,
   PreviewRoutingRequestSchema,
   ReplayRoutingRequestSchema,
@@ -314,7 +315,7 @@ function fingerprintSubmission(req: EnqueueRunRequest) {
   // Schema parsing fixes property order. Wait options never change the submitted work.
   return {
     key: crypto.createHash("sha256").update(requestId).digest("hex"),
-    payload: crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex")
+    payload: crypto.createHash("sha256").update(JSON.stringify(op === "assist" ? { op, ...payload } : payload)).digest("hex")
   };
 }
 
@@ -982,7 +983,8 @@ export class DaemonServer {
           sendJson(res, 200, { synced: true, ...synced });
           return;
         }
-        const parsed = EnqueueRunRequestSchema.parse(raw);
+        const parsed: EnqueueRunRequest = raw && typeof raw === "object" && "op" in raw && raw.op === "assist"
+          ? AssistRequestSchema.parse(raw) : EnqueueRunRequestSchema.parse(raw);
         const fingerprint = fingerprintSubmission(parsed);
         if (this.returnPriorSubmission(res, fingerprint)) return;
 
@@ -995,6 +997,7 @@ export class DaemonServer {
           );
         }
 
+        if (parsed.op === "assist") this.scheduler.checkAssistCapacity();
         let inheritedProfileId: string | undefined;
         if (parsed.sessionId) {
           const session = this.store.getSession(parsed.sessionId);
@@ -1110,6 +1113,8 @@ export class DaemonServer {
             403
           );
         }
+        // Recheck after probes and routing, in the synchronous commit section.
+        if (parsed.op === "assist") this.scheduler.checkAssistCapacity(resolvedPolicy.backend);
         let liveProfilePermission = resolvedPolicy.permission;
         if (resolvedPolicy.profileId) {
           const latestProfile = latestConfig.profiles.find((p) => p.id === resolvedPolicy.profileId);

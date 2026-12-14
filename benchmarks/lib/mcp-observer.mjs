@@ -6,7 +6,7 @@ import path from "node:path";
 
 export const stages = [
   "loaded", "initialized", "status", "direct", "single", "plan", "submit", "wait", "submit_error", "wait_error",
-  "deadline", "budget"
+  "deadline", "budget", "assist", "assist_skipped"
 ];
 
 export function observeMcp(home, dataDir) {

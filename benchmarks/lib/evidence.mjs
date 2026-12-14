@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { stages } from "./mcp-observer.mjs";
+import { discoveryBaseline, discoveryOrder } from "./module-cases.mjs";
 import { armOrder, arms } from "./repository-study.mjs";
 import { AUTO_ROUTING_STRATEGIES, HOST_ROLES, PermissionLevelSchema, RUN_STATUSES } from "../../dist/shared/schema.js";
 import { resolveModelPricing } from "./isolated-sandbox.mjs";
@@ -24,7 +25,7 @@ const arm = z.object({
     deniedActions: count.optional(), submuxDenied: count.optional() }).nullable(),
   hostOutcome: z.enum(["timeout", "answered", "empty", "launch_error", "no_activity", "interrupted"]).optional(),
   mcpStages: z.object(Object.fromEntries(stages.map(k =>
-    [k, ["deadline", "budget"].includes(k) ? count.optional() : count]))).nullish(),
+    [k, ["deadline", "budget", "assist", "assist_skipped"].includes(k) ? count.optional() : count]))).nullish(),
   moduleTests: z.object({ passed: z.array(hash), failed: z.array(hash) }).nullish(),
   writes: z.object({ sourceFiles: count, testFiles: count, testsOk: z.boolean(), testsPassed: count.nullable() }).nullish(),
   usageIncomplete: z.boolean().nullable(), retryMs: count, retries: count,
@@ -41,7 +42,8 @@ const pair = z.object({
   control: arm, treatment: arm, explicit: arm.optional()
 });
 const runtime = z.object({
-  revision: z.enum(["composite-api-v2", "swebench-verified-v1", "swebench-triples-v1"]), harnessSha256: hash,
+  revision: z.enum(["composite-api-v2", "swebench-verified-v1", "swebench-triples-v1", "swebench-discovery-v1"]), harnessSha256: hash,
+  baseline: z.object({ version: z.literal(discoveryBaseline.version), buildSha256: z.literal(discoveryBaseline.buildSha256) }).optional(),
   platform: z.enum(["darwin", "linux", "win32"]), arch: z.enum(["arm64", "x64", "arm", "ia32", "riscv64"]),
   node: version, agy: version.nullable(), codex: version.nullable(),
   catalogSha256: hash.nullable(), catalogPinned: z.literal(true).optional(),
@@ -114,14 +116,18 @@ function validate(input) {
   }
   const three = record.format === "submux.bench.v2";
   const study = config.protocol?.revision === "swebench-triples-v1";
+  const discovery = config.protocol?.revision === "swebench-discovery-v1";
   const moduleInputs = config.protocol?.moduleInputs;
-  if (moduleInputs && (!study || config.protocol.cuePanel || moduleInputs.length < ids.length)) {
+  if (discovery !== !!config.protocol?.baseline || (discovery && (!moduleInputs || !config.protocol.catalogPinned ||
+      typeof config.protocol.allowSubmuxTools !== "boolean" || !record.version ||
+      record.buildSha256 === discoveryBaseline.buildSha256))) throw new Error("Invalid discovery comparison.");
+  if (moduleInputs && (!(study || discovery) || config.protocol.cuePanel || moduleInputs.length < ids.length)) {
     throw new Error("Inconsistent module trial inputs.");
   }
   if ((three && !config.protocol) || (suite === "swebench" && three !== study)) {
     throw new Error("A three-arm sample needs the matching protocol.");
   }
-  if (study && !(config.protocol.harnessVersion && config.protocol.datasetSha256 && record.buildSha256)) {
+  if ((study || discovery) && !(config.protocol.harnessVersion && config.protocol.datasetSha256 && record.buildSha256)) {
     throw new Error("Missing study provenance.");
   }
   const expected = three ? arms : arms.slice(0, 2);
@@ -129,17 +135,23 @@ function validate(input) {
     if (three !== !!row.explicit || row.order.length !== expected.length || expected.some(k => !row.order.includes(k))) {
       throw new Error("Incomplete benchmark arm order.");
     }
-    if (row.control.delegatedRunCount) throw new Error("Control unexpectedly delegated.");
-    if (study && (!row.tree || !row.imageId || !same(row.order, armOrder(index, true)))) {
+    if (!discovery && row.control.delegatedRunCount) throw new Error("Control unexpectedly delegated.");
+    const expectedOrder = discovery ? discoveryOrder(index) : armOrder(index, true);
+    if ((study || discovery) && (!row.tree || !row.imageId || !same(row.order, expectedOrder))) {
       throw new Error("Missing study snapshot or incorrect arm order.");
     }
     for (const name of expected) {
       const a = row[name];
       if (!!moduleInputs !== (a.moduleTests !== undefined)) throw new Error("Missing or unexpected module checks.");
-      if (three && (a.retries || !a.hostOutcome || (name === "control" && a.mcpStages != null) ||
+      if (discovery && a.mcpStages) {
+        const { assist, assist_skipped, submit } = a.mcpStages;
+        if (assist == null || assist_skipped == null || assist > submit || assist_skipped > assist ||
+            (name === "control" && assist)) throw new Error("Inconsistent discovery observations.");
+      }
+      if ((three || discovery) && (a.retries || !a.hostOutcome || (!discovery && name === "control" && a.mcpStages != null) ||
           a.timedOut !== (a.hostOutcome === "timeout") ||
           a.hostCompleted !== ["empty", "answered"].includes(a.hostOutcome))) {
-        throw new Error("Invalid three-arm observations.");
+        throw new Error(discovery ? "Invalid discovery observations." : "Invalid three-arm observations.");
       }
       if (a.childTokens.length !== a.delegatedRunCount || (a.hostCompleted && a.timedOut) || a.retryMs > a.wallMs) {
         throw new Error("Inconsistent run observations.");
@@ -152,7 +164,7 @@ function validate(input) {
         if (!a.checks || a.checks[1] !== total || a.checks[0] > total) throw new Error("Invalid composite checks.");
       } else if (row.id.startsWith("C") || a.resolved === undefined || a.patchBytes === undefined ||
                  (a.resolved && (!a.patchBytes || a.graderError)) ||
-                 (study && (!a.patchSha256 || a.graderError === undefined || a.checks || a.writes))) {
+                 ((study || discovery) && (!a.patchSha256 || a.graderError === undefined || a.checks || a.writes))) {
         throw new Error("Invalid SWE-bench grade.");
       }
     }

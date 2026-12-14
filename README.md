@@ -70,6 +70,8 @@ Run `submux bench cues` to check [delegation guidance and time reminders](docs/d
 
 Use `submux bench modules` to compare [cross-module fixes with small tasks](docs/module-study.md) in Django, Sphinx and SymPy.
 
+Use `submux bench discovery` to [compare two versions on the same issues](docs/delegation-discovery.md) with both hosts free to work alone. Add `--receipts` to measure reply sizes without a model.
+
 Run `submux bench` to recompute [paired measurements](benchmarks/README.md) offline. Check delivery, timeouts, worker activity and token coverage together. `submux bench probes` measures local dispatch using simulated adapters. `submux bench delivery` exercises plans, file changes and compact receipts offline across seven adapters with scripted workers. Add `--with-explicit` to a live composite trial to see when an explicit request actually starts a worker. Use `submux bench delegation` to inspect the recorded trials offline.
 
 `submux bench granularity` checks delegation decisions and which files should stay together.

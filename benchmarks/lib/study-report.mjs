@@ -99,16 +99,18 @@ function context({ buildSha256, config }) {
   return JSON.stringify([buildSha256, { ...config, protocol: shared }]);
 }
 
-export function studyRows(sample) {
+export function studyRows(sample, discovery = false) {
   const { config } = sample;
-  if (config.protocol?.revision !== "swebench-triples-v1") throw new Error("Expected a three-arm SWE-bench run.");
+  if (discovery ? config.protocol?.revision !== "swebench-discovery-v1" : config.protocol?.revision !== "swebench-triples-v1") {
+    throw new Error(discovery ? "Expected a discovery run." : "Expected a three-arm SWE-bench run.");
+  }
   return report(sample).pairs.map(({ id, order, left, right, explicit }, j) => {
     const raw = sample.pairs[j];
     return {
       id, repo: id.replace(/-\d+$/, "").replace("__", "/"), order: order.map(k => k === "treatment" ? "auto" : k),
       control: arm(raw.control, left, config.timeoutMs),
       auto: arm(raw.treatment, right, config.timeoutMs),
-      explicit: arm(raw.explicit, explicit, config.timeoutMs)
+      ...(discovery ? {} : { explicit: arm(raw.explicit, explicit, config.timeoutMs) })
     };
   });
 }
@@ -118,6 +120,7 @@ export function studyReport(samples, labels = []) {
   const cohorts = samples.map((sample, i) => {
     const { config, buildSha256, version, source } = sample;
     if (config.protocol?.cuePanel) throw new Error("Use bench cues A B to pair crossover conditions.");
+    if (config.protocol?.baseline) throw new Error("Use bench discovery for two plugin builds.");
     if (config.protocol?.moduleInputs) throw new Error("Use bench modules to keep task types separate.");
     const rows = studyRows(sample);
     for (const { id } of rows) {

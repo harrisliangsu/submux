@@ -142,6 +142,106 @@ async function setupMcpHarness(options: {
 }
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
+  it("can collect a compact read-only assist directly and reuse its original ID", async () => {
+    const { client, daemonClient, dataDir } = await setupMcpHarness();
+    const args = { op: "assist", prompt: "Check the alternate input", cwd: dataDir, requestId: "probe-a" };
+    const status = vi.spyOn(daemonClient, "getSnapshot");
+    const call = () => client.callTool({ name: "submux_run", arguments: args });
+    const first = parseToolJson<{ run: { runId: string } }>(await call());
+    expect(first).toMatchObject({ run: { permission: "read-only", runId: expect.any(String) } });
+    expect(JSON.stringify(first)).not.toContain(args.prompt);
+    expect(parseToolJson(await call())).toMatchObject({ deduplicated: true, run: { runId: first.run.runId } });
+    expect(status).not.toHaveBeenCalled();
+    const result = parseToolJson(await client.callTool({
+      name: "submux_wait", arguments: { runIds: [first.run.runId], waitMs: 5000 }
+    }));
+    expect(result).toMatchObject({ done: true, runs: [{ resultText: "result:" + args.prompt, nextAction: "verify_result" }] });
+    await expect(daemonClient.enqueueRun({ ...args, op: "run", permission: "read-only" }))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  });
+
+  it("keeps optional checks out of the queue and ordinary requests usable in explicit mode", async () => {
+    const { client, daemonClient, dataDir, gates } = await setupMcpHarness();
+    const args = { op: "assist", cwd: dataDir, prompt: "Check evidence" };
+    const config = await daemonClient.getConfig();
+    config.concurrency.maxConcurrent = 2;
+    config.concurrency.backendLimits = { codex: 1 };
+    await daemonClient.saveConfig(config);
+    const gate = createDeferred<RunExecutionResult>();
+    gates.set("hold", gate);
+    const call = async () => parseToolJson(await client.callTool({ name: "submux_run", arguments: args }));
+    const start = await daemonClient.enqueueRun({ cwd: dataDir, prompt: "hold", async: true });
+    try {
+      expect(await call()).toMatchObject({ skipped: true, reason: "capacity" });
+      expect((await daemonClient.getSnapshot()).runs).toHaveLength(1);
+    } finally { gate.resolve({ resultText: "done" }); }
+    await daemonClient.waitRuns({ runIds: [start.run.runId], waitMs: 5000, until: "all" });
+    config.triggerMode = "explicit";
+    await daemonClient.saveConfig(config);
+    expect(await call()).toMatchObject({ skipped: true, reason: "explicit_required" });
+    expect((await daemonClient.enqueueRun({ cwd: dataDir, prompt: "explicit run" })).run.permission).toBe("workspace-write");
+  });
+
+  it("admits at most one optional check into the last slot and permits a replay while busy", async () => {
+    const hold = createDeferred<RunExecutionResult>();
+    const { daemonClient, dataDir } = await setupMcpHarness({ executor: () => hold.promise });
+    const config = await daemonClient.getConfig();
+    config.concurrency.maxConcurrent = 1;
+    await daemonClient.saveConfig(config);
+    const request = { op: "assist" as const, prompt: "Inspect the other input", cwd: dataDir };
+    const submit = (requestId: string) => daemonClient.enqueueRun({ ...request, requestId });
+    try {
+      const ids = ["left-assist", "right-assist"];
+      const results = await Promise.allSettled(ids.map(submit));
+      const index = results.findIndex(r => r.status === "fulfilled");
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(results[1 - index]).toMatchObject({
+        status: "rejected", reason: { code: "ASSIST_SKIPPED", details: { reason: "capacity" } }
+      });
+      const replay = await submit(ids[index]!);
+      expect(replay.deduplicated).toBe(true);
+      const snapshot = await daemonClient.getSnapshot();
+      expect(snapshot.runs.map(r => r.runId)).toEqual([replay.run.runId]);
+    } finally { hold.resolve({ resultText: "ok" }); }
+  });
+
+  it("leaves room for an earlier queued write even with a spare global slot", async () => {
+    const { daemonClient, dataDir, gates } = await setupMcpHarness();
+    const config = await daemonClient.getConfig();
+    config.concurrency.maxConcurrent = 3;
+    config.concurrency.serializeSameWorkspaceWrites = true;
+    await daemonClient.saveConfig(config);
+    const hold = createDeferred<RunExecutionResult>();
+    gates.set("earlier", hold);
+    const write = { cwd: dataDir, permission: "workspace-write" as const, async: true };
+    try {
+      await daemonClient.enqueueRun({ ...write, prompt: "earlier" });
+      const queued = await daemonClient.enqueueRun({ ...write, prompt: "following" });
+      expect(queued.run.status).toBe("queued");
+      await expect(daemonClient.enqueueRun({ op: "assist", cwd: dataDir, prompt: "Check evidence" }))
+        .rejects.toMatchObject({ code: "ASSIST_SKIPPED", details: { reason: "capacity" } });
+      expect((await daemonClient.getSnapshot()).runs).toHaveLength(2);
+      hold.resolve({ resultText: "ok" });
+      await daemonClient.waitRuns({ runIds: [queued.run.runId], waitMs: 5000, until: "all" });
+    } finally { hold.resolve({ resultText: "ok" }); }
+  });
+
+  it("rejects write scope, session reuse and plan mutation on both assist boundaries", async () => {
+    const { client, daemonClient, dataDir } = await setupMcpHarness();
+    const req = { op: "assist" as const, cwd: dataDir, prompt: "Check the second path" };
+    for (const extra of [{ permission: "workspace-write" as const }, { writePaths: ["a"] },
+      { sessionId: "previous" }, { planId: "other" }, { waitMs: 1000 }, { async: false }]) {
+      const args = { ...req, ...extra };
+      expect((await client.callTool({ name: "submux_run", arguments: args })).isError).toBe(true);
+      await expect(daemonClient.enqueueRun(args)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    }
+    const config = await daemonClient.getConfig();
+    config.enabled = false;
+    await daemonClient.saveConfig(config);
+    await expect(daemonClient.enqueueRun(req)).rejects.toMatchObject({ code: "SUBMUX_DISABLED" });
+    expect((await daemonClient.getSnapshot()).runs).toHaveLength(0);
+  });
+
   it("scopes host time to one MCP request without inferring a deadline or changing policy", async () => {
     const { client } = await setupMcpHarness();
     const key = "io.github.harrisliangsu/hostDeadlineMs";

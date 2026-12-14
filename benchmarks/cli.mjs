@@ -11,6 +11,9 @@ const usage = [
   "submux bench study [FILE [FILE]] [--json]   Audit three-arm repository trials offline, including non-use",
   "submux bench cues [A B] [--json]            Pair the two discovery and clock panels offline",
   "submux bench modules [RUN [CHECKS]] [--json] Compare cross-module and local tasks within repositories",
+  "submux bench discovery [RUN [CHECKS]] [--json] Compare automatic delegation with two installed builds",
+  "submux bench discovery --receipts [--json]   Compare startup replies locally with a simulated read-only worker",
+  "submux bench run swebench --study discovery --baseline DIR  Use a trusted submux 0.26.0 package for the previous arm",
   "submux bench modules --preflight --out FILE  Grade complete and partial reference changes with Docker, no models",
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
   "submux bench supervision [--json]           Exercise progress checks and live message receipts",
@@ -54,8 +57,18 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
-  if (cmd === "modules") {
-    if (args[0] === "--preflight" && args.length === 3 && args[1] === "--out" && !json) {
+  if (cmd === "discovery" && args.length === 1 && args[0] === "--receipts") {
+    const { receiptTrial } = await import("./lib/receipt-trial.mjs");
+    const result = await receiptTrial();
+    if (json) return console.log(JSON.stringify(result, null, 2));
+    console.log("MCP reply bytes before waiting, simulated worker, current build " + result.version);
+    for (const [route, r] of Object.entries(result.routes)) {
+      console.log(route, r.medianBytes, "median bytes,", r.requests, "requests per launch,", r.samples, "samples");
+    }
+    return;
+  }
+  if (cmd === "modules" || cmd === "discovery") {
+    if (cmd === "modules" && args[0] === "--preflight" && args.length === 3 && args[1] === "--out" && !json) {
       const { modulePreflight } = await import("./lib/module-preflight.mjs");
       const { calibrate } = await import("./lib/module-report.mjs");
       const { cases } = modulePreflight(args[2]);
@@ -66,9 +79,15 @@ export async function runBench(argv) {
       return;
     }
     if (args.length > 2 || args.some(a => a.startsWith("--"))) throw new Error(usage);
+    const checks = read(args[1] ?? new URL("./results/module-checks-v0.26.0.json", import.meta.url));
+    if (cmd === "discovery") {
+      const { discoveryReport, formatDiscovery } = await import("./lib/discovery-report.mjs");
+      const sample = load(args[0] ?? new URL("./results/discovery-v0.27.0.json", import.meta.url));
+      const result = discoveryReport(sample, checks);
+      return console.log(json ? JSON.stringify(result, null, 2) : formatDiscovery(result));
+    }
     const { moduleReport, formatModules } = await import("./lib/module-report.mjs");
     const sample = load(args[0] ?? new URL("./results/modules-v0.26.0.json", import.meta.url));
-    const checks = read(args[1] ?? new URL("./results/module-checks-v0.26.0.json", import.meta.url));
     const result = moduleReport(sample, checks);
     return console.log(json ? JSON.stringify(result, null, 2) : formatModules(result));
   }

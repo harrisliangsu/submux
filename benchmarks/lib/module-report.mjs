@@ -77,13 +77,13 @@ function stratum(label, rows) {
   return summary;
 }
 
-export function moduleReport(sample, checks) {
+export function calibratedRows(sample, checks, discovery = false) {
   const ref = reference.parse(checks);
   const p = sample.config.protocol;
   if (!p?.catalogPinned || p.cuePanel || p.moduleInputs?.length !== ids.length ||
       p.harnessVersion !== ref.harnessVersion || JSON.stringify(p.ids) !== JSON.stringify(ids) ||
       Object.keys(ref.cases).length !== ids.length) throw new Error("Expected the full module study and matched preflight.");
-  const rows = studyRows(sample).map((row, i) => {
+  return studyRows(sample, discovery).map((row, i) => {
     const c = ref.cases[row.id], raw = sample.pairs[i];
     if (!c || c.imageId !== raw.imageId || c.referenceSha256 !== p.moduleInputs[i][0] ||
         c.testSha256 !== p.moduleInputs[i][1]) {
@@ -91,11 +91,15 @@ export function moduleReport(sample, checks) {
     }
     const calibration = calibrate(row.id, c);
     const result = { id: row.id, repo: row.repo, kind: calibration.kind, order: row.order };
-    for (const key of names) {
+    for (const key of discovery ? ["control", "auto"] : names) {
       result[key] = measure(row[key], raw[key === "auto" ? "treatment" : key], calibration);
     }
     return result;
   });
+}
+
+export function moduleReport(sample, checks) {
+  const rows = calibratedRows(sample, checks);
   const cross = rows.filter(r => r.kind !== "local"), local = rows.filter(r => r.kind === "local");
   const accepted = row => ({ host: row.auto.host, accepted: row.auto.delegation.accepted > 0 });
   const matched = cross.map(row => {

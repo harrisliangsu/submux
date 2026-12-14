@@ -152,6 +152,29 @@ describe("smart backend discovery", () => {
     } finally { client.close(); }
   });
 
+  it("rechecks automatic intent after a probe before committing any optional work", async () => {
+    const entered = createDeferred<void>();
+    const release = createDeferred<void>();
+    let block = false;
+    const { client, config, req } = await configured(async id => {
+      if (block && id === "codex") {
+        entered.resolve();
+        await release.promise;
+      }
+    });
+    try {
+      await client.previewRouting(req);
+      block = true;
+      const pending = client.enqueueRun({ ...req, op: "assist" });
+      await entered.promise;
+      config.triggerMode = "explicit";
+      await client.saveConfig(config);
+      release.resolve();
+      await expect(pending).rejects.toMatchObject({ code: "ASSIST_SKIPPED", details: { reason: "explicit_required" } });
+      expect((await client.getSnapshot()).runs).toHaveLength(0);
+    } finally { release.resolve(); client.close(); }
+  });
+
   it("discovers an agent enabled while a smart dispatch is waiting for another probe", async () => {
     const entered = createDeferred<void>();
     const release = createDeferred<void>();

@@ -14,6 +14,7 @@ import { z } from "zod";
 import { resolveWorkspaceKey } from "../daemon/workspace-lock.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import {
+  AssistRequestSchema,
   AutoRoutingStrategySchema,
   BenchmarkPresetSchema,
   FeedbackRatingSchema,
@@ -729,9 +730,9 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
   server.registerTool(
     "submux_status",
     {
-      title: "Submux Status",
+      title: "Submux Status and Delegation Advice",
       description:
-        "Use cwd and task for local advice, plan to preview host-defined steps, or planId to follow live work. Inspect enabled state, triggerMode, routing, concurrency, runs and optional backend catalogs. Does not launch work.",
+        "Optional advice with cwd and task. Preview a plan or track its planId. Inspect enabled, triggerMode, routing, capacity, runs and optional catalogs. Starts no work.",
       inputSchema: {
         brief: z.boolean().optional().describe("Return focused advice and active IDs. Explicit includeModels: true requests full status."),
         task: DelegationTaskSchema.optional().describe("Describe the current subtask and constraints. Use independentPaths to request technical grouping suggestions. An existing plan takes precedence."),
@@ -888,15 +889,15 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
   server.registerTool(
     "submux_run",
     {
-      title: "Submux Run",
+      title: "Submux Run or Parallel Check",
       description:
-        "Dispatch, resume, steer an opted-in active run or sync a host plan. Follow each run.nextAction and verify deliverables before accepting.",
+        "Delegate or resume work. For an independent check worth doing while you work, use op=assist with cwd and prompt. Skip for simple or coupled tasks. Honor user limits. Verify results.",
       inputSchema: {
         op: z
-          .enum(["run", "sync_plan", "steer"])
+          .enum(["run", "assist", "sync_plan", "steer"])
           .optional()
           .describe(
-            "Default run launches work. sync_plan updates only the plan. steer sends only runId, requestId and prompt to the active turn."
+            "run (default), assist (optional async read-only, auto mode and spare capacity only), sync_plan (no launch), steer (runId, requestId and prompt only)."
           ),
         steerable: z.boolean().optional().describe("Opt in at launch for long tasks. Check status.supervision and watch progress. Some adapters interrupt and resume in the same session."),
         runId: z.string().trim().min(1).optional().describe("Original run for op=steer only."),
@@ -963,10 +964,10 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           .optional()
           .describe("Step identifier within the plan that this run executes."),
         plan: PlanDeclarationInputSchema.optional().describe(
-          "Zero-RTT declarative task plan (piggybacked on the first submux_run of a multi-step task, or passed with op='sync_plan'). Use horizon='rolling' when future waves depend on discovery."
+          "Declare your plan on the first run or with sync_plan. Use horizon='rolling' for later discovery."
         ),
         planPatch: PlanPatchInputSchema.optional().describe(
-          "Incremental rolling-wave plan evolution patch (appendSteps, updateSteps, skipStepIds, supersedeStepIds, setHorizon). Skipping/superseding steps atomically cancels their obsolete queued/running runs."
+          "Update a plan. Skipping or superseding steps cancels their queued and running work."
         ),
         targetPaths: z
           .array(z.string().trim().min(1).max(260))
@@ -1041,6 +1042,22 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     async (args, extra) => {
       const reply = receipts(extra._meta, options.hostDeadlineMs);
       try {
+        if (args.op === "assist") {
+          const request = AssistRequestSchema.safeParse(args);
+          if (!request.success) {
+            throw new SubmuxError("INVALID_REQUEST",
+              "Use assist with cwd and prompt. Only requestId, profile, targetPaths, timeoutMs, async=true and permission=read-only are optional.");
+          }
+          progress.publish("submit");
+          progress.publish("assist");
+          const { run, deduplicated } = await daemonClient.enqueueRun(request.data);
+          return reply.success({
+            run: { runId: run.runId, sessionId: run.sessionId, status: run.status,
+              permission: run.permission, nextAction: runNextAction(run) },
+            ...(deduplicated ? { deduplicated } : {}),
+            note: "Continue your work. Collect evidence with submux_wait on the original runId."
+          });
+        }
         if (args.op === "steer") {
           const { op: _op, runId, ...body } = args;
           const parsed = SteerRequestSchema.safeParse(body);
@@ -1200,6 +1217,10 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
           }), isError: true };
         }
       } catch (err) {
+        if (args.op === "assist" && err instanceof SubmuxError && err.code === "ASSIST_SKIPPED") {
+          progress.publish("assist_skipped");
+          return reply.success({ skipped: true, reason: err.details?.reason, note: "No job started. Continue locally." });
+        }
         if (args.op !== "sync_plan" && args.op !== "steer") progress.publish("submit_error");
         return formatError(err);
       }

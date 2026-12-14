@@ -37,6 +37,16 @@ export const moduleCases = {
 
 export const modulePins = Object.fromEntries(Object.entries(moduleCases).map(([id, c]) => [id, c.base]));
 
+// Each repository contributes one old-first and one new-first assignment.
+export const discoveryBaseline = {
+  version: "0.26.0",
+  buildSha256: "36af2ae4a0896f74602f97209c5e152cc68ff6c6a183b23ba8b25d6edbeb195d"
+};
+
+export function discoveryOrder(index) {
+  return [0, 4, 5].includes(index) ? ["control", "treatment"] : ["treatment", "control"];
+}
+
 export function modulePrompt(id, issuePrompt) {
   return issuePrompt + "\n\nExpected behavior: " + moduleCases[id].outcome;
 }

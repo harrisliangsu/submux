@@ -23,6 +23,9 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench export FILE --out PUBLIC.json` | Project a completed run onto the fixed public schema |
 | `submux bench study [FILE [FILE]] [--json]` | Recompute [repository trials](delegation-study.md) from bundled or local three-arm SWE-bench observations. Two files produce separate summaries and a combined result only under matching settings. |
 | `submux bench cues [A B] [--json]` | Compare [the paired trials](delegation-cues.md) offline from the package or two reports. Run `bench run swebench --study cues-a` and `--study cues-b` for six new host runs each. Each host has 900 seconds by default. |
+| `submux bench discovery [RUN [CHECKS]] [--json]` | [Compare two installed builds](delegation-discovery.md) with autonomous decisions on identical tasks. Omit both files to replay the published observations offline. |
+| `submux bench discovery --receipts [--json]` | Compare launch reply size with a simulated read-only adapter in this installation. No account or model required. |
+| `submux bench run swebench --study discovery --baseline DIR` | Run both automatic arms with the published 0.26.0 package in a trusted installation directory as the earlier build. Preview with `--dry-run`. |
 | `submux bench modules [RUN [CHECKS]] [--json]` | Compare [cross-module and small tasks](module-study.md) offline. Defaults to the bundled run and calibration. A new `bench run swebench --study modules` assigns 18 host runs with 900 seconds each by default. |
 | `submux bench modules --preflight --out FILE` | Run the official Docker checks on untouched source, complete fixes and each side of a split fix. Uses `SWEBENCH_PYTHON` or `python3`. No model calls. Use a new output path. |
 | `submux bench delegation [--json]` | Audit real host calls, workers, delivered changes and elapsed times in the bundled three-arm trials offline |
@@ -54,10 +57,24 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | Tool | Purpose |
 |---|---|
 | `submux_status` | Read `enabled`, `triggerMode`, `routing` (mode, unmatchedPolicy, strategy, hostRole, topModelsPerProvider, pruneInferiorEfforts, disabledBackends, preferredDecisionSkill), enabled rules, probed models, concurrency pool, active runs, and empirical telemetry summary |
-| `submux_run` | Submit a wave with `runs`, enqueue a new run, resume an existing `sessionId` or [steer an active run](#monitor-and-guide-long-work). It supports `profile`, `requestId`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
+| `submux_run` | Request an [optional parallel check](#optional-parallel-check), submit a wave with `runs`, enqueue a new run, resume an existing `sessionId` or [steer an active run](#monitor-and-guide-long-work). It supports `profile`, `requestId`, `batchId`, `async`, `waitMs`, `timeoutMs`, `permission`, caller overrides (`model`, `reasoningEffort`), and host-delegated classification hints (`taskScenario`, `taskComplexity`, `decisionConfidence`, `decisionSource`, `decisionReason`) |
 | `submux_wait` | Monitor progress with `watch`, wait for `runIds`, `planId` or `batchId`, or page through one result with `resultOffset` (`until: "all" \| "any"`, `waitMs`: `0` or `50..150000`); never acquires concurrency slots and never kills runs on caller cancellation |
 | `submux_cancel` | Atomically cancel a `queued` run (0 execution starts) or terminate a `running` run via process-group `SIGTERM` → grace → `SIGKILL` |
 | `submux_open_ui` | Open the SEP-1865 MCP App (`ui://submux/app.html`) in `aux_pane` or `global` sidebar view (accepts `{}`) |
+
+### Optional parallel check
+
+If you have a separate question someone can verify while you make progress, weigh coordination and review time against the value of that evidence. Keep simple or inseparable work local. Respect the user's assignment and any request to work alone. An explicit request for delegation uses a regular run and should surface any blocker.
+
+```json
+{"op":"assist","cwd":"<workspace>","prompt":"Trace which serializer handles empty input. Return paths and line numbers."}
+```
+
+Send this to `submux_run`. No plan, prior `submux_status` or follow-up explanation is required. The daemon starts a fresh read-only run asynchronously. Optional fields are `requestId`, `profile`, `targetPaths` and `timeoutMs`. The only allowed values for `permission` and `async` are `"read-only"` and `true`. Regular routing and permission checks still apply.
+
+- On acceptance, keep `run.runId`. Continue the main task, then call `submux_wait` on that ID and verify the evidence. A matching `requestId` can recover a retained receipt. Reusing that ID for a regular submission conflicts.
+- On `skipped: true`, no work started. `reason` is `explicit_required` or `capacity`. Continue locally. There is no automatic retry or fallback to a regular launch. The same request over `POST /api/runs` returns HTTP 409 with `ASSIST_SKIPPED` and `details.reason`. The MCP tool converts this specific response to a short skip receipt.
+- A disabled service, invalid request or unavailable backend still returns an error. A lost reply leaves acceptance uncertain. Follow the [retry guidance](#delegation-retries-and-follow-ups). Use regular runs for sessions, plans, writes, inline waits and steerable work.
 
 ### Optional host deadline
 

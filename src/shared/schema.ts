@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.26.0";
+export const SUBMUX_VERSION = "0.27.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -236,6 +236,7 @@ export const PlanRevisionTriggerSchema = z.enum(PLAN_REVISION_TRIGGERS);
 
 export const SUBMUX_ERROR_CODES = [
   "CONFIG_CONFLICT",
+  "ASSIST_SKIPPED",
   "SUBMUX_DISABLED",
   "PROFILE_NOT_FOUND",
   "PROFILE_DISABLED",
@@ -1159,7 +1160,7 @@ export const SteerRequestSchema = z.strictObject({
 export const EnqueueRunRequestSchema = z.strictObject({
   steerable: z.boolean().optional(),
   requestId: RequestIdSchema.optional(),
-  op: z.literal("run").optional(),
+  op: z.enum(["run", "assist"]).optional(),
   prompt: NonEmptyTrimmedString,
   cwd: NonEmptyTrimmedString,
   profile: ProfileIdSchema.optional(),
@@ -1185,6 +1186,16 @@ export const EnqueueRunRequestSchema = z.strictObject({
   decisionConfidence: z.number().min(0).max(1).optional(),
   decisionSource: NonEmptyTrimmedString.max(80).optional(),
   decisionReason: NonEmptyTrimmedString.max(300).optional()
+});
+
+// One optional, fresh investigation. No session, plan, writes, or synchronous wait.
+// Parse this at BOTH boundaries. HTTP clients do not necessarily go through MCP.
+export const AssistRequestSchema = EnqueueRunRequestSchema.pick({
+  prompt: true, cwd: true, requestId: true, targetPaths: true, profile: true, timeoutMs: true
+}).extend({
+  op: z.literal("assist"),
+  permission: z.literal("read-only").default("read-only"),
+  async: z.literal(true).default(true)
 });
 
 export const WaitRunsRequestSchema = z

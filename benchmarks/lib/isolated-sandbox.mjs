@@ -14,13 +14,12 @@ import { createDefaultConfig, KNOWN_BACKENDS } from "../../dist/shared/schema.js
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "../..");
-const CLI_ENTRY = path.join(REPO_ROOT, "dist", "cli", "index.js");
 
 // Record the actual build, including local edits that share the same release number.
-export function buildDigest() {
+export function buildDigest(packageRoot = REPO_ROOT) {
   const hash = createHash("sha256");
   for (const dir of ["dist", "plugins"]) {
-    const root = path.join(REPO_ROOT, dir);
+    const root = path.join(packageRoot, dir);
     for (const file of fs.readdirSync(root, { recursive: true }).sort()) {
       if (dir === "dist" && !file.endsWith(".js")) continue;
       const absolute = path.join(root, file);
@@ -141,6 +140,7 @@ export function createIsolatedSandbox({
   hostRole = "sub-full",
   maxConcurrent = 4,
   traceMcp = false,
+  pluginRoot = REPO_ROOT,
   catalog,
   macosKeychain = false,
   realHome = os.homedir()
@@ -158,14 +158,14 @@ export function createIsolatedSandbox({
       fs.mkdirSync(path.join(homeDir, "Library"));
       fs.symlinkSync(keychains, path.join(homeDir, "Library", "Keychains"), "dir");
     }
-    return configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp, catalog });
+    return configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp, catalog, pluginRoot });
   } catch (error) {
     fs.rmSync(homeDir, { recursive: true, force: true });
     throw error;
   }
 }
 
-function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp, catalog }) {
+function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realHome, traceMcp, catalog, pluginRoot }) {
 
   const inherited = ["PATH", "LANG", "LC_ALL", "TERM", "TMPDIR", "TMP", "TEMP", "SystemRoot",
     "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy",
@@ -225,11 +225,17 @@ function configureHome({ homeDir, mode, strategy, hostRole, maxConcurrent, realH
     fs.writeFileSync(path.join(submuxHome, "config.json"), JSON.stringify(cfg, null, 2));
 
     // Install ONLY the submux plugin into isolated Antigravity home
+    const entry = path.join(pluginRoot, "dist", "cli", "index.js");
     execFileSync(
       process.execPath,
-      [CLI_ENTRY, "init", "--target", "antigravity", "--local", "--home", homeDir],
+      [entry, "init", "--target", "antigravity", "--local", "--home", homeDir],
       { env, stdio: "pipe" }
     );
+    const file = path.join(homeDir, ".gemini/config/plugins/submux/mcp_config.json");
+    const binding = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers.submux;
+    if (binding.args.at(-1) !== "mcp" || fs.realpathSync(binding.args.at(-2)) !== fs.realpathSync(entry)) {
+      throw new Error("Plugin does not point to the requested CLI build.");
+    }
 
     env.SUBMUX_HOME = submuxHome;
     env.CODEX_HOME = codexHome;

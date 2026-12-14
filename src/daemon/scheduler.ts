@@ -223,6 +223,19 @@ export class RunScheduler {
     return this.running.size + this.queue.length;
   }
 
+  // Only for optional, new read-only work. Never displace queued turns or
+  // leave an opportunistic check waiting on a saturated backend.
+  public checkAssistCapacity(backend?: string): void {
+    if (this.config.triggerMode !== "auto") {
+      throw new SubmuxError("ASSIST_SKIPPED", "Automatic delegation is off.", 409, { reason: "explicit_required" });
+    }
+    const limit = backend && this.config.concurrency.backendLimits[backend];
+    if (this.queue.length || this.running.size >= this.config.concurrency.maxConcurrent ||
+        (backend && typeof limit === "number" && this.getBackendRunningCount(backend) >= limit)) {
+      throw new SubmuxError("ASSIST_SKIPPED", "No spare capacity.", 409, { reason: "capacity" });
+    }
+  }
+
   public subscribe(listener: (notification: SchedulerNotification) => void): () => void {
     this.listeners.add(listener);
     return () => {

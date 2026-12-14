@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.27.0
+
+- **Request a parallel check in one call.** When independent evidence is worth collecting, the host can send `op: "assist"`, `cwd` and `prompt` to `submux_run`. A short receipt lets the host keep working and verify the result later with `submux_wait`. No extra tool, mandatory preview or per-turn decision is required.
+- **Respect existing limits.** Optional checks are read-only. They skip in explicit mode, with queued work or without spare capacity. The host can work alone. Regular requests, routing defaults and write permissions are unchanged.
+- **Compare two releases on the same issues.** `submux bench discovery` replays twelve assignments offline, including tasks without workers. Use `--receipts` to measure the size of launch replies locally with a simulated worker. Smaller replies alone cannot establish better delivery.
+
 ## 0.26.0
 
 - **Compare delegation on different kinds of work.** Run `submux bench modules` offline to see when the host requested help, what the workers finished and whether the host delivered on time. The study pairs a cross-module issue with a small fix in each of Django, Sphinx and SymPy.
