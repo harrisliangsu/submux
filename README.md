@@ -68,6 +68,8 @@ Full multi-host setup (including generic stdio MCP clients): [docs/host-setup.md
 Run `submux bench study` to compare [on-time delivery across 12 repositories](docs/delegation-study.md) offline. The automatic arm includes tasks the host kept for itself.
 Run `submux bench cues` to check [delegation guidance and time reminders](docs/delegation-cues.md) separately on two issues.
 
+Use `submux bench modules` to compare [cross-module fixes with small tasks](docs/module-study.md) in Django, Sphinx and SymPy.
+
 Run `submux bench` to recompute [paired measurements](benchmarks/README.md) offline. Check delivery, timeouts, worker activity and token coverage together. `submux bench probes` measures local dispatch using simulated adapters. `submux bench delivery` exercises plans, file changes and compact receipts offline across seven adapters with scripted workers. Add `--with-explicit` to a live composite trial to see when an explicit request actually starts a worker. Use `submux bench delegation` to inspect the recorded trials offline.
 
 `submux bench granularity` checks delegation decisions and which files should stay together.

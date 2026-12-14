@@ -83,7 +83,7 @@ export function paired(rows, left, right) {
       ...group(metrics, key => costs(key, true)) } };
 }
 
-function summarize(label, rows) {
+export function summarize(label, rows) {
   return {
     label, tasks: rows.length, repositories: new Set(rows.map(r => r.repo)).size,
     arms: group(names, name => summarizeArm(rows.map(r => r[name]))),
@@ -99,23 +99,31 @@ function context({ buildSha256, config }) {
   return JSON.stringify([buildSha256, { ...config, protocol: shared }]);
 }
 
+export function studyRows(sample) {
+  const { config } = sample;
+  if (config.protocol?.revision !== "swebench-triples-v1") throw new Error("Expected a three-arm SWE-bench run.");
+  return report(sample).pairs.map(({ id, order, left, right, explicit }, j) => {
+    const raw = sample.pairs[j];
+    return {
+      id, repo: id.replace(/-\d+$/, "").replace("__", "/"), order: order.map(k => k === "treatment" ? "auto" : k),
+      control: arm(raw.control, left, config.timeoutMs),
+      auto: arm(raw.treatment, right, config.timeoutMs),
+      explicit: arm(raw.explicit, explicit, config.timeoutMs)
+    };
+  });
+}
+
 export function studyReport(samples, labels = []) {
   const seen = new Set();
   const cohorts = samples.map((sample, i) => {
     const { config, buildSha256, version, source } = sample;
     if (config.protocol?.cuePanel) throw new Error("Use bench cues A B to pair crossover conditions.");
-    if (config.protocol?.revision !== "swebench-triples-v1") throw new Error("Expected a three-arm SWE-bench run.");
-    const rows = report(sample).pairs.map(({ id, order, left, right, explicit }, j) => {
+    if (config.protocol?.moduleInputs) throw new Error("Use bench modules to keep task types separate.");
+    const rows = studyRows(sample);
+    for (const { id } of rows) {
       if (seen.has(id)) throw new Error("Duplicate issue across cohorts.");
       seen.add(id);
-      const raw = sample.pairs[j];
-      return {
-        id, repo: id.replace(/-\d+$/, "").replace("__", "/"), order: order.map(k => k === "treatment" ? "auto" : k),
-        control: arm(raw.control, left, config.timeoutMs),
-        auto: arm(raw.treatment, right, config.timeoutMs),
-        explicit: arm(raw.explicit, explicit, config.timeoutMs)
-      };
-    });
+    }
     return { ...summarize(labels[i] ?? "sample-" + (i + 1), rows), config, buildSha256, version, source, rows };
   });
   const rows = cohorts.flatMap(c => c.rows);

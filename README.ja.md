@@ -66,6 +66,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 `submux bench study` で [12 リポジトリの期限内の完了状況](docs/delegation-study.md)をオフラインで再集計できます。自動委任の集計にはホストが自分で処理した課題も含みます。
 `submux bench cues` では、2 件の課題で[委任の案内と残り時間の表示](docs/delegation-cues.md)を個別に検証できます。
 
+`submux bench modules` では、Django、Sphinx、SymPy で[複数のモジュールにまたがる修正と同じリポジトリの小さな課題](docs/module-study.md)を比較できます。
+
 `submux bench` で[ペア比較の結果](benchmarks/README.md)をオフラインで再集計し、期限内の完了数、タイムアウト、実際の委任、トークン記録の範囲を確認できます。`submux bench probes` は低速なバックエンドを模擬してローカルでの振り分け時間を測ります。`submux bench delivery` はスクリプトでワーカーを模擬し、計画、ファイルの変更、簡略化された実行結果をオフラインで検証します。 実際の複合タスク評価に `--with-explicit` を追加すると、ホスト単独・自動委任・明示的な委任依頼でワーカーが起動したかを確認できます。 実測結果は `submux bench delegation` でオフライン集計できます。
 
 `submux bench granularity` は委任の判断と、まとめて扱うファイルの組み合わせを検証します。

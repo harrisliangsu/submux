@@ -66,6 +66,8 @@ MCP만 연결하려면 `--no-skill`을, 변경 사항을 미리 보려면 `--dry
 `submux bench study`로 [저장소 12개의 기한 내 완료 결과](docs/delegation-study.md)를 오프라인에서 다시 계산할 수 있습니다. 자동 위임 그룹에는 호스트가 직접 처리한 작업도 포함됩니다.
 `submux bench cues`로 실제 이슈 두 건에서 [위임 안내와 남은 시간 표시](docs/delegation-cues.md)의 영향을 각각 확인할 수 있습니다.
 
+`submux bench modules`로 Django, Sphinx, SymPy에서 [여러 모듈에 걸친 수정과 같은 저장소의 작은 작업](docs/module-study.md)을 비교할 수 있습니다.
+
 `submux bench`로 [쌍별 평가](benchmarks/README.md)를 오프라인에서 다시 계산하고 기한 내 완료, 시간 초과, 실제 위임과 사용량 기록 범위를 확인하세요. `submux bench probes`는 느린 백엔드를 모의해 로컬 작업 배정 시간을 측정합니다. `submux bench delivery`는 스크립트로 작업자를 모의하여 계획, 파일 변경 및 요약된 실행 결과를 오프라인으로 검증합니다. 실제 복합 작업 평가에 `--with-explicit`을 추가하면 호스트 단독 실행, 자동 위임, 명시적 위임 요청에서 워커가 시작되었는지 비교할 수 있습니다. `submux bench delegation`으로 실측 결과를 오프라인에서 다시 계산할 수 있습니다.
 
 `submux bench granularity`은 위임 판단과 함께 처리할 파일 묶음을 검증합니다.

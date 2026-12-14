@@ -25,6 +25,7 @@ const arm = z.object({
   hostOutcome: z.enum(["timeout", "answered", "empty", "launch_error", "no_activity", "interrupted"]).optional(),
   mcpStages: z.object(Object.fromEntries(stages.map(k =>
     [k, ["deadline", "budget"].includes(k) ? count.optional() : count]))).nullish(),
+  moduleTests: z.object({ passed: z.array(hash), failed: z.array(hash) }).nullish(),
   writes: z.object({ sourceFiles: count, testFiles: count, testsOk: z.boolean(), testsPassed: count.nullable() }).nullish(),
   usageIncomplete: z.boolean().nullable(), retryMs: count, retries: count,
   delegatedRunCount: count, hostTokens: tokens, childTokens: z.array(child),
@@ -45,6 +46,7 @@ const runtime = z.object({
   node: version, agy: version.nullable(), codex: version.nullable(),
   catalogSha256: hash.nullable(), catalogPinned: z.literal(true).optional(),
   cuePanel: z.enum(["a", "b"]).optional(),
+  moduleInputs: z.array(z.tuple([hash, hash])).optional(),
   allowSubmuxTools: z.boolean().optional(), macosKeychain: z.boolean(), empiricalCalibration: z.literal(false),
   ids: z.array(task), datasetSha256: hash.optional(), harnessVersion: version.optional()
 });
@@ -85,7 +87,7 @@ function project(entry, suite, official, id, archived = false) {
   return {
     wallMs: entry.wallMs, timedOut: entry.timedOut, hostCompleted: entry.hostCompleted ?? null,
     agentTurns: entry.agentTurns ?? null, hostToolCalls: entry.hostToolCalls ?? null,
-    hostOutcome: entry.hostOutcome, mcpStages: entry.mcpStages, writes: entry.writes,
+    hostOutcome: entry.hostOutcome, mcpStages: entry.mcpStages, moduleTests: entry.moduleTests, writes: entry.writes,
     toolEvents: entry.toolEvents ?? null, workspaceChanged: entry.workspaceChanged ?? null,
     usageIncomplete: entry.usageIncomplete ?? null, retryMs: entry.retryMs ?? 0, retries: entry.zeroTokenRetries ?? 0,
     delegatedRunCount: entry.delegatedRunCount,
@@ -112,6 +114,10 @@ function validate(input) {
   }
   const three = record.format === "submux.bench.v2";
   const study = config.protocol?.revision === "swebench-triples-v1";
+  const moduleInputs = config.protocol?.moduleInputs;
+  if (moduleInputs && (!study || config.protocol.cuePanel || moduleInputs.length < ids.length)) {
+    throw new Error("Inconsistent module trial inputs.");
+  }
   if ((three && !config.protocol) || (suite === "swebench" && three !== study)) {
     throw new Error("A three-arm sample needs the matching protocol.");
   }
@@ -129,6 +135,7 @@ function validate(input) {
     }
     for (const name of expected) {
       const a = row[name];
+      if (!!moduleInputs !== (a.moduleTests !== undefined)) throw new Error("Missing or unexpected module checks.");
       if (three && (a.retries || !a.hostOutcome || (name === "control" && a.mcpStages != null) ||
           a.timedOut !== (a.hostOutcome === "timeout") ||
           a.hostCompleted !== ["empty", "answered"].includes(a.hostOutcome))) {

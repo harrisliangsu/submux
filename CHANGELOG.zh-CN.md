@@ -4,6 +4,12 @@
 
 本文件是**简体中文**更新说明来源；英文版本位于 [CHANGELOG.md](CHANGELOG.md)。发版时由 [scripts/release-notes.mjs](scripts/release-notes.mjs) 按中文在前、英文在后自动拼装 GitHub Release 页面。打版本 tag **之前**请同步更新中英文两份日志。
 
+## 0.26.0
+
+- **比较不同任务的委派和交付。** 用 `submux bench modules` 离线查看主 Agent 何时求助、子任务是否完成、主 Agent 是否按时交付。Django、Sphinx 和 SymPy 各有一道跨模块题和一道同仓小题。
+- **验证任务能否分开验收。** 用 `submux bench modules --preflight --out checks.json` 在 Docker 中分别测试原始代码、完整修复和局部修复，无需调用模型。报告单列需要联合验证的任务。
+- **复现实验。** 用 `submux bench run swebench --study modules --dry-run` 预览 18 次宿主运行。三组时间预算一致，未委派、超时和判分缺失都保留。评测以外的宿主提示词和默认路由保持不变。
+
 ## 0.25.0
 
 - **自主决定是否委派。** 精简 Antigravity 插件规则，补充独立复现、排查和审查的例子。主 Agent 仍可自己完成任务。

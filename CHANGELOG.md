@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.26.0
+
+- **Compare delegation on different kinds of work.** Run `submux bench modules` offline to see when the host requested help, what the workers finished and whether the host delivered on time. The study pairs a cross-module issue with a small fix in each of Django, Sphinx and SymPy.
+- **Verify the task design.** Use `submux bench modules --preflight --out checks.json` to run official Docker tests on the original sources, full fixes and partial fixes without calling a model. The report separates independently testable changes from work requiring integration.
+- **Repeat the trial.** Preview all 18 host assignments with `submux bench run swebench --study modules --dry-run`. The three arms share a time budget and preserve non-use, timeouts and missing grades. This release leaves host prompts and routing defaults outside the benchmark unchanged.
+
 ## 0.25.0
 
 - **Keep delegation optional.** The shorter Antigravity rule gives examples of useful independent checks. The host still chooses what to do and when to ask for help.

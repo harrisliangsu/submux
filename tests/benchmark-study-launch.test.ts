@@ -34,7 +34,7 @@ if (args[0] === "cp") fs.writeFileSync(args[2] + "/example.py", marker("drift") 
 `);
     stub("python3", `
 if (args.length === 2) console.log("5.0.2");
-else if (args.length === 5) emit([{instance_id:"psf__requests-1142",repo:"psf/requests",stratum:"S1_localized",
+else if (args.length === 6 && args[5] === "") emit([{instance_id:"psf__requests-1142",repo:"psf/requests",stratum:"S1_localized",
   image:"example",base_commit:"0".repeat(40),problem_statement:"Example issue",gold_files:1,gold_changed_lines:1}]);
 else {
   const file = args[5] + "/" + args[3] + ".json";

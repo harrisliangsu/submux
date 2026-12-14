@@ -2,13 +2,14 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.25.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.26.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
 | Do the published numbers add up? | `submux bench` | Rescore bundled observations using fixed rates |
 | Does offering delegation improve delivery? | `submux bench study` | [Real issues in 12 repositories](../docs/delegation-study.md), including non-use, timeouts and usage coverage |
 | Does the host notice an opportunity or leave time for verification? | `submux bench cues` | [Two separate paired comparisons](../docs/delegation-cues.md) |
+| Do independently testable changes lead to delegation? | `submux bench modules` | [Cross-module and local pairs](../docs/module-study.md) with official tests for each part |
 | Does a local report agree? | `submux bench report run.json` | Recompute from task rows, ignoring aggregate claims |
 | Can I share my measurements? | `submux bench export run.json --out public.json` | Keep public task IDs, numeric observations, known model labels, versions and fingerprints. Inspect before sharing. |
 | Did a build change the result? | `submux bench compare before.json after.json --json` | Compare treatment arms by task and show how much the control changed |
@@ -292,7 +293,7 @@ Select tasks with `--tasks C1,C2,C3`. Override `--host-model`, `--host-role`, `-
 
 ### SWE-bench Verified
 
-For the three-arm study, follow the [fixed two-cohort protocol](../docs/delegation-study.md). The older commands below select a two-arm sample.
+For the three-arm study, follow the [fixed two-cohort protocol](../docs/delegation-study.md). For three cross-module tasks and their local controls, use the [module study](../docs/module-study.md) with its own Docker preflight and separate report. The older commands below select a two-arm sample.
 
 Use Docker with enough room for evaluation images and a Python environment with `swebench==5.0.2` and dataset access. Set `SWEBENCH_PYTHON` to the interpreter or use `--python`. Selection may download the dataset. The same seed and fixed dataset select the same strata. Use `--instances` with comma-separated IDs to replay specific cases. Generation runs locally against a snapshot copied from the image. The official harness grades patches in Docker.
 
