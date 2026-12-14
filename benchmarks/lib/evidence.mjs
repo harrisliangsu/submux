@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { stages } from "./mcp-observer.mjs";
-import { discoveryBaseline, discoveryOrder } from "./module-cases.mjs";
+import { discoveryBaseline, discoveryOrder, finishBaseline, finishPins } from "./module-cases.mjs";
 import { armOrder, arms } from "./repository-study.mjs";
 import { AUTO_ROUTING_STRATEGIES, HOST_ROLES, PermissionLevelSchema, RUN_STATUSES } from "../../dist/shared/schema.js";
 import { resolveModelPricing } from "./isolated-sandbox.mjs";
@@ -27,6 +27,8 @@ const arm = z.object({
   mcpStages: z.object(Object.fromEntries(stages.map(k =>
     [k, ["deadline", "budget", "assist", "assist_skipped"].includes(k) ? count.optional() : count]))).nullish(),
   moduleTests: z.object({ passed: z.array(hash), failed: z.array(hash) }).nullish(),
+  finish: z.object({ afterLastToolMs: count.nullable(), afterEditToolMs: count.nullable(),
+    toolsAfterEdit: count.nullable() }).optional(),
   writes: z.object({ sourceFiles: count, testFiles: count, testsOk: z.boolean(), testsPassed: count.nullable() }).nullish(),
   usageIncomplete: z.boolean().nullable(), retryMs: count, retries: count,
   delegatedRunCount: count, hostTokens: tokens, childTokens: z.array(child),
@@ -42,8 +44,9 @@ const pair = z.object({
   control: arm, treatment: arm, explicit: arm.optional()
 });
 const runtime = z.object({
-  revision: z.enum(["composite-api-v2", "swebench-verified-v1", "swebench-triples-v1", "swebench-discovery-v1"]), harnessSha256: hash,
-  baseline: z.object({ version: z.literal(discoveryBaseline.version), buildSha256: z.literal(discoveryBaseline.buildSha256) }).optional(),
+  revision: z.enum(["composite-api-v2", "swebench-verified-v1", "swebench-triples-v1", "swebench-discovery-v1", "swebench-finish-v1"]),
+  harnessSha256: hash,
+  baseline: z.object({ version, buildSha256: hash }).optional(),
   platform: z.enum(["darwin", "linux", "win32"]), arch: z.enum(["arm64", "x64", "arm", "ia32", "riscv64"]),
   node: version, agy: version.nullable(), codex: version.nullable(),
   catalogSha256: hash.nullable(), catalogPinned: z.literal(true).optional(),
@@ -90,6 +93,7 @@ function project(entry, suite, official, id, archived = false) {
     wallMs: entry.wallMs, timedOut: entry.timedOut, hostCompleted: entry.hostCompleted ?? null,
     agentTurns: entry.agentTurns ?? null, hostToolCalls: entry.hostToolCalls ?? null,
     hostOutcome: entry.hostOutcome, mcpStages: entry.mcpStages, moduleTests: entry.moduleTests, writes: entry.writes,
+    finish: entry.finish,
     toolEvents: entry.toolEvents ?? null, workspaceChanged: entry.workspaceChanged ?? null,
     usageIncomplete: entry.usageIncomplete ?? null, retryMs: entry.retryMs ?? 0, retries: entry.zeroTokenRetries ?? 0,
     delegatedRunCount: entry.delegatedRunCount,
@@ -116,11 +120,16 @@ function validate(input) {
   }
   const three = record.format === "submux.bench.v2";
   const study = config.protocol?.revision === "swebench-triples-v1";
-  const discovery = config.protocol?.revision === "swebench-discovery-v1";
+  const finish = config.protocol?.revision === "swebench-finish-v1";
+  const discovery = finish || config.protocol?.revision === "swebench-discovery-v1";
+  const previous = finish ? finishBaseline : discoveryBaseline;
+  if (finish && !same(ids, Object.keys(finishPins).slice(0, ids.length))) throw new Error("Unexpected finish cases.");
   const moduleInputs = config.protocol?.moduleInputs;
   if (discovery !== !!config.protocol?.baseline || (discovery && (!moduleInputs || !config.protocol.catalogPinned ||
       typeof config.protocol.allowSubmuxTools !== "boolean" || !record.version ||
-      record.buildSha256 === discoveryBaseline.buildSha256))) throw new Error("Invalid discovery comparison.");
+      !same(config.protocol.baseline, previous) || record.buildSha256 === previous.buildSha256))) {
+    throw new Error("Invalid discovery comparison.");
+  }
   if (moduleInputs && (!(study || discovery) || config.protocol.cuePanel || moduleInputs.length < ids.length)) {
     throw new Error("Inconsistent module trial inputs.");
   }
@@ -142,11 +151,18 @@ function validate(input) {
     }
     for (const name of expected) {
       const a = row[name];
+      const f = a.finish;
+      if (!!f !== finish || (f && (f.afterLastToolMs > a.wallMs || f.afterEditToolMs > a.wallMs ||
+          (f.afterEditToolMs == null) !== (f.toolsAfterEdit == null) ||
+          (f.afterEditToolMs != null && (f.afterLastToolMs == null || f.afterLastToolMs > f.afterEditToolMs ||
+            f.toolsAfterEdit >= a.hostToolCalls))))) {
+        throw new Error("Invalid finish timing.");
+      }
       if (!!moduleInputs !== (a.moduleTests !== undefined)) throw new Error("Missing or unexpected module checks.");
       if (discovery && a.mcpStages) {
         const { assist, assist_skipped, submit } = a.mcpStages;
         if (assist == null || assist_skipped == null || assist > submit || assist_skipped > assist ||
-            (name === "control" && assist)) throw new Error("Inconsistent discovery observations.");
+            (!finish && name === "control" && assist)) throw new Error("Inconsistent discovery observations.");
       }
       if ((three || discovery) && (a.retries || !a.hostOutcome || (!discovery && name === "control" && a.mcpStages != null) ||
           a.timedOut !== (a.hostOutcome === "timeout") ||

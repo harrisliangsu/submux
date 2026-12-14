@@ -4,6 +4,12 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.28.0
+
+- **Coordinate independent checks.** The host can start an `assist` early when it has substantial work to do in parallel. The worker gets a short request for focused evidence. The host decides whether to delegate, what to verify and when to finish.
+- **Collect results with less repetition.** `submux_wait` keeps the evidence, pages, errors, next action and usage for optional checks while omitting the original prompt and routing details. In a fixed short-output test, median launch plus collection size fell from 2,312 to 784 bytes. Ordinary runs keep their existing format.
+- **Trace waiting and delivery.** `submux bench parallel` replays twelve investigations offline and reports worker time, waits and time after pickup. Two separate rounds of repairs distinguish passing patches from timely delivery. Total investigation time fell 10.9%, with a 1.5% slowdown on Sphinx. Each build delivered one of four repair attempts.
+
 ## 0.27.0
 
 - **Request a parallel check in one call.** When independent evidence is worth collecting, the host can send `op: "assist"`, `cwd` and `prompt` to `submux_run`. A short receipt lets the host keep working and verify the result later with `submux_wait`. No extra tool, mandatory preview or per-turn decision is required.

@@ -2,15 +2,16 @@
 
 ## Recompute a result in one command
 
-With Node.js 22 or later, run `npx -y submux@0.27.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
+With Node.js 22 or later, run `npx -y submux@0.28.0 bench` or `submux bench` after installing the package. Once installed, recomputation uses local data only. Python, Docker, model credentials and the user's daemon are unnecessary. `submux bench --json` returns an array of reports with per-task results.
 
 | Question | Command | What it tests |
 |---|---|---|
 | Do the published numbers add up? | `submux bench` | Rescore bundled observations using fixed rates |
 | Does offering delegation improve delivery? | `submux bench study` | [Real issues in 12 repositories](../docs/delegation-study.md), including non-use, timeouts and usage coverage |
 | Does the host notice an opportunity or leave time for verification? | `submux bench cues` | [Two separate paired comparisons](../docs/delegation-cues.md) |
+| When does the host wait, and does a passing patch arrive on time? | `submux bench parallel` | [Twelve investigations and two rounds of repairs](../docs/parallel-finish.md) |
 | Does a shorter way to request help improve delivery? | `submux bench discovery` | [Automatic use with two installed builds](../docs/delegation-discovery.md) |
-| How large are the launch receipts? | `submux bench discovery --receipts` | Current build using a simulated worker, no model calls |
+| How large are launch and collection replies? | `submux bench discovery --receipts` | Current build using a simulated worker, no model calls |
 | Do independently testable changes lead to delegation? | `submux bench modules` | [Cross-module and local pairs](../docs/module-study.md) with official tests for each part |
 | Does a local report agree? | `submux bench report run.json` | Recompute from task rows, ignoring aggregate claims |
 | Can I share my measurements? | `submux bench export run.json --out public.json` | Keep public task IDs, numeric observations, known model labels, versions and fingerprints. Inspect before sharing. |

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.27.0";
+export const SUBMUX_VERSION = "0.28.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -1074,6 +1074,7 @@ export const SyncPlanRequestSchema = z
 
 export const RunRecordSchema = z.object({
   runId: NonEmptyTrimmedString,
+  assist: z.literal(true).optional(),
   requestFingerprint: z.object({ key: z.string(), payload: z.string() }).optional(),
   backendInstance: z.string().optional(),
   sessionId: NonEmptyTrimmedString,

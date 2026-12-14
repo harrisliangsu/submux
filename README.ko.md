@@ -70,6 +70,8 @@ MCP만 연결하려면 `--no-skill`을, 변경 사항을 미리 보려면 `--dry
 
 `submux bench discovery`로 [같은 과제에서 두 버전의 결과](docs/delegation-discovery.md)를 비교하세요. 두 버전 모두 호스트가 위임 여부를 결정합니다. `--receipts`를 추가하면 모델 호출 없이 응답 크기를 측정할 수 있습니다.
 
+`submux bench parallel`로 [위임 후 걸린 시간](docs/parallel-finish.md)을 다시 계산할 수 있습니다. 대기 시간과 결과 수신 후 마무리 시간, 테스트를 통과한 패치에 대해 기한 내에 답변했는지 확인하세요.
+
 `submux bench`로 [쌍별 평가](benchmarks/README.md)를 오프라인에서 다시 계산하고 기한 내 완료, 시간 초과, 실제 위임과 사용량 기록 범위를 확인하세요. `submux bench probes`는 느린 백엔드를 모의해 로컬 작업 배정 시간을 측정합니다. `submux bench delivery`는 스크립트로 작업자를 모의하여 계획, 파일 변경 및 요약된 실행 결과를 오프라인으로 검증합니다. 실제 복합 작업 평가에 `--with-explicit`을 추가하면 호스트 단독 실행, 자동 위임, 명시적 위임 요청에서 워커가 시작되었는지 비교할 수 있습니다. `submux bench delegation`으로 실측 결과를 오프라인에서 다시 계산할 수 있습니다.
 
 `submux bench granularity`은 위임 판단과 함께 처리할 파일 묶음을 검증합니다.

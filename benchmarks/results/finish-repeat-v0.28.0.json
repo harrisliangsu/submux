@@ -1,0 +1,296 @@
+{
+  "format": "submux.bench.v1",
+  "suite": "swebench",
+  "source": "run",
+  "version": "0.28.0",
+  "buildSha256": "57c9f6a33fd9292360b709a33691a54b6d722df398fc0b77a6c75efabf2b4eba",
+  "config": {
+    "host": "gemini-4-neon-high",
+    "hostSha256": "1d2762acc6d314427fa87f714ff02744371cc4247643e1ba8400e5fa6557e644",
+    "backend": "codex-only",
+    "timeoutMs": 900000,
+    "strategy": "balanced",
+    "hostRole": "sub-full",
+    "maxConcurrent": 4,
+    "seed": 20261214,
+    "protocol": {
+      "revision": "swebench-finish-v1",
+      "harnessSha256": "fa7ff81ac19bc993927187c669398c6b9d99774870b9874e6e0704cb3d4246be",
+      "baseline": {
+        "version": "0.27.0",
+        "buildSha256": "dbdff5bbfc0812ccdd5a568c3e5e1db9840cec60781073d3126be79535dacc53"
+      },
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "22.24.0",
+      "agy": "1.5.30",
+      "codex": "0.177.4",
+      "catalogSha256": "5fe3ca5538d28ee9cc841aad64cfd470f723728019137764403382847a5d6602",
+      "catalogPinned": true,
+      "moduleInputs": [
+        [
+          "7d1179fe5a6a26c54c163617df88820365178e66ae74d95505c93586deaf7b27",
+          "010d231b9ad23cca12d162a5ae8403414f4b7377c59bc22628f98aa7ad8eeb75"
+        ],
+        [
+          "a727a484adfbad40fecad3e54fcab9662064b0aa7a6ee6fdb1f2f3481afb5b44",
+          "9ab028f6205f70e8513d29a21f7eeb1c3187bc745c69399b4377c459ddefdc47"
+        ]
+      ],
+      "allowSubmuxTools": true,
+      "macosKeychain": true,
+      "empiricalCalibration": false,
+      "ids": [
+        "sphinx-doc__sphinx-9461",
+        "sphinx-doc__sphinx-7889"
+      ],
+      "datasetSha256": "4c112da3b474cee3d49e5fd7dde9bc4ac07aae912eced0476b50c2d20bb07636",
+      "harnessVersion": "5.0.2"
+    }
+  },
+  "pairs": [
+    {
+      "id": "sphinx-doc__sphinx-9461",
+      "order": [
+        "control",
+        "treatment"
+      ],
+      "tree": "0c15a99fbe045b17bde693cd6b56d17670202b66",
+      "imageId": "sha256:5927ba1f035f87117341343035f83150ab5a57fbdbaf49db13a36b809baaa8c7",
+      "control": {
+        "wallMs": 900048,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 45,
+        "hostToolCalls": 63,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 0,
+          "assist_skipped": 0
+        },
+        "moduleTests": null,
+        "finish": {
+          "afterLastToolMs": 34550,
+          "afterEditToolMs": null,
+          "toolsAfterEdit": null
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          203408,
+          3533455,
+          65360
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 900060,
+        "timedOut": true,
+        "hostCompleted": false,
+        "agentTurns": 66,
+        "hostToolCalls": 80,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "timeout",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 0,
+          "assist_skipped": 0
+        },
+        "moduleTests": null,
+        "finish": {
+          "afterLastToolMs": 9212,
+          "afterEditToolMs": null,
+          "toolsAfterEdit": null
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          251115,
+          6693136,
+          85323
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      }
+    },
+    {
+      "id": "sphinx-doc__sphinx-7889",
+      "order": [
+        "treatment",
+        "control"
+      ],
+      "tree": "54be6a9e48837c01ff79c00dc8832a908d7fb03e",
+      "imageId": "sha256:57a4cf422e77ed0fa7993c550ce5f7e36e40b455ca8842baa9974ae0b9aeeed3",
+      "control": {
+        "wallMs": 784007,
+        "timedOut": false,
+        "hostCompleted": false,
+        "agentTurns": 45,
+        "hostToolCalls": 45,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "interrupted",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 0,
+          "assist_skipped": 0
+        },
+        "moduleTests": null,
+        "finish": {
+          "afterLastToolMs": 1162,
+          "afterEditToolMs": null,
+          "toolsAfterEdit": null
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          168165,
+          2252086,
+          86191
+        ],
+        "childTokens": [],
+        "resolved": false,
+        "patchBytes": 0,
+        "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "graderError": false
+      },
+      "treatment": {
+        "wallMs": 735692,
+        "timedOut": false,
+        "hostCompleted": true,
+        "agentTurns": 44,
+        "hostToolCalls": 49,
+        "workspaceChanged": null,
+        "toolEvents": {
+          "status": 0,
+          "run": 0,
+          "wait": 0,
+          "cancel": 0,
+          "failed": 0,
+          "unnamed": 0,
+          "deniedActions": 0,
+          "submuxDenied": 0
+        },
+        "hostOutcome": "answered",
+        "mcpStages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 0,
+          "wait": 0,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 0,
+          "assist_skipped": 0
+        },
+        "moduleTests": {
+          "passed": [
+            "87e62fae000a5e214c299c80cc67ebae55657da45bf72ef64520a7f1938c8f12"
+          ],
+          "failed": []
+        },
+        "finish": {
+          "afterLastToolMs": 10562,
+          "afterEditToolMs": 27732,
+          "toolsAfterEdit": 2
+        },
+        "usageIncomplete": false,
+        "retryMs": 0,
+        "retries": 0,
+        "delegatedRunCount": 0,
+        "hostTokens": [
+          165442,
+          2726647,
+          82884
+        ],
+        "childTokens": [],
+        "resolved": true,
+        "patchBytes": 2582,
+        "patchSha256": "6abddb8f794a8b731604587d5dd37433f816d59d8aafbd6b224052b3b2ad0db1",
+        "graderError": false
+      }
+    }
+  ]
+}
