@@ -2,6 +2,7 @@
 // Paired SWE-bench Verified runs with isolated CLI settings and Docker scoring.
 // Generation runs on the host. See benchmarks/README.md for the trust boundary.
 import { loadPairs, patchDigest, writePredictions } from "./lib/saved-pairs.mjs";
+import { modulePins, modulePrompt, readModuleTests } from "./lib/module-cases.mjs";
 import { armOrder, arms, cueCondition, cueIssues, holdout, promptFor, repositoryStudy } from "./lib/repository-study.mjs";
 import { observations, protocol, readCatalog, validateOptions, writeReport } from "./lib/protocol.mjs";
 import { SUBMUX_VERSION } from "../dist/shared/schema.js";
@@ -51,7 +52,11 @@ function parseArgs(argv) {
       if (opts.study) throw new Error("Select one study cohort.");
       opts.study = repositoryStudy;
       if (argv[i + 1] === "holdout") { opts.study = holdout; i++; }
-      if (["cues-a", "cues-b"].includes(argv[i + 1])) {
+      else if (argv[i + 1] === "modules") {
+        opts.study = modulePins;
+        opts.moduleStudy = true;
+        i++;
+      } else if (["cues-a", "cues-b"].includes(argv[i + 1])) {
         opts.study = cueIssues;
         opts.cuePanel = argv[++i].slice(-1);
       }
@@ -76,9 +81,9 @@ function parseArgs(argv) {
       throw new Error("--study uses a fixed sample. Use --with-explicit for custom selections.");
     }
     opts.instances = Object.keys(opts.study);
-    opts.seed = opts.cuePanel ? 20261214 : 20261213;
+    opts.seed = opts.cuePanel || opts.moduleStudy ? 20261214 : 20261213;
     opts.withExplicit = true;
-    if (!argv.includes("--timeout-ms")) opts.timeoutMs = opts.cuePanel ? 900000 : 300000;
+    if (!argv.includes("--timeout-ms")) opts.timeoutMs = opts.cuePanel || opts.moduleStudy ? 900000 : 300000;
   }
   return opts;
 }
@@ -87,9 +92,9 @@ function parseArgs(argv) {
  * Loads `SWE-bench/SWE-bench_Verified` and deterministically selects `N` stratified instances
  * using fixed `seed` in Python.
  */
-function selectStratifiedInstances({ pythonBin, seed, count, explicitIds }) {
+function selectStratifiedInstances({ pythonBin, seed, count, explicitIds, moduleStudy }) {
   const pyScript = `
-import json, random, re, sys
+import hashlib, json, random, re, sys
 from datasets import load_dataset
 
 seed = int(sys.argv[1])
@@ -136,6 +141,8 @@ for item in ds:
         "gold_files": n_files,
         "gold_changed_lines": n_lines,
         "stratum": stratum,
+        **({key + "Sha256": hashlib.sha256(item[key].encode()).hexdigest()
+            for key in ["patch", "test_patch"]} if sys.argv[4] == "modules" else {}),
     })
 
 if explicit:
@@ -184,7 +191,7 @@ print(json.dumps(selected))
 
   const out = execFileSync(
     pythonBin,
-    ["-c", pyScript, String(seed), String(count), JSON.stringify(explicitIds ?? null)],
+    ["-c", pyScript, String(seed), String(count), JSON.stringify(explicitIds ?? null), moduleStudy ? "modules" : ""],
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 120_000 }
   );
   return JSON.parse(out.trim());
@@ -198,7 +205,7 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function ensureInstanceDockerImage(instance) {
+export function ensureInstanceDockerImage(instance) {
   const rawImage = instance.image || "";
   const arm64Image =
     process.arch === "arm64" && rawImage.includes(".x86_64.")
@@ -366,7 +373,7 @@ function buildSweBenchPrompt(instance) {
 /**
  * Invokes official `swebench.harness.run_evaluation` in Docker on a predictions JSONL file.
  */
-function runOfficialSweBenchGrading({ pythonBin, predictionsPath, instanceIds, runId, evalDir }) {
+export function runOfficialSweBenchGrading({ pythonBin, predictionsPath, instanceIds, runId, evalDir }) {
   fs.mkdirSync(evalDir, { recursive: true });
   const pyEval = `
 import json, sys
@@ -463,9 +470,19 @@ function summarizeSweArm(armRows, officialReport) {
   };
 }
 
-function harnessVersion(pythonBin) {
+export function harnessVersion(pythonBin) {
   return execFileSync(pythonBin, ["-c", "from importlib.metadata import version; print(version('swebench'))"],
     { encoding: "utf8", timeout: 15000 }).trim();
+}
+
+function recordGrades(tasks, arm, report, evalDir, runId, moduleStudy) {
+  const resolved = new Set(report.resolved_ids);
+  for (const row of tasks) {
+    row[arm].resolved = resolved.has(row.instanceId);
+    if (moduleStudy) {
+      row[arm].moduleTests = readModuleTests(evalDir, runId, "agy_" + arm, row.instanceId);
+    }
+  }
 }
 
 function gradeSaved(opts) {
@@ -479,6 +496,22 @@ function gradeSaved(opts) {
   if (original?.protocol) {
     gradedConfig.protocol = { ...original.protocol, ids: instanceIds, harnessVersion: harnessVersion(opts.pythonBin) };
   }
+  if (gradedConfig.protocol?.moduleInputs) {
+    const fixed = selectStratifiedInstances({ pythonBin: opts.pythonBin, explicitIds: instanceIds,
+      moduleStudy: true, seed: original.seed, count: instanceIds.length });
+    if (fixed.length !== tasks.length) throw new Error("Missing module case for regrading.");
+    for (const [i, row] of tasks.entries()) {
+      const check = fixed[i], [source, tests] = gradedConfig.protocol.moduleInputs[i];
+      if (check.instance_id !== row.instanceId || check.base_commit !== modulePins[row.instanceId] ||
+          source !== check.patchSha256 || tests !== check.test_patchSha256) {
+        throw new Error("Module reference or tests changed before regrading.");
+      }
+      const { image } = ensureInstanceDockerImage(check);
+      const imageId = execFileSync("docker", ["image", "inspect", "--format", "{{.Id}}", image],
+        { encoding: "utf8" }).trim();
+      if (row.imageId !== imageId) throw new Error("Module image changed before regrading.");
+    }
+  }
   const evalDir = fs.mkdtempSync(path.join(os.tmpdir(), "submux-regrade-"));
   const summary = {};
   for (const arm of arms.slice(0, gradedConfig.withExplicit ? 3 : 2)) {
@@ -487,8 +520,7 @@ function gradeSaved(opts) {
     const report = runOfficialSweBenchGrading({
       pythonBin: opts.pythonBin, predictionsPath, instanceIds, runId: "regrade_" + arm, evalDir
     });
-    const resolved = new Set(report.resolved_ids);
-    for (const row of tasks) row[arm].resolved = resolved.has(row.instanceId);
+    recordGrades(tasks, arm, report, evalDir, "regrade_" + arm, gradedConfig.protocol?.moduleInputs);
     summary[arm] = summarizeSweArm(tasks.map(row => row[arm]), report);
   }
   const out = opts.out + ".regrade.json";
@@ -515,7 +547,7 @@ export async function main(argv) {
     pythonBin: opts.pythonBin,
     seed: opts.seed,
     count: opts.count,
-    explicitIds: opts.instances
+    explicitIds: opts.instances, moduleStudy: opts.moduleStudy
   });
 
   if (instances.length !== (opts.instances?.length ?? opts.count) || !instances.length) {
@@ -532,6 +564,7 @@ export async function main(argv) {
   console.log(`Host Model (pinned identically): ${opts.hostModel}`);
   for (const [index, inst] of instances.entries()) {
     console.log(" ", armOrder(index, opts.withExplicit).join(" -> "));
+    if (opts.moduleStudy) console.log(" ", modulePrompt(inst.instance_id, "").trim());
     if (opts.cuePanel) console.log(cueCondition(opts.cuePanel, inst.instance_id, "treatment").candidate
       ? "  Auto: short rule. Explicit: original rule with host clock."
       : "  Original rule, no clock.");
@@ -556,6 +589,7 @@ export async function main(argv) {
   // Only its digest enters the report. Keep absence stable too.
   const catalog = opts.withExplicit ? readCatalog() : undefined;
   const measurement = { ...protocol("swebench", opts, instances.map(i => i.instance_id), catalog),
+    ...(opts.moduleStudy ? { moduleInputs: instances.map(i => [i.patchSha256, i.test_patchSha256]) } : {}),
     datasetSha256: patchDigest(JSON.stringify(instances)), harnessVersion: harnessVersion(opts.pythonBin) };
   const settings = { protocol: measurement, submuxVersion: SUBMUX_VERSION, buildSha256, seed: opts.seed,
     withExplicit: !!opts.withExplicit,
@@ -593,7 +627,8 @@ export async function main(argv) {
     );
 
     const { image, isArm64 } = ensureInstanceDockerImage(inst);
-    const prompt = buildSweBenchPrompt(inst);
+    const issuePrompt = buildSweBenchPrompt(inst);
+    const prompt = opts.moduleStudy ? modulePrompt(inst.instance_id, issuePrompt) : issuePrompt;
     const imageId = execFileSync("docker", ["image", "inspect", "--format", "{{.Id}}", image],
       { encoding: "utf8" }).trim();
     if (pending && pending.imageId !== imageId) throw new Error("Docker image changed during this issue.");
@@ -694,8 +729,7 @@ export async function main(argv) {
     const official = runOfficialSweBenchGrading({
       pythonBin: opts.pythonBin, predictionsPath, instanceIds, runId: "submux_" + arm, evalDir
     });
-    const resolved = new Set(official.resolved_ids);
-    for (const row of pairedRows) row[arm].resolved = resolved.has(row.instanceId);
+    recordGrades(pairedRows, arm, official, evalDir, "submux_" + arm, opts.moduleStudy);
     summaries[arm] = summarizeSweArm(pairedRows.map(row => row[arm]), official);
   }
   const { control: controlSummary, treatment: treatmentSummary } = summaries;

@@ -56,6 +56,7 @@ export function protocol(suite, opts, ids, catalog) {
   if (suite === "composite") files.push("lib/grade-composite.mjs");
   if (suite === "swebench") files.push("lib/repository-study.mjs");
   if (opts.cuePanel) files.push("fixtures/antigravity-v0.24.0.md");
+  if (opts.moduleStudy) files.push("lib/module-cases.mjs");
   files.push("lib/mcp-observer.mjs");
   return {
     revision: suite === "composite" ? "composite-api-v2" : opts.withExplicit ? "swebench-triples-v1" : "swebench-verified-v1",

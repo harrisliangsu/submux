@@ -10,6 +10,8 @@ const usage = [
   "submux bench delegation [--json]            Recompute real host and worker observations offline",
   "submux bench study [FILE [FILE]] [--json]   Audit three-arm repository trials offline, including non-use",
   "submux bench cues [A B] [--json]            Pair the two discovery and clock panels offline",
+  "submux bench modules [RUN [CHECKS]] [--json] Compare cross-module and local tasks within repositories",
+  "submux bench modules --preflight --out FILE  Grade complete and partial reference changes with Docker, no models",
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
   "submux bench supervision [--json]           Exercise progress checks and live message receipts",
   "submux bench granularity [--json]           Check handoff decisions and scope boundaries offline",
@@ -26,10 +28,11 @@ const usage = [
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
   "submux bench run composite [--tasks C1,C2,C3] [--with-explicit] [--allow-submux-tools] [--dry-run] [--out FILE]",
-  "submux bench run swebench [--study [holdout] | --instances IDS | --count 12] [--seed N] [--python PATH] [--dry-run] [--out FILE]",
+  "submux bench run swebench [--study [holdout|cues-a|cues-b|modules] | --instances IDS | --count 12] [--seed N] [--python PATH] [--dry-run] [--out FILE]",
   "submux bench grade --out FILE [--dry-run] [--python PATH]  Validate or regrade saved SWE-bench patches",
   "--study or --study holdout selects six fixed issues, three arms, no retries and a default 300 s per run.",
   "--study cues-a and --study cues-b each run two fixed issues in three arms with no retries, default 900 s.",
+  "--study modules runs three cross-module issues and three matched small tasks in three arms, default 900 s, no retries.",
   "--with-explicit adds a third host run per task requesting delegation and disables retries.",
   "--allow-submux-tools grants the plugin arms status, run and wait only, for this session.",
   "Live run options include --host-model, --strategy, --host-role, --max-concurrent, --timeout-ms and --macos-keychain.",
@@ -51,6 +54,24 @@ export async function runBench(argv) {
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
+  if (cmd === "modules") {
+    if (args[0] === "--preflight" && args.length === 3 && args[1] === "--out" && !json) {
+      const { modulePreflight } = await import("./lib/module-preflight.mjs");
+      const { calibrate } = await import("./lib/module-report.mjs");
+      const { cases } = modulePreflight(args[2]);
+      for (const [id, checks] of Object.entries(cases)) {
+        const { kind, groups } = calibrate(id, checks);
+        console.log(id, kind, Object.entries(groups).map(([part, keys]) => part + "=" + keys.length).join(" "));
+      }
+      return;
+    }
+    if (args.length > 2 || args.some(a => a.startsWith("--"))) throw new Error(usage);
+    const { moduleReport, formatModules } = await import("./lib/module-report.mjs");
+    const sample = load(args[0] ?? new URL("./results/modules-v0.26.0.json", import.meta.url));
+    const checks = read(args[1] ?? new URL("./results/module-checks-v0.26.0.json", import.meta.url));
+    const result = moduleReport(sample, checks);
+    return console.log(json ? JSON.stringify(result, null, 2) : formatModules(result));
+  }
   if (cmd === "cues" && (!args.length || args.length === 2)) {
     const { cueReport, formatCues } = await import("./lib/cue-report.mjs");
     const [a, b] = args.length ? args.map(load) :

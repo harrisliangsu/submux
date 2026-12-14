@@ -2,7 +2,7 @@ import { matchedP } from "./paired.mjs";
 
 // Clopper-Pearson lower limit. Invert P(X >= hits) by bisection.
 // Compute the mass from n downwards in log space, including for sparse tails.
-function lower(hits, n) {
+function lower(hits, n, tailProbability = 0.05 / 4) {
   if (!hits) return 0;
   let low = 0, high = 1;
   for (let i = 0; i < 52; i++) {
@@ -13,13 +13,19 @@ function lower(hits, n) {
       tail += Math.exp(mass);
       mass += Math.log(k / (n - k + 1)) + odds;
     }
-    if (tail < 0.05 / 4) low = p;
+    if (tail < tailProbability) low = p;
     else high = p;
   }
   return low;
 }
 
 const pp = x => Number((100 * x).toFixed(6));
+
+// Two-sided interval for one binary event, not a difference of two rates.
+export function eventInterval(hits, n) {
+  if (!n) return null;
+  return [pp(lower(hits, n, 0.025)), pp(1 - lower(n - hits, n, 0.025))];
+}
 
 // Win and loss are mutually exclusive paired events. Cover each marginal
 // probability at 97.5%, then subtract opposite endpoints (Bonferroni).
