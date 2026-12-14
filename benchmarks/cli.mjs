@@ -12,7 +12,11 @@ const usage = [
   "submux bench cues [A B] [--json]            Pair the two discovery and clock panels offline",
   "submux bench modules [RUN [CHECKS]] [--json] Compare cross-module and local tasks within repositories",
   "submux bench discovery [RUN [CHECKS]] [--json] Compare automatic delegation with two installed builds",
-  "submux bench discovery --receipts [--json]   Compare startup replies locally with a simulated read-only worker",
+  "submux bench discovery --receipts [--baseline DIR] [--json]  Simulate a check in this build or a trusted 0.27.0",
+  "submux bench parallel [DIR|FILE [REPAIRS [REPEAT]]] [--json]  Replay host, wait and worker intervals offline",
+  "submux bench parallel DIR --out FILE         Export the 12 read-only observations without answers",
+  "submux bench run parallel --baseline DIR --out NEW_DIR [--macos-keychain] [--dry-run]  Run 12 investigations",
+  "submux bench run swebench --study finish --baseline DIR  Compare two repairs against a trusted 0.27.0 package",
   "submux bench run swebench --study discovery --baseline DIR  Use a trusted submux 0.26.0 package for the previous arm",
   "submux bench modules --preflight --out FILE  Grade complete and partial reference changes with Docker, no models",
   "submux bench recovery [--json]              Reproduce eight wait failures and measure advice size",
@@ -31,7 +35,7 @@ const usage = [
   "submux bench delivery [--json]              Exercise local MCP plans, Git writes and receipts",
   "submux bench probes [--json]                Local daemon trial with simulated adapters",
   "submux bench run composite [--tasks C1,C2,C3] [--with-explicit] [--allow-submux-tools] [--dry-run] [--out FILE]",
-  "submux bench run swebench [--study [holdout|cues-a|cues-b|modules] | --instances IDS | --count 12] [--seed N] [--python PATH] [--dry-run] [--out FILE]",
+  "submux bench run swebench [--study [holdout|cues-a|cues-b|modules|discovery|finish] | --instances IDS | --count 12] [--seed N] [--python PATH] [--dry-run] [--out FILE]",
   "submux bench grade --out FILE [--dry-run] [--python PATH]  Validate or regrade saved SWE-bench patches",
   "--study or --study holdout selects six fixed issues, three arms, no retries and a default 300 s per run.",
   "--study cues-a and --study cues-b each run two fixed issues in three arms with no retries, default 900 s.",
@@ -51,21 +55,45 @@ export async function runBench(argv) {
   if (argv[0] === "run" || argv[0] === "grade") {
     const grade = argv[0] === "grade";
     const suite = grade ? "swebench" : argv[1];
+    if (suite === "parallel") {
+      const { execFileSync } = await import("node:child_process");
+      const { fileURLToPath } = await import("node:url");
+      execFileSync(process.execPath, [fileURLToPath(new URL("./run-parallel.mjs", import.meta.url)), ...argv.slice(2)],
+        { stdio: "inherit", shell: false });
+      return;
+    }
     if (!["swebench", "composite"].includes(suite)) throw new Error(usage);
     const runner = await import("./run-isolated-" + suite + ".mjs");
     return runner.main(grade ? ["--grade-only", ...argv.slice(1)] : argv.slice(2));
   }
   const json = argv.includes("--json");
   const [cmd = "report", ...args] = argv.filter(a => a !== "--json");
-  if (cmd === "discovery" && args.length === 1 && args[0] === "--receipts") {
+  if (cmd === "discovery" && args[0] === "--receipts" &&
+      (args.length === 1 || (args.length === 3 && args[1] === "--baseline" && args[2]))) {
     const { receiptTrial } = await import("./lib/receipt-trial.mjs");
-    const result = await receiptTrial();
+    const result = await receiptTrial(args[2]);
     if (json) return console.log(JSON.stringify(result, null, 2));
-    console.log("MCP reply bytes before waiting, simulated worker, current build " + result.version);
+    console.log("Median MCP reply bytes, simulated worker, build " + result.version);
     for (const [route, r] of Object.entries(result.routes)) {
-      console.log(route, r.medianBytes, "median bytes,", r.requests, "requests per launch,", r.samples, "samples");
+      console.log(route, r.medianBytes, "launch,", r.medianWaitBytes, "collection,", r.medianTotalBytes, "total,",
+        r.requests, "requests per launch,", r.samples, "samples");
     }
     return;
+  }
+  if (cmd === "parallel") {
+    const { readParallel } = await import("./lib/parallel-evidence.mjs");
+    if (!json && args.length === 3 && args[1] === "--out") {
+      if (fs.existsSync(args[2])) throw new Error("Choose a new file for export.");
+      writeReport(args[2], readParallel(args[0]));
+      return;
+    }
+    if (args.length > 3 || args.some(a => a.startsWith("--"))) throw new Error(usage);
+    const { parallelReport, formatParallel } = await import("./lib/parallel-report.mjs");
+    const data = readParallel(args[0] ?? new URL("./results/parallel-v0.28.0.json", import.meta.url));
+    const repairs = args.length ? args[1] : new URL("./results/finish-v0.28.0.json", import.meta.url);
+    const repeat = args.length ? args[2] : new URL("./results/finish-repeat-v0.28.0.json", import.meta.url);
+    const result = parallelReport(data, repairs && load(repairs), repeat && load(repeat));
+    return console.log(json ? JSON.stringify(result, null, 2) : formatParallel(result));
   }
   if (cmd === "modules" || cmd === "discovery") {
     if (cmd === "modules" && args[0] === "--preflight" && args.length === 3 && args[1] === "--out" && !json) {

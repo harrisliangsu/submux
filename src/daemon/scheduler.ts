@@ -45,6 +45,7 @@ import {
 } from "../shared/types.js";
 
 export interface EnqueueSchedulerInput {
+  assist?: true;
   receivedAtMs?: number;
   probeMs?: number;
   routingMs?: number;
@@ -333,6 +334,7 @@ export class RunScheduler {
 
     const instance = backendInstance(this.getBackendProbe?.(input.backend));
     const record: RunRecord = {
+      ...(input.assist ? { assist: true as const } : {}),
       ...(admission ? { timing: admission } : {}),
       ...(input.requestFingerprint ? { requestFingerprint: input.requestFingerprint } : {}),
       ...(instance ? { backendInstance: instance } : {}),
@@ -384,7 +386,13 @@ export class RunScheduler {
       turnIndex,
       enqueuedAt,
       enqueuedAtMs,
-      prompt: input.prompt,
+      // Keep the original request for routing, recovery and inspection. Only the
+      // worker needs the context that another agent is assembling the answer.
+      prompt: input.assist
+        ? "Read-only check for a teammate working in parallel. Focus on the question below. " +
+          "Once supported, return concise findings with precise evidence and any gaps. " +
+          "Follow the requested format and level of detail.\n\n" + input.prompt
+        : input.prompt,
       cwd: input.cwd,
       workspaceKey,
       ...(input.planId !== undefined ? { planId: input.planId } : {}),

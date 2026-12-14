@@ -11,6 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { WaitResult } from "../daemon/scheduler.js";
 import { resolveWorkspaceKey } from "../daemon/workspace-lock.js";
 import { openLoopbackUrlInBrowser } from "../shared/browser-open.js";
 import {
@@ -143,11 +144,27 @@ function summarizeRunForCompactPayload(run: RunRecord): RunPage {
   return resultPage(run);
 }
 
+// Project after computing the next action and cursor on the complete record.
+// Legacy records and ordinary read-only runs retain their original shape.
+type WaitPage = Pick<RunPage, "runId" | "sessionId" | "status" | "nextAction"> &
+  Partial<WaitResult["runs"][number]> & { nextResultOffset?: number };
+
+function waitPage(run: WaitResult["runs"][number], offset?: number): WaitPage {
+  const page = resultPage(run, offset);
+  if (!page.assist || page.permission !== "read-only") return page;
+  const { runId, sessionId, status, permission, backend, model, reasoningEffort, nextAction,
+    resultText, nextResultOffset, errorCode, errorMessage, diffSummary, scopeAudit, usage,
+    timing, activity, eventCount, queuePosition, waitReason } = page;
+  return { runId, sessionId, status, permission, backend, model, reasoningEffort, nextAction,
+    resultText, nextResultOffset, errorCode, errorMessage, diffSummary, scopeAudit, usage,
+    timing, activity, eventCount, queuePosition, waitReason, progress: run.progress };
+}
+
 // Preserve receipts before dropping details. The model cannot call app-only tools.
-function formatRunResult(payload: Record<string, unknown> & { runs?: RunPage[]; run?: RunPage }) {
+function formatRunResult(payload: Record<string, unknown> & { runs?: WaitPage[]; run?: RunPage }) {
   if (Buffer.byteLength(JSON.stringify(payload)) <= MAX_TOOL_RESULT_BYTES) return formatSuccess(payload);
   const { runs, run, plan, plans, session: _session, sessions: _sessions, ...status } = payload;
-  const receipt = (r: RunPage) => ({
+  const receipt = (r: WaitPage) => ({
     runId: r.runId, sessionId: r.sessionId, status: r.status, nextAction: r.nextAction, stepId: r.stepId, planId: r.planId,
     ...(r.timing?.processStartMs !== undefined ? { timing: { processStartMs: r.timing.processStartMs } } : {})
   });
@@ -891,7 +908,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
     {
       title: "Submux Run or Parallel Check",
       description:
-        "Delegate or resume work. For an independent check worth doing while you work, use op=assist with cwd and prompt. Skip for simple or coupled tasks. Honor user limits. Verify results.",
+        "Delegate or resume. If an independent check can save time in parallel, use op=assist with cwd and prompt early. Keep simple work local. Honor user limits. Verify results.",
       inputSchema: {
         op: z
           .enum(["run", "assist", "sync_plan", "steer"])
@@ -1055,7 +1072,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             run: { runId: run.runId, sessionId: run.sessionId, status: run.status,
               permission: run.permission, nextAction: runNextAction(run) },
             ...(deduplicated ? { deduplicated } : {}),
-            note: "Continue your work. Collect evidence with submux_wait on the original runId."
+            note: "Work on your part, then submux_wait on this runId. Check claims and gaps."
           });
         }
         if (args.op === "steer") {
@@ -1315,7 +1332,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
             timedOut: result.timedOut,
             aborted: result.aborted,
             execution: executionSummary(result.runs),
-            runs: result.runs.map(r => resultPage(r, args.resultOffset)),
+            runs: result.runs.map(r => waitPage(r, args.resultOffset)),
             ...(result.plans && result.plans.length > 0 ? { plans: result.plans } : {})
           });
         } catch (waitErr) {
@@ -1334,7 +1351,7 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
               done: snapshot.done,
               timedOut: false,
               aborted: true,
-              runs: snapshot.runs.map(r => resultPage(r, args.resultOffset))
+              runs: snapshot.runs.map(r => waitPage(r, args.resultOffset))
             });
           }
           throw waitErr;

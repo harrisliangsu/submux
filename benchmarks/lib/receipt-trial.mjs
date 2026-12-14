@@ -1,18 +1,24 @@
-// Measure one JSON representation of each reply, before the identical wait.
-// Use only the installed MCP implementation. No agent logins or CLI probes.
+// Measure one JSON representation per reply, separating launch from collection.
+// Load each entire implementation from its package. No agent logins or CLI probes.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { AdapterRegistry } from "../../dist/adapters/types.js";
-import { createDaemonServer } from "../../dist/daemon/server.js";
-import { DaemonClient } from "../../dist/mcp/daemon-client.js";
-import { createSubmuxMcpServer } from "../../dist/mcp/server.js";
-import { createDefaultConfig, KNOWN_BACKENDS, SUBMUX_VERSION } from "../../dist/shared/schema.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { finishBaseline } from "./module-cases.mjs";
 import { buildDigest, median } from "./isolated-sandbox.mjs";
 
-export async function receiptTrial() {
+export async function receiptTrial(baseline) {
+  const root = baseline ? path.resolve(baseline) : fileURLToPath(new URL("../../", import.meta.url));
+  const buildSha256 = buildDigest(root);
+  if (baseline && buildSha256 !== finishBaseline.buildSha256) throw new Error("Expected the published 0.27.0 build.");
+  const load = file => import(pathToFileURL(path.join(root, "dist", file)).href);
+  const { AdapterRegistry } = await load("adapters/types.js");
+  const { createDaemonServer } = await load("daemon/server.js");
+  const { DaemonClient } = await load("mcp/daemon-client.js");
+  const { createSubmuxMcpServer } = await load("mcp/server.js");
+  const { createDefaultConfig, KNOWN_BACKENDS, SUBMUX_VERSION } = await load("shared/schema.js");
   const config = createDefaultConfig();
   config.enabled = true;
   config.triggerMode = "auto";
@@ -53,7 +59,7 @@ export async function receiptTrial() {
     fs.mkdirSync(cwd);
     fs.writeFileSync(path.join(cwd, "one.ts"), "export const n = 1;\n");
     for (const route of ["preview", "direct", "assist"]) {
-      const lengths = [];
+      const lengths = [], waits = [], totals = [];
       for (let i = 0; i <= 12; i++) {
         const input = { prompt, cwd, requestId: route.padEnd(7, "0") + String(i).padStart(2, "0") };
         const preview = route === "preview" ? await call("submux_status", {
@@ -64,13 +70,22 @@ export async function receiptTrial() {
         if (receipt.run?.permission !== "read-only") throw new Error("Expected a read-only launch.");
         const result = await call("submux_wait", { runIds: [receipt.run.runId], waitMs: 5000 });
         if (!result.done || result.runs[0]?.status !== "completed") throw new Error("Worker incomplete.");
-        if (i) lengths.push(bytes(receipt) + (preview ? bytes(preview) : 0));
+        if (result.runs[0].resultText !== "ok" || result.runs[0].nextAction !== "verify_result") {
+          throw new Error("Missing or altered evidence.");
+        }
+        if (i) {
+          const launch = bytes(receipt) + (preview ? bytes(preview) : 0);
+          lengths.push(launch);
+          waits.push(bytes(result));
+          totals.push(launch + bytes(result));
+        }
       }
       routes[route] = { samples: lengths.length, requests: route === "preview" ? 2 : 1,
+        medianWaitBytes: median(waits), medianTotalBytes: median(totals),
         medianBytes: median(lengths), minBytes: Math.min(...lengths), maxBytes: Math.max(...lengths) };
     }
     if (starts !== 39) throw new Error("Unexpected worker count.");
-    return { version: SUBMUX_VERSION, buildSha256: buildDigest(), simulated: true, warmupsPerRoute: 1, starts, routes };
+    return { version: SUBMUX_VERSION, buildSha256, simulated: true, warmupsPerRoute: 1, starts, routes };
   } finally {
     await client.close().catch(() => {});
     await server?.close().catch(() => {});

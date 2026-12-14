@@ -143,7 +143,8 @@ async function setupMcpHarness(options: {
 
 describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
   it("can collect a compact read-only assist directly and reuse its original ID", async () => {
-    const { client, daemonClient, dataDir } = await setupMcpHarness();
+    const executor = vi.fn(async (_prompt: string) => ({ resultText: "See src/a.ts:7", backendThreadId: "internal" }));
+    const { client, daemonClient, dataDir } = await setupMcpHarness({ executor });
     const args = { op: "assist", prompt: "Check the alternate input", cwd: dataDir, requestId: "probe-a" };
     const status = vi.spyOn(daemonClient, "getSnapshot");
     const call = () => client.callTool({ name: "submux_run", arguments: args });
@@ -155,9 +156,60 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
     const result = parseToolJson(await client.callTool({
       name: "submux_wait", arguments: { runIds: [first.run.runId], waitMs: 5000 }
     }));
-    expect(result).toMatchObject({ done: true, runs: [{ resultText: "result:" + args.prompt, nextAction: "verify_result" }] });
+    expect(result).toMatchObject({ done: true, runs: [{ runId: first.run.runId, permission: "read-only",
+      resultText: "See src/a.ts:7", nextAction: "verify_result", timing: expect.any(Object) }] });
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(executor.mock.calls[0]![0]).toMatch(/^Read-only check.*evidence.*\n\nCheck the alternate input$/);
+    expect(JSON.stringify(result)).not.toMatch(/prompt|workspaceKey|routingDecision|cwd|requestFingerprint|backendThreadId/);
+    expect((await daemonClient.getSnapshot()).runs[0]).toMatchObject({ assist: true, prompt: args.prompt,
+      cwd: dataDir, backendThreadId: "internal", requestFingerprint: expect.any(Object) });
     await expect(daemonClient.enqueueRun({ ...args, op: "run", permission: "read-only" }))
       .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  });
+
+  it("keeps assist cursors, failures and ordinary read-only results distinct across mixed waits", async () => {
+    const text = "x".repeat(32767) + "🌍";
+    const { client, dataDir, daemonClient } = await setupMcpHarness({ executor: async prompt => {
+      if (prompt.endsWith("fail")) throw new Error("check failed");
+      return { resultText: prompt === "plain" ? prompt : text };
+    } });
+    const launch = async (prompt: string, assist = true) =>
+      (await daemonClient.enqueueRun({ cwd: dataDir, prompt, op: assist ? "assist" : "run",
+        async: true, permission: "read-only" })).run.runId;
+    const wait = async (runIds: string[], resultOffset?: number) => parseToolJson(await client.callTool({
+      name: "submux_wait", arguments: { runIds, resultOffset, waitMs: 5000 }
+    }));
+    const check = await launch("evidence");
+    expect(await wait([check])).toMatchObject({ done: true, runs: [{ resultText: text.slice(0, 32767),
+      nextResultOffset: 32767, nextAction: "verify_result" }] });
+    expect(await wait([check], 32767)).toMatchObject({ runs: [{ resultText: "🌍" }] });
+    const failed = await launch("fail");
+    const plain = await launch("plain", false);
+    expect(await wait([failed, plain])).toMatchObject({ done: true, runs: [
+      { runId: failed, errorCode: expect.any(String), errorMessage: expect.stringContaining("check failed"),
+        nextAction: "inspect_failure" },
+      { runId: plain, cwd: dataDir, prompt: "plain", resultText: "plain" }
+    ] });
+  });
+
+  it("leaves a pending assist live and collectible after a short wait", async () => {
+    const gate = createDeferred<RunExecutionResult>();
+    const { client, dataDir, daemonClient } = await setupMcpHarness({ executor: () => gate.promise });
+    const { run } = await daemonClient.enqueueRun({ cwd: dataDir, op: "assist", prompt: "pending" });
+    const wait = async (waitMs: number, watch = false) => parseToolJson(await client.callTool({
+      name: "submux_wait", arguments: { runIds: [run.runId], waitMs, watch }
+    }));
+    try {
+      const active = await wait(50);
+      expect(active).toMatchObject({ done: false, timedOut: true, runs: [{ nextAction: "wait" }] });
+      expect(JSON.stringify(active)).not.toMatch(/prompt|workspaceKey|routingDecision|cwd/);
+      expect(await wait(0, true)).toMatchObject({ done: false, runs: [{ eventCount: expect.any(Number) }] });
+      vi.spyOn(daemonClient, "waitRuns").mockRejectedValueOnce(new DOMException("interrupted", "AbortError"));
+      const interrupted = await wait(5000);
+      expect(interrupted).toMatchObject({ aborted: true, timedOut: false, runs: [{ runId: run.runId, nextAction: "wait" }] });
+      expect(JSON.stringify(interrupted)).not.toMatch(/prompt|workspaceKey|routingDecision|cwd/);
+    } finally { gate.resolve({ resultText: "still here" }); }
+    expect(await wait(5000, true)).toMatchObject({ done: true, runs: [{ resultText: "still here" }] });
   });
 
   it("keeps optional checks out of the queue and ordinary requests usable in explicit mode", async () => {

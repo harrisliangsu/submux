@@ -340,6 +340,7 @@ export async function runIsolatedAgyTask({
   allowSubmuxTools = false,
   shareHostDeadline = false,
   maxZeroTokenRetries = 2,
+  onObservation,
   cooldownBeforeMs = 3_000
 }) {
   if (cooldownBeforeMs > 0) {
@@ -356,6 +357,7 @@ export async function runIsolatedAgyTask({
       hostModel,
       allowSubmuxTools,
       shareHostDeadline,
+      onObservation,
       timeoutMs: Math.max(1, timeoutMs - (Date.now() - started))
     });
     const backoffMs = (zeroTokenRetries + 1) * 8_000;
@@ -385,6 +387,7 @@ async function runIsolatedAgyTaskOnce({
   sandbox,
   hostModel = "gemini-4-neon-high",
   shareHostDeadline,
+  onObservation,
   allowSubmuxTools = false,
   timeoutMs = 420_000
 }) {
@@ -439,6 +442,9 @@ async function runIsolatedAgyTaskOnce({
     let stdoutBuf = "";
     let stderrText = "";
     const lines = [];
+    const capture = line => {
+      lines.push(onObservation ? { line, at: Date.now() } : line);
+    };
     let timedOut = false;
 
     const timer = setTimeout(() => {
@@ -454,7 +460,7 @@ async function runIsolatedAgyTaskOnce({
       while (idx !== -1) {
         const line = stdoutBuf.slice(0, idx).trim();
         stdoutBuf = stdoutBuf.slice(idx + 1);
-        if (line) lines.push(line);
+        if (line) capture(line);
         idx = stdoutBuf.indexOf("\n");
       }
     });
@@ -466,7 +472,7 @@ async function runIsolatedAgyTaskOnce({
 
     child.once("close", (code, signal) => {
       clearTimeout(timer);
-      if (stdoutBuf.trim()) lines.push(stdoutBuf.trim());
+      if (stdoutBuf.trim()) capture(stdoutBuf.trim());
       resolve({ code, signal, timedOut, lines, stderrText });
     });
 
@@ -493,13 +499,14 @@ async function runIsolatedAgyTaskOnce({
   let hostToolCalls = 0;
   const toolEvents = { status: 0, run: 0, wait: 0, cancel: 0, failed: 0, unnamed: 0, deniedActions: 0, submuxDenied: 0 };
 
-  for (const line of outcome.lines) {
+  for (const entry of outcome.lines) {
     let evt;
     try {
-      evt = JSON.parse(line);
+      evt = JSON.parse(onObservation ? entry.line : entry);
     } catch {
       continue;
     }
+    if (onObservation) onObservation(evt, entry.at);
     if (evt.event === "step_update" && evt.step_update) {
       const su = evt.step_update;
       if (su.state === "DONE" && su.step_type === "agent_response") {

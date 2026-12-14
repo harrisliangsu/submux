@@ -22,6 +22,8 @@ describe("automatic discovery with two installed builds", () => {
     expect(routes.preview.requests).toBe(2);
     expect(routes.preview.minBytes).toBeGreaterThan(routes.direct.maxBytes);
     expect(routes.assist.maxBytes).toBeLessThan(routes.direct.minBytes);
+    expect(routes.assist.medianWaitBytes).toBeLessThan(routes.direct.medianWaitBytes);
+    expect(routes.assist.medianTotalBytes).toBeLessThan(routes.direct.medianTotalBytes);
   }, 30000);
 
   it("balances order within each repository, keeps all assignments and refuses triple-arm analysis", () => {

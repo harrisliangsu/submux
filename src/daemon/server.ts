@@ -1226,6 +1226,7 @@ export class DaemonServer {
 
         const enqueued = this.scheduler.enqueue({
           receivedAtMs,
+          ...(parsed.op === "assist" ? { assist: true as const } : {}),
           probeMs: Math.max(0, routeStart - probeStart),
           routingMs: Math.max(0, routeEnd - routeStart),
           requestFingerprint: fingerprint,

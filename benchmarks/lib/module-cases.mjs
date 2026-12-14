@@ -43,6 +43,34 @@ export const discoveryBaseline = {
   buildSha256: "36af2ae4a0896f74602f97209c5e152cc68ff6c6a183b23ba8b25d6edbeb195d"
 };
 
+export const finishBaseline = {
+  version: "0.27.0",
+  buildSha256: "dbdff5bbfc0812ccdd5a568c3e5e1db9840cec60781073d3126be79535dacc53"
+};
+export const finishPins = Object.fromEntries(["sphinx-doc__sphinx-9461", "sphinx-doc__sphinx-7889"]
+  .map(id => [id, modulePins[id]]));
+
+// Observe only official host events. A successful named edit need not be
+// the last change on disk. Commands can edit files too.
+export function observeFinish() {
+  let last, edit, later = 0;
+  return {
+    observe({ step_update: step }, at) {
+      if (step?.step_type !== "tool" || !["DONE", "COMPLETED", "ERROR", "FAILED"].includes(step.state)) return;
+      last = at;
+      if (["DONE", "COMPLETED"].includes(step.state) &&
+          /^(?:write_file|edit_file|write_to_file|(?:multi_)?replace_file_content)$/.test(step.tool_name)) {
+        edit = at;
+        later = 0;
+      } else if (edit != null) later++;
+    },
+    summary({ startedAtMs, wallMs }) {
+      const tail = at => at >= startedAtMs && at <= startedAtMs + wallMs ? startedAtMs + wallMs - at : null;
+      return { afterLastToolMs: tail(last), afterEditToolMs: tail(edit), toolsAfterEdit: tail(edit) == null ? null : later };
+    }
+  };
+}
+
 export function discoveryOrder(index) {
   return [0, 4, 5].includes(index) ? ["control", "treatment"] : ["treatment", "control"];
 }
