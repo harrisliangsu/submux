@@ -10,6 +10,7 @@ With Node.js 22 or later, run `npx -y submux@0.28.0 bench` or `submux bench` aft
 | Does offering delegation improve delivery? | `submux bench study` | [Real issues in 12 repositories](../docs/delegation-study.md), including non-use, timeouts and usage coverage |
 | Does the host notice an opportunity or leave time for verification? | `submux bench cues` | [Two separate paired comparisons](../docs/delegation-cues.md) |
 | When does the host wait, and does a passing patch arrive on time? | `submux bench parallel` | [Twelve investigations and two rounds of repairs](../docs/parallel-finish.md) |
+| Does a source citation help the host check a claim? | `submux bench handoff` | [Eight investigations and twelve separate claim checks](../docs/evidence-handoff.md) |
 | Does a shorter way to request help improve delivery? | `submux bench discovery` | [Automatic use with two installed builds](../docs/delegation-discovery.md) |
 | How large are launch and collection replies? | `submux bench discovery --receipts` | Current build using a simulated worker, no model calls |
 | Do independently testable changes lead to delegation? | `submux bench modules` | [Cross-module and local pairs](../docs/module-study.md) with official tests for each part |

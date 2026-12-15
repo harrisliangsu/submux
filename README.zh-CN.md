@@ -74,6 +74,8 @@ submux ui
 
 用 `submux bench parallel` [复算委派后的时间分布](docs/parallel-finish.md)，查看主 Agent 等待与收尾耗时，以及补丁通过后能否按时答复。
 
+用 `submux bench handoff` [查看主 Agent 收到证据后的核验](docs/evidence-handoff.md)，包括引用原文正确、推论却出错的案例。
+
 用 `submux bench` 离线核算[配对评测](benchmarks/README.md)，一起看按时交付、超时、实际委派和用量覆盖。用 `submux bench probes` 在本地模拟慢后端，测量派发开销。`submux bench delivery` 用脚本模拟执行器，离线验证分工计划、文件改动和压缩回执。 真实复合任务评测加 `--with-explicit`，可对照宿主独立完成、自主委派和明确要求委派三种情形，核实子进程是否启动。 `submux bench delegation` 可离线重算三组实测结果。
 
 `submux bench granularity` 验证委派建议和需要一起完成的文件分组。

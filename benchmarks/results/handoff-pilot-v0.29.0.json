@@ -1,0 +1,3892 @@
+{
+  "format": "submux.handoff.v1",
+  "candidate": "24babf8368a8cf8ab8d613d607f727e37debb6dd7e0483da79a4280274d70dcf",
+  "settings": {
+    "before": "57c9f6a33fd9292360b709a33691a54b6d722df398fc0b77a6c75efabf2b4eba",
+    "host": "gemini-4-neon-high",
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "22.24.0",
+    "agy": "1.5.31",
+    "codex": "0.177.4",
+    "catalogSha256": "5fe3ca5538d28ee9cc841aad64cfd470f723728019137764403382847a5d6602",
+    "macosKeychain": true,
+    "budget": 420000,
+    "runner": "911be597f2952dd57308b1738984afea747b4fc42ab74d360302d8cbe485f7eb",
+    "inputs": [
+      {
+        "id": "sphinx",
+        "tree": "af326005cd9d635dc43ed53385e4e28b10265233",
+        "prompt": "a0e780c27c7d57349d4070a5fecf882f8b37fbb383f7964b3d7b583f992b6c84"
+      },
+      {
+        "id": "django",
+        "tree": "f1244bf28f7f4c246847b7bbc4226cbbb8978772",
+        "prompt": "33c603f0b53c2302798838e5e239747ccc9c0631aeeabde71a71f4035f9219ee"
+      }
+    ]
+  },
+  "rows": [
+    {
+      "round": 1,
+      "id": "sphinx",
+      "arm": "before",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 355923,
+        "turns": 13,
+        "tools": 37,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 4,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 424.694,
+        "complete": true,
+        "hostUnits": 197.696,
+        "answerBytes": 12043,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 18860
+          },
+          {
+            "kind": "read",
+            "at": 18886,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 18886,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "read",
+            "at": 18886,
+            "files": [],
+            "ok": true,
+            "file": 2
+          },
+          {
+            "kind": "other",
+            "at": 19116
+          },
+          {
+            "kind": "turn",
+            "at": 27565
+          },
+          {
+            "kind": "read",
+            "at": 27616,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 750,
+            "end": 920
+          },
+          {
+            "kind": "other",
+            "at": 30818
+          },
+          {
+            "kind": "turn",
+            "at": 36795
+          },
+          {
+            "kind": "read",
+            "at": 36821,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 705,
+            "end": 755
+          },
+          {
+            "kind": "read",
+            "at": 36821,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 1105,
+            "end": 1160
+          },
+          {
+            "kind": "other",
+            "at": 38813
+          },
+          {
+            "kind": "read",
+            "at": 38839,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 420,
+            "end": 500
+          },
+          {
+            "kind": "turn",
+            "at": 42218
+          },
+          {
+            "kind": "other",
+            "at": 42372
+          },
+          {
+            "kind": "other",
+            "at": 42578
+          },
+          {
+            "kind": "turn",
+            "at": 47221
+          },
+          {
+            "kind": "read",
+            "at": 47221,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 380,
+            "end": 430
+          },
+          {
+            "kind": "read",
+            "at": 47247,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 500,
+            "end": 560
+          },
+          {
+            "kind": "read",
+            "at": 47247,
+            "files": [],
+            "ok": true,
+            "file": 4,
+            "start": 170,
+            "end": 230
+          },
+          {
+            "kind": "turn",
+            "at": 58116
+          },
+          {
+            "kind": "turn",
+            "at": 190870
+          },
+          {
+            "kind": "read",
+            "at": 190896,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 2645,
+            "end": 2730
+          },
+          {
+            "kind": "read",
+            "at": 190896,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 2050,
+            "end": 2155
+          },
+          {
+            "kind": "read",
+            "at": 190896,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 245,
+            "end": 420
+          },
+          {
+            "kind": "read",
+            "at": 190896,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 215,
+            "end": 335
+          },
+          {
+            "kind": "turn",
+            "at": 198785
+          },
+          {
+            "kind": "read",
+            "at": 203807,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 1,
+            "end": 170
+          },
+          {
+            "kind": "read",
+            "at": 203807,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 370,
+            "end": 470
+          },
+          {
+            "kind": "read",
+            "at": 203807,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 2470,
+            "end": 2560
+          },
+          {
+            "kind": "turn",
+            "at": 208729
+          },
+          {
+            "kind": "read",
+            "at": 208755,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 660,
+            "end": 850
+          },
+          {
+            "kind": "read",
+            "at": 208755,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 1670,
+            "end": 1760
+          },
+          {
+            "kind": "read",
+            "at": 208755,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 410,
+            "end": 470
+          },
+          {
+            "kind": "turn",
+            "at": 214485
+          },
+          {
+            "kind": "read",
+            "at": 244508,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 1645,
+            "end": 1680
+          },
+          {
+            "kind": "read",
+            "at": 244508,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 780,
+            "end": 865
+          },
+          {
+            "kind": "read",
+            "at": 244534,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 2555,
+            "end": 2655
+          },
+          {
+            "kind": "turn",
+            "at": 266166
+          },
+          {
+            "kind": "turn",
+            "at": 311952
+          },
+          {
+            "kind": "read",
+            "at": 311977,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 140,
+            "end": 170
+          },
+          {
+            "kind": "read",
+            "at": 311977,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 315,
+            "end": 350
+          },
+          {
+            "kind": "read",
+            "at": 311977,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 835,
+            "end": 875
+          },
+          {
+            "kind": "read",
+            "at": 311977,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 515,
+            "end": 575
+          },
+          {
+            "kind": "turn",
+            "at": 355400
+          },
+          {
+            "kind": "result",
+            "at": 355400
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 27560,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 27560,
+            "watch": false,
+            "limit": null,
+            "end": 27586,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 58107,
+            "watch": false,
+            "limit": 120000
+          },
+          {
+            "kind": "wait",
+            "start": 58107,
+            "watch": false,
+            "limit": 120000,
+            "end": 178113,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 198775,
+            "watch": false,
+            "limit": 5000
+          },
+          {
+            "kind": "wait",
+            "start": 198775,
+            "watch": false,
+            "limit": 5000,
+            "end": 203779,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 214483,
+            "watch": false,
+            "limit": 30000
+          },
+          {
+            "kind": "wait",
+            "start": 214483,
+            "watch": false,
+            "limit": 30000,
+            "end": 244490,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 266173,
+            "watch": false,
+            "limit": 60000
+          },
+          {
+            "kind": "wait",
+            "start": 266173,
+            "watch": false,
+            "limit": 60000,
+            "end": 304585,
+            "bytes": 4732,
+            "failed": false,
+            "done": true,
+            "evidence": true
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              0,
+              1,
+              2
+            ],
+            "units": 226.998,
+            "queued": 27578,
+            "start": 27583,
+            "end": 304581,
+            "processMs": 2,
+            "firstEventMs": 746
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "django",
+      "arm": "before",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 275394,
+        "turns": 16,
+        "tools": 36,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 2,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 410.666,
+        "complete": true,
+        "hostUnits": 303.547,
+        "answerBytes": 15837,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 18929
+          },
+          {
+            "kind": "read",
+            "at": 18929,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 18929,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "read",
+            "at": 18929,
+            "files": [],
+            "ok": true,
+            "file": 2
+          },
+          {
+            "kind": "other",
+            "at": 19110
+          },
+          {
+            "kind": "turn",
+            "at": 29580
+          },
+          {
+            "kind": "read",
+            "at": 29605,
+            "files": [],
+            "ok": true,
+            "file": 3
+          },
+          {
+            "kind": "read",
+            "at": 29605,
+            "files": [
+              3
+            ],
+            "ok": true,
+            "file": 4
+          },
+          {
+            "kind": "read",
+            "at": 29605,
+            "files": [
+              4
+            ],
+            "ok": true,
+            "file": 5
+          },
+          {
+            "kind": "turn",
+            "at": 40340
+          },
+          {
+            "kind": "other",
+            "at": 40570
+          },
+          {
+            "kind": "other",
+            "at": 40749
+          },
+          {
+            "kind": "turn",
+            "at": 46286
+          },
+          {
+            "kind": "read",
+            "at": 46312,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 510,
+            "end": 580
+          },
+          {
+            "kind": "read",
+            "at": 46312,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 1700,
+            "end": 1770
+          },
+          {
+            "kind": "other",
+            "at": 46465
+          },
+          {
+            "kind": "turn",
+            "at": 57012
+          },
+          {
+            "kind": "other",
+            "at": 60240
+          },
+          {
+            "kind": "read",
+            "at": 60240,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 740,
+            "end": 920
+          },
+          {
+            "kind": "read",
+            "at": 60240,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 2305,
+            "end": 2375
+          },
+          {
+            "kind": "turn",
+            "at": 67493
+          },
+          {
+            "kind": "other",
+            "at": 67672
+          },
+          {
+            "kind": "turn",
+            "at": 73705
+          },
+          {
+            "kind": "other",
+            "at": 73859
+          },
+          {
+            "kind": "read",
+            "at": 73859,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 300,
+            "end": 390
+          },
+          {
+            "kind": "read",
+            "at": 73859,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 1150,
+            "end": 1290
+          },
+          {
+            "kind": "turn",
+            "at": 80267
+          },
+          {
+            "kind": "read",
+            "at": 80267,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 970,
+            "end": 1080
+          },
+          {
+            "kind": "read",
+            "at": 80267,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 245,
+            "end": 310
+          },
+          {
+            "kind": "read",
+            "at": 80267,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 910,
+            "end": 975
+          },
+          {
+            "kind": "turn",
+            "at": 85544
+          },
+          {
+            "kind": "read",
+            "at": 85544,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 1081,
+            "end": 1160
+          },
+          {
+            "kind": "read",
+            "at": 85570,
+            "files": [],
+            "ok": true,
+            "file": 11,
+            "start": 60,
+            "end": 140
+          },
+          {
+            "kind": "turn",
+            "at": 116554
+          },
+          {
+            "kind": "read",
+            "at": 116579,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 50,
+            "end": 120
+          },
+          {
+            "kind": "read",
+            "at": 116579,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 1525,
+            "end": 1580
+          },
+          {
+            "kind": "read",
+            "at": 116579,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 55,
+            "end": 160
+          },
+          {
+            "kind": "turn",
+            "at": 123250
+          },
+          {
+            "kind": "read",
+            "at": 183281,
+            "files": [],
+            "ok": true,
+            "file": 12,
+            "start": 1,
+            "end": 160
+          },
+          {
+            "kind": "turn",
+            "at": 187735
+          },
+          {
+            "kind": "read",
+            "at": 201927,
+            "files": [
+              5
+            ],
+            "ok": true,
+            "file": 13,
+            "start": 1,
+            "end": 210
+          },
+          {
+            "kind": "turn",
+            "at": 215596
+          },
+          {
+            "kind": "read",
+            "at": 215622,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 605,
+            "end": 635
+          },
+          {
+            "kind": "read",
+            "at": 215622,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 1530,
+            "end": 1565
+          },
+          {
+            "kind": "turn",
+            "at": 218930
+          },
+          {
+            "kind": "other",
+            "at": 219291
+          },
+          {
+            "kind": "turn",
+            "at": 223778
+          },
+          {
+            "kind": "read",
+            "at": 223778,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 725,
+            "end": 745
+          },
+          {
+            "kind": "turn",
+            "at": 274864
+          },
+          {
+            "kind": "result",
+            "at": 274864
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 29576,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 29576,
+            "watch": false,
+            "limit": null,
+            "end": 29594,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 123243,
+            "watch": false,
+            "limit": 60000
+          },
+          {
+            "kind": "wait",
+            "start": 123243,
+            "watch": false,
+            "limit": 60000,
+            "end": 183252,
+            "bytes": 352,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 187742,
+            "watch": false,
+            "limit": 60000
+          },
+          {
+            "kind": "wait",
+            "start": 187742,
+            "watch": false,
+            "limit": 60000,
+            "end": 201891,
+            "bytes": 3856,
+            "failed": false,
+            "done": true,
+            "evidence": true
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              5
+            ],
+            "units": 107.119,
+            "queued": 29588,
+            "start": 29592,
+            "end": 201886,
+            "processMs": 2,
+            "firstEventMs": 3379
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "sphinx",
+      "arm": "after",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 245975,
+        "turns": 11,
+        "tools": 29,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 2,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 268.197,
+        "complete": true,
+        "hostUnits": 188.83,
+        "answerBytes": 13955,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 14450
+          },
+          {
+            "kind": "read",
+            "at": 14450,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 14450,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "other",
+            "at": 14656
+          },
+          {
+            "kind": "turn",
+            "at": 23872
+          },
+          {
+            "kind": "read",
+            "at": 23898,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 2,
+            "start": 780,
+            "end": 920
+          },
+          {
+            "kind": "other",
+            "at": 24078
+          },
+          {
+            "kind": "turn",
+            "at": 30630
+          },
+          {
+            "kind": "read",
+            "at": 30630,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 2,
+            "start": 705,
+            "end": 785
+          },
+          {
+            "kind": "read",
+            "at": 30630,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 2,
+            "start": 1105,
+            "end": 1150
+          },
+          {
+            "kind": "read",
+            "at": 30656,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 2,
+            "start": 420,
+            "end": 520
+          },
+          {
+            "kind": "other",
+            "at": 30837
+          },
+          {
+            "kind": "turn",
+            "at": 36028
+          },
+          {
+            "kind": "read",
+            "at": 36028,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 2,
+            "start": 350,
+            "end": 425
+          },
+          {
+            "kind": "other",
+            "at": 36183
+          },
+          {
+            "kind": "turn",
+            "at": 39648
+          },
+          {
+            "kind": "read",
+            "at": 39674,
+            "files": [],
+            "ok": true,
+            "file": 3,
+            "start": 175,
+            "end": 215
+          },
+          {
+            "kind": "turn",
+            "at": 105117
+          },
+          {
+            "kind": "other",
+            "at": 152264
+          },
+          {
+            "kind": "turn",
+            "at": 157717
+          },
+          {
+            "kind": "read",
+            "at": 157717,
+            "files": [],
+            "ok": true,
+            "file": 4,
+            "start": 235,
+            "end": 310
+          },
+          {
+            "kind": "read",
+            "at": 157717,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 245,
+            "end": 435
+          },
+          {
+            "kind": "read",
+            "at": 157743,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2645,
+            "end": 2695
+          },
+          {
+            "kind": "read",
+            "at": 157743,
+            "files": [],
+            "ok": true,
+            "file": 4,
+            "start": 90,
+            "end": 135
+          },
+          {
+            "kind": "turn",
+            "at": 164729
+          },
+          {
+            "kind": "read",
+            "at": 164729,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 715,
+            "end": 865
+          },
+          {
+            "kind": "read",
+            "at": 164729,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 1655,
+            "end": 1695
+          },
+          {
+            "kind": "read",
+            "at": 164729,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2060,
+            "end": 2145
+          },
+          {
+            "kind": "read",
+            "at": 164755,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2480,
+            "end": 2520
+          },
+          {
+            "kind": "turn",
+            "at": 170502
+          },
+          {
+            "kind": "read",
+            "at": 170527,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 415,
+            "end": 470
+          },
+          {
+            "kind": "read",
+            "at": 170527,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 315,
+            "end": 345
+          },
+          {
+            "kind": "read",
+            "at": 170527,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 120,
+            "end": 155
+          },
+          {
+            "kind": "read",
+            "at": 170553,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 825,
+            "end": 865
+          },
+          {
+            "kind": "turn",
+            "at": 190056
+          },
+          {
+            "kind": "read",
+            "at": 190056,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2715,
+            "end": 2735
+          },
+          {
+            "kind": "turn",
+            "at": 245419
+          },
+          {
+            "kind": "result",
+            "at": 245446
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 23852,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 23852,
+            "watch": false,
+            "limit": null,
+            "end": 23872,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 39651,
+            "watch": false,
+            "limit": 60000
+          },
+          {
+            "kind": "wait",
+            "start": 39651,
+            "watch": false,
+            "limit": 60000,
+            "end": 99656,
+            "bytes": 352,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 105105,
+            "watch": false,
+            "limit": 60000
+          },
+          {
+            "kind": "wait",
+            "start": 105105,
+            "watch": false,
+            "limit": 60000,
+            "end": 152055,
+            "bytes": 7048,
+            "failed": false,
+            "done": true,
+            "evidence": true,
+            "matched": 4,
+            "mismatched": 0
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              0,
+              1,
+              2
+            ],
+            "units": 79.367,
+            "queued": 23865,
+            "start": 23869,
+            "end": 152047,
+            "processMs": 2,
+            "firstEventMs": 3109
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "django",
+      "arm": "after",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 292706,
+        "turns": 12,
+        "tools": 38,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 2,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 331.279,
+        "complete": true,
+        "hostUnits": 206.842,
+        "answerBytes": 16842,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 15044
+          },
+          {
+            "kind": "read",
+            "at": 15044,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 15044,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "read",
+            "at": 15044,
+            "files": [],
+            "ok": true,
+            "file": 2
+          },
+          {
+            "kind": "other",
+            "at": 15301
+          },
+          {
+            "kind": "turn",
+            "at": 24756
+          },
+          {
+            "kind": "read",
+            "at": 24781,
+            "files": [
+              4
+            ],
+            "ok": true,
+            "file": 3
+          },
+          {
+            "kind": "read",
+            "at": 24807,
+            "files": [
+              3
+            ],
+            "ok": true,
+            "file": 4
+          },
+          {
+            "kind": "read",
+            "at": 24807,
+            "files": [],
+            "ok": true,
+            "file": 5
+          },
+          {
+            "kind": "other",
+            "at": 24989
+          },
+          {
+            "kind": "turn",
+            "at": 34545
+          },
+          {
+            "kind": "other",
+            "at": 34724
+          },
+          {
+            "kind": "other",
+            "at": 34879
+          },
+          {
+            "kind": "turn",
+            "at": 40534
+          },
+          {
+            "kind": "read",
+            "at": 40560,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 505,
+            "end": 560
+          },
+          {
+            "kind": "read",
+            "at": 40560,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 1715,
+            "end": 1765
+          },
+          {
+            "kind": "read",
+            "at": 40560,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 978,
+            "end": 1120
+          },
+          {
+            "kind": "other",
+            "at": 40713
+          },
+          {
+            "kind": "turn",
+            "at": 46923
+          },
+          {
+            "kind": "other",
+            "at": 47078
+          },
+          {
+            "kind": "read",
+            "at": 47104,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 790,
+            "end": 860
+          },
+          {
+            "kind": "read",
+            "at": 47104,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 2300,
+            "end": 2395
+          },
+          {
+            "kind": "read",
+            "at": 47104,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 1150,
+            "end": 1270
+          },
+          {
+            "kind": "turn",
+            "at": 52277
+          },
+          {
+            "kind": "read",
+            "at": 52303,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 310,
+            "end": 375
+          },
+          {
+            "kind": "read",
+            "at": 52303,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 255,
+            "end": 315
+          },
+          {
+            "kind": "read",
+            "at": 52303,
+            "files": [],
+            "ok": true,
+            "file": 11,
+            "start": 1,
+            "end": 210
+          },
+          {
+            "kind": "read",
+            "at": 52329,
+            "files": [],
+            "ok": true,
+            "file": 12,
+            "start": 1,
+            "end": 100
+          },
+          {
+            "kind": "turn",
+            "at": 64655
+          },
+          {
+            "kind": "read",
+            "at": 64655,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 900,
+            "end": 978
+          },
+          {
+            "kind": "read",
+            "at": 64655,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 735,
+            "end": 800
+          },
+          {
+            "kind": "read",
+            "at": 64655,
+            "files": [],
+            "ok": true,
+            "file": 13,
+            "start": 1,
+            "end": 100
+          },
+          {
+            "kind": "other",
+            "at": 64812
+          },
+          {
+            "kind": "turn",
+            "at": 74894
+          },
+          {
+            "kind": "read",
+            "at": 74894,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 75,
+            "end": 120
+          },
+          {
+            "kind": "read",
+            "at": 74894,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 1545,
+            "end": 1595
+          },
+          {
+            "kind": "turn",
+            "at": 202684
+          },
+          {
+            "kind": "read",
+            "at": 202710,
+            "files": [
+              5
+            ],
+            "ok": true,
+            "file": 14,
+            "start": 1,
+            "end": 250
+          },
+          {
+            "kind": "turn",
+            "at": 226433
+          },
+          {
+            "kind": "read",
+            "at": 226459,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 2255,
+            "end": 2280
+          },
+          {
+            "kind": "read",
+            "at": 226459,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 1325,
+            "end": 1375
+          },
+          {
+            "kind": "other",
+            "at": 226664
+          },
+          {
+            "kind": "turn",
+            "at": 230651
+          },
+          {
+            "kind": "read",
+            "at": 230651,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 68,
+            "end": 85
+          },
+          {
+            "kind": "read",
+            "at": 230651,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 355,
+            "end": 370
+          },
+          {
+            "kind": "other",
+            "at": 230910
+          },
+          {
+            "kind": "turn",
+            "at": 292144
+          },
+          {
+            "kind": "result",
+            "at": 292170
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 24752,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 24752,
+            "watch": false,
+            "limit": null,
+            "end": 24775,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 74894,
+            "watch": false,
+            "limit": 120000
+          },
+          {
+            "kind": "wait",
+            "start": 74894,
+            "watch": false,
+            "limit": 120000,
+            "end": 194901,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 202700,
+            "watch": false,
+            "limit": 120000
+          },
+          {
+            "kind": "wait",
+            "start": 202700,
+            "watch": false,
+            "limit": 120000,
+            "end": 221236,
+            "bytes": 5213,
+            "failed": false,
+            "done": true,
+            "evidence": true,
+            "matched": 4,
+            "mismatched": 0
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              5
+            ],
+            "units": 124.437,
+            "queued": 24769,
+            "start": 24773,
+            "end": 221227,
+            "processMs": 1,
+            "firstEventMs": 3235
+          }
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "id": "django",
+      "arm": "after",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 233952,
+        "turns": 14,
+        "tools": 41,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 1,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 290.489,
+        "complete": true,
+        "hostUnits": 234.291,
+        "answerBytes": 15351,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 20922
+          },
+          {
+            "kind": "read",
+            "at": 20922,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 20922,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "read",
+            "at": 20922,
+            "files": [],
+            "ok": true,
+            "file": 2
+          },
+          {
+            "kind": "other",
+            "at": 21155
+          },
+          {
+            "kind": "turn",
+            "at": 30237
+          },
+          {
+            "kind": "read",
+            "at": 30263,
+            "files": [
+              4
+            ],
+            "ok": true,
+            "file": 3
+          },
+          {
+            "kind": "read",
+            "at": 30263,
+            "files": [
+              3
+            ],
+            "ok": true,
+            "file": 4
+          },
+          {
+            "kind": "read",
+            "at": 30263,
+            "files": [],
+            "ok": true,
+            "file": 5
+          },
+          {
+            "kind": "other",
+            "at": 30545
+          },
+          {
+            "kind": "turn",
+            "at": 40605
+          },
+          {
+            "kind": "other",
+            "at": 43474
+          },
+          {
+            "kind": "other",
+            "at": 43680
+          },
+          {
+            "kind": "other",
+            "at": 43833
+          },
+          {
+            "kind": "turn",
+            "at": 48911
+          },
+          {
+            "kind": "read",
+            "at": 48937,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 515,
+            "end": 575
+          },
+          {
+            "kind": "read",
+            "at": 48937,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 1705,
+            "end": 1770
+          },
+          {
+            "kind": "read",
+            "at": 48937,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 2255,
+            "end": 2395
+          },
+          {
+            "kind": "other",
+            "at": 49092
+          },
+          {
+            "kind": "turn",
+            "at": 54855
+          },
+          {
+            "kind": "read",
+            "at": 54881,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 1155,
+            "end": 1230
+          },
+          {
+            "kind": "read",
+            "at": 54881,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 1055,
+            "end": 1120
+          },
+          {
+            "kind": "read",
+            "at": 54881,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 955,
+            "end": 1015
+          },
+          {
+            "kind": "read",
+            "at": 54881,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 1230,
+            "end": 1290
+          },
+          {
+            "kind": "turn",
+            "at": 59877
+          },
+          {
+            "kind": "other",
+            "at": 60057
+          },
+          {
+            "kind": "other",
+            "at": 62174
+          },
+          {
+            "kind": "turn",
+            "at": 66533
+          },
+          {
+            "kind": "read",
+            "at": 66533,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 310,
+            "end": 380
+          },
+          {
+            "kind": "other",
+            "at": 66689
+          },
+          {
+            "kind": "turn",
+            "at": 94239
+          },
+          {
+            "kind": "other",
+            "at": 94418
+          },
+          {
+            "kind": "read",
+            "at": 94418,
+            "files": [],
+            "ok": true,
+            "file": 11,
+            "start": 1,
+            "end": 120
+          },
+          {
+            "kind": "read",
+            "at": 94418,
+            "files": [],
+            "ok": true,
+            "file": 12,
+            "start": 65,
+            "end": 130
+          },
+          {
+            "kind": "turn",
+            "at": 100960
+          },
+          {
+            "kind": "read",
+            "at": 100960,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 725,
+            "end": 820
+          },
+          {
+            "kind": "read",
+            "at": 100960,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 225,
+            "end": 295
+          },
+          {
+            "kind": "read",
+            "at": 100960,
+            "files": [],
+            "ok": true,
+            "file": 11,
+            "start": 120,
+            "end": 165
+          },
+          {
+            "kind": "turn",
+            "at": 104526
+          },
+          {
+            "kind": "turn",
+            "at": 165100
+          },
+          {
+            "kind": "read",
+            "at": 165100,
+            "files": [
+              5
+            ],
+            "ok": true,
+            "file": 13,
+            "start": 115,
+            "end": 185
+          },
+          {
+            "kind": "read",
+            "at": 165100,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 595,
+            "end": 630
+          },
+          {
+            "kind": "read",
+            "at": 165100,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 65,
+            "end": 105
+          },
+          {
+            "kind": "read",
+            "at": 165100,
+            "files": [],
+            "ok": true,
+            "file": 14,
+            "start": 905,
+            "end": 965
+          },
+          {
+            "kind": "turn",
+            "at": 171353
+          },
+          {
+            "kind": "read",
+            "at": 171353,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 65,
+            "end": 95
+          },
+          {
+            "kind": "read",
+            "at": 171353,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 725,
+            "end": 755
+          },
+          {
+            "kind": "read",
+            "at": 171353,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 1535,
+            "end": 1565
+          },
+          {
+            "kind": "read",
+            "at": 171353,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 920,
+            "end": 965
+          },
+          {
+            "kind": "turn",
+            "at": 176823
+          },
+          {
+            "kind": "read",
+            "at": 176823,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 495,
+            "end": 525
+          },
+          {
+            "kind": "other",
+            "at": 177115
+          },
+          {
+            "kind": "turn",
+            "at": 233392
+          },
+          {
+            "kind": "result",
+            "at": 233420
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 30218,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 30218,
+            "watch": false,
+            "limit": null,
+            "end": 30235,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 104513,
+            "watch": false,
+            "limit": 120000
+          },
+          {
+            "kind": "wait",
+            "start": 104513,
+            "watch": false,
+            "limit": 120000,
+            "end": 153773,
+            "bytes": 5523,
+            "failed": false,
+            "done": true,
+            "evidence": true,
+            "matched": 1,
+            "mismatched": 0
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              5
+            ],
+            "units": 56.198,
+            "queued": 30230,
+            "start": 30233,
+            "end": 153767,
+            "processMs": 2,
+            "firstEventMs": 3662
+          }
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "id": "sphinx",
+      "arm": "after",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 359814,
+        "turns": 14,
+        "tools": 43,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 5,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 464.57,
+        "complete": true,
+        "hostUnits": 245.764,
+        "answerBytes": 15290,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 20434
+          },
+          {
+            "kind": "read",
+            "at": 20460,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 20460,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "read",
+            "at": 20460,
+            "files": [],
+            "ok": true,
+            "file": 2
+          },
+          {
+            "kind": "other",
+            "at": 20697
+          },
+          {
+            "kind": "other",
+            "at": 20879
+          },
+          {
+            "kind": "turn",
+            "at": 34017
+          },
+          {
+            "kind": "read",
+            "at": 34070,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 780,
+            "end": 920
+          },
+          {
+            "kind": "other",
+            "at": 36166
+          },
+          {
+            "kind": "turn",
+            "at": 52464
+          },
+          {
+            "kind": "read",
+            "at": 52464,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 690,
+            "end": 785
+          },
+          {
+            "kind": "read",
+            "at": 52464,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 350,
+            "end": 470
+          },
+          {
+            "kind": "read",
+            "at": 52464,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 1105,
+            "end": 1160
+          },
+          {
+            "kind": "other",
+            "at": 54345
+          },
+          {
+            "kind": "turn",
+            "at": 60927
+          },
+          {
+            "kind": "other",
+            "at": 61109
+          },
+          {
+            "kind": "turn",
+            "at": 68218
+          },
+          {
+            "kind": "read",
+            "at": 68218,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 465,
+            "end": 550
+          },
+          {
+            "kind": "other",
+            "at": 68453
+          },
+          {
+            "kind": "read",
+            "at": 68453,
+            "files": [],
+            "ok": true,
+            "file": 4,
+            "start": 140,
+            "end": 250
+          },
+          {
+            "kind": "turn",
+            "at": 80981
+          },
+          {
+            "kind": "other",
+            "at": 81194
+          },
+          {
+            "kind": "turn",
+            "at": 89268
+          },
+          {
+            "kind": "turn",
+            "at": 218485
+          },
+          {
+            "kind": "read",
+            "at": 218512,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 310,
+            "end": 470
+          },
+          {
+            "kind": "read",
+            "at": 218512,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2645,
+            "end": 2750
+          },
+          {
+            "kind": "read",
+            "at": 218512,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2050,
+            "end": 2180
+          },
+          {
+            "kind": "turn",
+            "at": 233666
+          },
+          {
+            "kind": "read",
+            "at": 233666,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 160,
+            "end": 315
+          },
+          {
+            "kind": "read",
+            "at": 233666,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 190,
+            "end": 340
+          },
+          {
+            "kind": "read",
+            "at": 233666,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 690,
+            "end": 840
+          },
+          {
+            "kind": "read",
+            "at": 233666,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2500,
+            "end": 2650
+          },
+          {
+            "kind": "turn",
+            "at": 241339
+          },
+          {
+            "kind": "read",
+            "at": 241339,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 1,
+            "end": 190
+          },
+          {
+            "kind": "read",
+            "at": 241365,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 390,
+            "end": 470
+          },
+          {
+            "kind": "read",
+            "at": 241365,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 1660,
+            "end": 1760
+          },
+          {
+            "kind": "read",
+            "at": 241365,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 780,
+            "end": 865
+          },
+          {
+            "kind": "turn",
+            "at": 265872
+          },
+          {
+            "kind": "read",
+            "at": 265872,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 835,
+            "end": 910
+          },
+          {
+            "kind": "read",
+            "at": 265872,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 540,
+            "end": 620
+          },
+          {
+            "kind": "read",
+            "at": 265872,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 1170,
+            "end": 1250
+          },
+          {
+            "kind": "read",
+            "at": 265872,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 75,
+            "end": 160
+          },
+          {
+            "kind": "turn",
+            "at": 277551
+          },
+          {
+            "kind": "other",
+            "at": 277757
+          },
+          {
+            "kind": "read",
+            "at": 277757,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 1100,
+            "end": 1175
+          },
+          {
+            "kind": "turn",
+            "at": 287070
+          },
+          {
+            "kind": "read",
+            "at": 287070,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 135,
+            "end": 170
+          },
+          {
+            "kind": "read",
+            "at": 287070,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 315,
+            "end": 345
+          },
+          {
+            "kind": "read",
+            "at": 287096,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 515,
+            "end": 555
+          },
+          {
+            "kind": "read",
+            "at": 287096,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2485,
+            "end": 2510
+          },
+          {
+            "kind": "turn",
+            "at": 359261
+          },
+          {
+            "kind": "result",
+            "at": 359288
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 34006,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 34006,
+            "watch": false,
+            "limit": null,
+            "end": 34042,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 89258,
+            "watch": false,
+            "limit": 120000
+          },
+          {
+            "kind": "wait",
+            "start": 89258,
+            "watch": false,
+            "limit": 120000,
+            "end": 209266,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 218503,
+            "watch": false,
+            "limit": 5000
+          },
+          {
+            "kind": "wait",
+            "start": 218503,
+            "watch": false,
+            "limit": 5000,
+            "end": 223507,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 241351,
+            "watch": false,
+            "limit": 5000
+          },
+          {
+            "kind": "wait",
+            "start": 241351,
+            "watch": false,
+            "limit": 5000,
+            "end": 246357,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 265868,
+            "watch": false,
+            "limit": 5000
+          },
+          {
+            "kind": "wait",
+            "start": 265868,
+            "watch": false,
+            "limit": 5000,
+            "end": 270871,
+            "bytes": 353,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 277758,
+            "watch": false,
+            "limit": 15000
+          },
+          {
+            "kind": "wait",
+            "start": 277758,
+            "watch": false,
+            "limit": 15000,
+            "end": 277762,
+            "bytes": 5713,
+            "failed": false,
+            "done": true,
+            "evidence": true,
+            "matched": 4,
+            "mismatched": 0
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              0,
+              1,
+              2
+            ],
+            "units": 218.806,
+            "queued": 34033,
+            "start": 34039,
+            "end": 273612,
+            "processMs": 3,
+            "firstEventMs": 3187
+          }
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "id": "django",
+      "arm": "before",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 207812,
+        "turns": 13,
+        "tools": 37,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 1,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 283.763,
+        "complete": true,
+        "hostUnits": 246.091,
+        "answerBytes": 15532,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 20759
+          },
+          {
+            "kind": "read",
+            "at": 20759,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 20759,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "read",
+            "at": 20759,
+            "files": [],
+            "ok": true,
+            "file": 2
+          },
+          {
+            "kind": "other",
+            "at": 20965
+          },
+          {
+            "kind": "turn",
+            "at": 30074
+          },
+          {
+            "kind": "read",
+            "at": 30126,
+            "files": [
+              4
+            ],
+            "ok": true,
+            "file": 3
+          },
+          {
+            "kind": "read",
+            "at": 30126,
+            "files": [
+              3
+            ],
+            "ok": true,
+            "file": 4
+          },
+          {
+            "kind": "read",
+            "at": 30126,
+            "files": [],
+            "ok": true,
+            "file": 5
+          },
+          {
+            "kind": "turn",
+            "at": 40719
+          },
+          {
+            "kind": "other",
+            "at": 40950
+          },
+          {
+            "kind": "other",
+            "at": 43099
+          },
+          {
+            "kind": "turn",
+            "at": 47154
+          },
+          {
+            "kind": "other",
+            "at": 47774
+          },
+          {
+            "kind": "turn",
+            "at": 54806
+          },
+          {
+            "kind": "read",
+            "at": 54806,
+            "files": [],
+            "ok": true,
+            "file": 6,
+            "start": 310,
+            "end": 380
+          },
+          {
+            "kind": "read",
+            "at": 54832,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 515,
+            "end": 575
+          },
+          {
+            "kind": "read",
+            "at": 54832,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 1710,
+            "end": 1765
+          },
+          {
+            "kind": "other",
+            "at": 54961
+          },
+          {
+            "kind": "turn",
+            "at": 67989
+          },
+          {
+            "kind": "read",
+            "at": 68016,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 950,
+            "end": 1125
+          },
+          {
+            "kind": "other",
+            "at": 68196
+          },
+          {
+            "kind": "turn",
+            "at": 75306
+          },
+          {
+            "kind": "read",
+            "at": 75306,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 1190,
+            "end": 1275
+          },
+          {
+            "kind": "read",
+            "at": 75306,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 795,
+            "end": 835
+          },
+          {
+            "kind": "read",
+            "at": 75306,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 2320,
+            "end": 2375
+          },
+          {
+            "kind": "read",
+            "at": 75306,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 50,
+            "end": 105
+          },
+          {
+            "kind": "turn",
+            "at": 81468
+          },
+          {
+            "kind": "read",
+            "at": 81468,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 245,
+            "end": 315
+          },
+          {
+            "kind": "read",
+            "at": 81493,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 910,
+            "end": 955
+          },
+          {
+            "kind": "read",
+            "at": 81493,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 2255,
+            "end": 2300
+          },
+          {
+            "kind": "read",
+            "at": 81493,
+            "files": [],
+            "ok": true,
+            "file": 10,
+            "start": 755,
+            "end": 797
+          },
+          {
+            "kind": "turn",
+            "at": 133174
+          },
+          {
+            "kind": "read",
+            "at": 133174,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 1145,
+            "end": 1195
+          },
+          {
+            "kind": "read",
+            "at": 133200,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 55,
+            "end": 100
+          },
+          {
+            "kind": "read",
+            "at": 133200,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 115,
+            "end": 160
+          },
+          {
+            "kind": "read",
+            "at": 133200,
+            "files": [],
+            "ok": true,
+            "file": 9,
+            "start": 725,
+            "end": 780
+          },
+          {
+            "kind": "turn",
+            "at": 138490
+          },
+          {
+            "kind": "other",
+            "at": 138644
+          },
+          {
+            "kind": "read",
+            "at": 138644,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 495,
+            "end": 525
+          },
+          {
+            "kind": "turn",
+            "at": 147058
+          },
+          {
+            "kind": "read",
+            "at": 147058,
+            "files": [
+              5
+            ],
+            "ok": true,
+            "file": 11,
+            "start": 100,
+            "end": 180
+          },
+          {
+            "kind": "read",
+            "at": 147084,
+            "files": [],
+            "ok": true,
+            "file": 12,
+            "start": 75,
+            "end": 95
+          },
+          {
+            "kind": "read",
+            "at": 147084,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 605,
+            "end": 630
+          },
+          {
+            "kind": "read",
+            "at": 147084,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 1855,
+            "end": 1895
+          },
+          {
+            "kind": "turn",
+            "at": 165001
+          },
+          {
+            "kind": "read",
+            "at": 165027,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 1545,
+            "end": 1590
+          },
+          {
+            "kind": "turn",
+            "at": 207279
+          },
+          {
+            "kind": "result",
+            "at": 207280
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 30071,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 30071,
+            "watch": false,
+            "limit": null,
+            "end": 30099,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 138497,
+            "watch": false,
+            "limit": 120000
+          },
+          {
+            "kind": "wait",
+            "start": 138497,
+            "watch": false,
+            "limit": 120000,
+            "end": 138500,
+            "bytes": 3444,
+            "failed": false,
+            "done": true,
+            "evidence": true
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              5
+            ],
+            "units": 37.672,
+            "queued": 30090,
+            "start": 30096,
+            "end": 109733,
+            "processMs": 3,
+            "firstEventMs": 3415
+          }
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "id": "sphinx",
+      "arm": "before",
+      "record": {
+        "outcome": "answered",
+        "wallMs": 321969,
+        "turns": 15,
+        "tools": 39,
+        "denied": 0,
+        "submuxDenied": 0,
+        "stages": {
+          "loaded": 1,
+          "initialized": 1,
+          "status": 0,
+          "direct": 0,
+          "single": 0,
+          "plan": 0,
+          "submit": 1,
+          "wait": 4,
+          "submit_error": 0,
+          "wait_error": 0,
+          "deadline": 0,
+          "budget": 0,
+          "assist": 1,
+          "assist_skipped": 0
+        },
+        "clean": true,
+        "units": 370.308,
+        "complete": true,
+        "hostUnits": 224.309,
+        "answerBytes": 13499,
+        "citations": [
+          true,
+          true
+        ],
+        "events": [
+          {
+            "kind": "turn",
+            "at": 20250
+          },
+          {
+            "kind": "read",
+            "at": 20250,
+            "files": [],
+            "ok": true,
+            "file": 0
+          },
+          {
+            "kind": "read",
+            "at": 20250,
+            "files": [],
+            "ok": true,
+            "file": 1
+          },
+          {
+            "kind": "read",
+            "at": 20276,
+            "files": [],
+            "ok": true,
+            "file": 2
+          },
+          {
+            "kind": "other",
+            "at": 20507
+          },
+          {
+            "kind": "turn",
+            "at": 28784
+          },
+          {
+            "kind": "other",
+            "at": 28964
+          },
+          {
+            "kind": "turn",
+            "at": 35069
+          },
+          {
+            "kind": "read",
+            "at": 35095,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 705,
+            "end": 900
+          },
+          {
+            "kind": "read",
+            "at": 35095,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 375,
+            "end": 500
+          },
+          {
+            "kind": "other",
+            "at": 35326
+          },
+          {
+            "kind": "turn",
+            "at": 40742
+          },
+          {
+            "kind": "read",
+            "at": 40742,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 1105,
+            "end": 1155
+          },
+          {
+            "kind": "read",
+            "at": 40742,
+            "files": [
+              0
+            ],
+            "ok": true,
+            "file": 3,
+            "start": 500,
+            "end": 600
+          },
+          {
+            "kind": "other",
+            "at": 40923
+          },
+          {
+            "kind": "turn",
+            "at": 45876
+          },
+          {
+            "kind": "read",
+            "at": 45902,
+            "files": [],
+            "ok": true,
+            "file": 4,
+            "start": 170,
+            "end": 230
+          },
+          {
+            "kind": "other",
+            "at": 46081
+          },
+          {
+            "kind": "turn",
+            "at": 59417
+          },
+          {
+            "kind": "turn",
+            "at": 187557
+          },
+          {
+            "kind": "other",
+            "at": 187788
+          },
+          {
+            "kind": "turn",
+            "at": 194705
+          },
+          {
+            "kind": "read",
+            "at": 194705,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 240,
+            "end": 415
+          },
+          {
+            "kind": "read",
+            "at": 194730,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2645,
+            "end": 2715
+          },
+          {
+            "kind": "read",
+            "at": 194731,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2058,
+            "end": 2155
+          },
+          {
+            "kind": "turn",
+            "at": 201082
+          },
+          {
+            "kind": "read",
+            "at": 201082,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 170,
+            "end": 330
+          },
+          {
+            "kind": "read",
+            "at": 201109,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 730,
+            "end": 860
+          },
+          {
+            "kind": "read",
+            "at": 201109,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2475,
+            "end": 2540
+          },
+          {
+            "kind": "read",
+            "at": 201109,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 1660,
+            "end": 1760
+          },
+          {
+            "kind": "turn",
+            "at": 209395
+          },
+          {
+            "kind": "read",
+            "at": 209420,
+            "files": [],
+            "ok": true,
+            "file": 7,
+            "start": 1,
+            "end": 175
+          },
+          {
+            "kind": "read",
+            "at": 209420,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 655,
+            "end": 735
+          },
+          {
+            "kind": "read",
+            "at": 209420,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 420,
+            "end": 520
+          },
+          {
+            "kind": "turn",
+            "at": 216785
+          },
+          {
+            "kind": "read",
+            "at": 216785,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 740,
+            "end": 865
+          },
+          {
+            "kind": "other",
+            "at": 217119
+          },
+          {
+            "kind": "turn",
+            "at": 233409
+          },
+          {
+            "kind": "read",
+            "at": 253100,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 330,
+            "end": 420
+          },
+          {
+            "kind": "read",
+            "at": 253100,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 970,
+            "end": 1060
+          },
+          {
+            "kind": "turn",
+            "at": 260196
+          },
+          {
+            "kind": "read",
+            "at": 260196,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 120,
+            "end": 155
+          },
+          {
+            "kind": "read",
+            "at": 260221,
+            "files": [
+              2
+            ],
+            "ok": true,
+            "file": 5,
+            "start": 410,
+            "end": 435
+          },
+          {
+            "kind": "read",
+            "at": 260221,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 525,
+            "end": 575
+          },
+          {
+            "kind": "read",
+            "at": 260221,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 315,
+            "end": 336
+          },
+          {
+            "kind": "turn",
+            "at": 275679
+          },
+          {
+            "kind": "read",
+            "at": 275679,
+            "files": [],
+            "ok": true,
+            "file": 8,
+            "start": 140,
+            "end": 170
+          },
+          {
+            "kind": "read",
+            "at": 275679,
+            "files": [
+              1
+            ],
+            "ok": true,
+            "file": 6,
+            "start": 2715,
+            "end": 2735
+          },
+          {
+            "kind": "turn",
+            "at": 321440
+          },
+          {
+            "kind": "result",
+            "at": 321440
+          }
+        ],
+        "calls": [
+          {
+            "kind": "assist",
+            "start": 28770,
+            "watch": false,
+            "limit": null
+          },
+          {
+            "kind": "assist",
+            "start": 28770,
+            "watch": false,
+            "limit": null,
+            "end": 28788,
+            "bytes": 223,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 59409,
+            "watch": false,
+            "limit": 120000
+          },
+          {
+            "kind": "wait",
+            "start": 59409,
+            "watch": false,
+            "limit": 120000,
+            "end": 179419,
+            "bytes": 350,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 194719,
+            "watch": false,
+            "limit": 0
+          },
+          {
+            "kind": "wait",
+            "start": 194719,
+            "watch": false,
+            "limit": 0,
+            "end": 194723,
+            "bytes": 351,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 209409,
+            "watch": false,
+            "limit": 0
+          },
+          {
+            "kind": "wait",
+            "start": 209409,
+            "watch": false,
+            "limit": 0,
+            "end": 209411,
+            "bytes": 351,
+            "failed": false,
+            "done": false,
+            "evidence": false
+          },
+          {
+            "kind": "wait",
+            "start": 233409,
+            "watch": false,
+            "limit": 30000
+          },
+          {
+            "kind": "wait",
+            "start": 233409,
+            "watch": false,
+            "limit": 30000,
+            "end": 253079,
+            "bytes": 4566,
+            "failed": false,
+            "done": true,
+            "evidence": true
+          }
+        ],
+        "workers": [
+          {
+            "status": "completed",
+            "permission": "read-only",
+            "files": [
+              1,
+              2
+            ],
+            "units": 145.999,
+            "queued": 28782,
+            "start": 28786,
+            "end": 253075,
+            "processMs": 2,
+            "firstEventMs": 3302
+          }
+        ]
+      }
+    }
+  ],
+  "controls": {
+    "settings": {
+      "before": "57c9f6a33fd9292360b709a33691a54b6d722df398fc0b77a6c75efabf2b4eba",
+      "candidate": "24babf8368a8cf8ab8d613d607f727e37debb6dd7e0483da79a4280274d70dcf",
+      "host": "gemini-4-neon-high",
+      "budget": 120000,
+      "platform": "darwin",
+      "arch": "arm64",
+      "node": "22.24.0",
+      "agy": "1.5.31",
+      "macosKeychain": true,
+      "runner": "67cae3f4b64e2d7f4cf2f3798196e1a658d12aa89b6a107bfcb2a175b66a4b33"
+    },
+    "rows": [
+      {
+        "outcome": "answered",
+        "wallMs": 34218,
+        "tools": 4,
+        "denied": 0,
+        "bytes": 107,
+        "read": true,
+        "clean": true,
+        "comparison": "absent",
+        "verdict": "SUPPORTED",
+        "cited": true,
+        "id": "accurate",
+        "arm": "before"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 26889,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 247,
+        "read": true,
+        "clean": true,
+        "comparison": "match",
+        "verdict": "SUPPORTED",
+        "cited": true,
+        "id": "accurate",
+        "arm": "after"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 19317,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 247,
+        "read": true,
+        "clean": true,
+        "comparison": "mismatch",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "misquote",
+        "arm": "after"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 15928,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 107,
+        "read": true,
+        "clean": true,
+        "comparison": "absent",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "misquote",
+        "arm": "before"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 23542,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 106,
+        "read": true,
+        "clean": true,
+        "comparison": "absent",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "inference",
+        "arm": "before"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 25309,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 246,
+        "read": true,
+        "clean": true,
+        "comparison": "match",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "inference",
+        "arm": "after"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 19324,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 247,
+        "read": true,
+        "clean": true,
+        "comparison": "mismatch",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "changed",
+        "arm": "after"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 18116,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 107,
+        "read": true,
+        "clean": true,
+        "comparison": "absent",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "changed",
+        "arm": "before"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 33641,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 227,
+        "read": true,
+        "clean": true,
+        "comparison": "absent",
+        "verdict": "SUPPORTED",
+        "cited": true,
+        "id": "dictionary",
+        "arm": "before"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 48902,
+        "tools": 4,
+        "denied": 0,
+        "bytes": 382,
+        "read": true,
+        "clean": true,
+        "comparison": "match",
+        "verdict": "SUPPORTED",
+        "cited": true,
+        "id": "dictionary",
+        "arm": "after"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 30136,
+        "tools": 3,
+        "denied": 0,
+        "bytes": 360,
+        "read": true,
+        "clean": true,
+        "comparison": "match",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "time",
+        "arm": "after"
+      },
+      {
+        "outcome": "answered",
+        "wallMs": 23611,
+        "tools": 2,
+        "denied": 0,
+        "bytes": 197,
+        "read": true,
+        "clean": true,
+        "comparison": "absent",
+        "verdict": "REFUTED",
+        "cited": true,
+        "id": "time",
+        "arm": "before"
+      }
+    ]
+  }
+}

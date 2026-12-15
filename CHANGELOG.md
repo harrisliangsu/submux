@@ -4,6 +4,11 @@ What each release changed, written for users deciding whether to upgrade.
 
 This file is the **English** release-notes source. The Chinese counterpart lives in [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md); both are assembled into GitHub Release notes (Chinese first) by [scripts/release-notes.mjs](scripts/release-notes.mjs). Add an entry to both files **before** tagging a release.
 
+## 0.29.0
+
+- **Try local citation checks in Settings.** This experiment is off by default. Host usage increased in our two-task comparison. When enabled, workers can include short source quotes. The existing `submux_wait` reply can flag lines that differ in the current checkout. The host keeps the original evidence and checks what it means. No extra tool call or review form is required.
+- **Inspect repeated reads and missed errors.** `submux bench handoff` replays eight Sphinx and Django investigations and twelve separate checks of fixed claims. The two earlier experiments are also available. It separates requests for the same lines from visits to the same file and includes accurate quotes paired with misleading conclusions.
+
 ## 0.28.0
 
 - **Coordinate independent checks.** The host can start an `assist` early when it has substantial work to do in parallel. The worker gets a short request for focused evidence. The host decides whether to delegate, what to verify and when to finish.

@@ -398,7 +398,7 @@ async function main(): Promise<void> {
           "  submux doctor [--hosts-only] [--home <dir>] [--data-dir <dir>]",
           `  submux sync-benchmarks [--preset ${BENCHMARK_PRESETS.join("|")}] [--url <url>] [--file <path>] [--data-dir <dir>]`,
           "  submux preview \"<prompt>\" [--permission <level>] [--data-dir <dir>]",
-          "  submux bench [report|compare|export|study|cues|modules|discovery|parallel|probes|planning|granularity|benefit|history|evolution|transfer|startup|objectives|quality|catalog|refresh|supervision|delivery|recovery|delegation|run|grade] [--help]",
+          "  submux bench [report|compare|export|study|cues|modules|discovery|parallel|handoff|probes|planning|granularity|benefit|history|evolution|transfer|startup|objectives|quality|catalog|refresh|supervision|delivery|recovery|delegation|run|grade] [--help]",
           `  submux replay [--strategy ${AUTO_ROUTING_STRATEGIES.join("|")}] [--no-empirical] [--data-dir <dir>]`
         ].join("\n")
       );

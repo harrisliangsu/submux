@@ -74,6 +74,8 @@ Use `submux bench discovery` to [compare two versions on the same issues](docs/d
 
 Use `submux bench parallel` to [see when the host waits](docs/parallel-finish.md), how long it takes to finish after a check, and whether passing patches arrived with a timely answer.
 
+Use `submux bench handoff` to [inspect the evidence a host rechecks](docs/evidence-handoff.md). A matching line can still lead to the wrong conclusion.
+
 Run `submux bench` to recompute [paired measurements](benchmarks/README.md) offline. Check delivery, timeouts, worker activity and token coverage together. `submux bench probes` measures local dispatch using simulated adapters. `submux bench delivery` exercises plans, file changes and compact receipts offline across seven adapters with scripted workers. Add `--with-explicit` to a live composite trial to see when an explicit request actually starts a worker. Use `submux bench delegation` to inspect the recorded trials offline.
 
 `submux bench granularity` checks delegation decisions and which files should stay together.

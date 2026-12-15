@@ -16,6 +16,7 @@ Maintained documentation map for **submux**. Update the topic document that owns
 | [delegation-cues.md](delegation-cues.md) | How to isolate guidance from deadline effects and replay the pilot |
 | [delegation-discovery.md](delegation-discovery.md) | Automatic delegation with two installed builds, read-only checks and launch receipts |
 | [parallel-finish.md](parallel-finish.md) | Worker time, MCP waits, host follow-up and on-time delivery of passing patches |
+| [evidence-handoff.md](evidence-handoff.md) | Literal source checks, repeated line requests and misleading claims |
 | [module-study.md](module-study.md) | Cross-module and local fixes in the same repositories, partial reference checks and delivery outcomes |
 | [architecture-review.md](architecture-review.md) | What the current evidence supports, known failure boundaries, and priorities for the next iteration |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Deep technical design, process topology, scheduler state machine, and security boundary architecture |

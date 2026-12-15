@@ -72,6 +72,8 @@ MCP だけを使うには `--no-skill`、変更の確認には `--dry-run` を�
 
 `submux bench parallel` で[委任後の所要時間](docs/parallel-finish.md)を再集計できます。待ち時間、結果を受け取ってから回答するまでの時間、テストに合格した修正に期限内の回答が伴ったかを確認できます。
 
+`submux bench handoff` で[証拠を受け取った後の確認](docs/evidence-handoff.md)を調べられます。引用が正しくても結論が誤っている例も含みます。
+
 `submux bench` で[ペア比較の結果](benchmarks/README.md)をオフラインで再集計し、期限内の完了数、タイムアウト、実際の委任、トークン記録の範囲を確認できます。`submux bench probes` は低速なバックエンドを模擬してローカルでの振り分け時間を測ります。`submux bench delivery` はスクリプトでワーカーを模擬し、計画、ファイルの変更、簡略化された実行結果をオフラインで検証します。 実際の複合タスク評価に `--with-explicit` を追加すると、ホスト単独・自動委任・明示的な委任依頼でワーカーが起動したかを確認できます。 実測結果は `submux bench delegation` でオフライン集計できます。
 
 `submux bench granularity` は委任の判断と、まとめて扱うファイルの組み合わせを検証します。

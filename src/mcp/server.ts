@@ -42,6 +42,7 @@ import {
 } from "../shared/types.js";
 import { DelegationTaskSchema, delegationGuide, planCheckpoint, previewPlan, recommendDelegation } from "./delegation.js";
 import { MAX_WAVE_RUNS, WaveItemSchema, dispatchWave } from "./wave.js";
+import { checkSource, type SourceCheck } from "./source-check.js";
 import { runNextAction } from "./delivery.js";
 import { executionSummary } from "./comparison.js";
 import { DaemonClient } from "./daemon-client.js";
@@ -147,7 +148,7 @@ function summarizeRunForCompactPayload(run: RunRecord): RunPage {
 // Project after computing the next action and cursor on the complete record.
 // Legacy records and ordinary read-only runs retain their original shape.
 type WaitPage = Pick<RunPage, "runId" | "sessionId" | "status" | "nextAction"> &
-  Partial<WaitResult["runs"][number]> & { nextResultOffset?: number };
+  Partial<WaitResult["runs"][number]> & { nextResultOffset?: number; sourceCheck?: SourceCheck };
 
 function waitPage(run: WaitResult["runs"][number], offset?: number): WaitPage {
   const page = resultPage(run, offset);
@@ -1327,12 +1328,20 @@ export function createSubmuxMcpServer(options: SubmuxMcpServerOptions): McpServe
                 : "Compare progress to the assignment. Steer only if needed and ready. Repeat watch while active."
             });
           }
+          const runs = result.runs.map(r => waitPage(r, args.resultOffset));
+          const only = result.runs.length === 1 ? result.runs[0] : undefined;
+          const page = runs[0];
+          if (only?.assist && only.sourceCheckRequested && only.permission === "read-only" && page?.nextAction === "verify_result" &&
+              !args.resultOffset && !page.nextResultOffset && !result.aborted && !result.timedOut) {
+            const check = await checkSource(only, extra.signal);
+            if (check) page.sourceCheck = check;
+          }
           return reply.run({
             done: result.done,
             timedOut: result.timedOut,
             aborted: result.aborted,
             execution: executionSummary(result.runs),
-            runs: result.runs.map(r => waitPage(r, args.resultOffset)),
+            runs,
             ...(result.plans && result.plans.length > 0 ? { plans: result.plans } : {})
           });
         } catch (waitErr) {

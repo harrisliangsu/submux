@@ -16,6 +16,11 @@ const usage = [
   "submux bench parallel [DIR|FILE [REPAIRS [REPEAT]]] [--json]  Replay host, wait and worker intervals offline",
   "submux bench parallel DIR --out FILE         Export the 12 read-only observations without answers",
   "submux bench run parallel --baseline DIR --out NEW_DIR [--macos-keychain] [--dry-run]  Run 12 investigations",
+  "submux bench handoff [DIR|FILE [CONTROLS]] [--json]  Compare line requests and verification offline",
+  "submux bench handoff [--pilot|--interim] [--json]  Replay an earlier handoff experiment separately",
+  "submux bench handoff --receipts [--baseline DIR]  Measure local simulated checks without models",
+  "submux bench handoff DIR [CONTROLS] --out FILE  Export numeric observations without answers",
+  "submux bench run handoff [--controls] --baseline DIR --out NEW_DIR [--macos-keychain] [--dry-run]",
   "submux bench run swebench --study finish --baseline DIR  Compare two repairs against a trusted 0.27.0 package",
   "submux bench run swebench --study discovery --baseline DIR  Use a trusted submux 0.26.0 package for the previous arm",
   "submux bench modules --preflight --out FILE  Grade complete and partial reference changes with Docker, no models",
@@ -55,10 +60,15 @@ export async function runBench(argv) {
   if (argv[0] === "run" || argv[0] === "grade") {
     const grade = argv[0] === "grade";
     const suite = grade ? "swebench" : argv[1];
-    if (suite === "parallel") {
+    if (suite === "handoff" && argv.includes("--controls")) {
+      const { runControls } = await import("./lib/handoff-controls.mjs");
+      return runControls(argv.slice(2).filter(v => v !== "--controls"));
+    }
+    if (suite === "parallel" || suite === "handoff") {
       const { execFileSync } = await import("node:child_process");
       const { fileURLToPath } = await import("node:url");
-      execFileSync(process.execPath, [fileURLToPath(new URL("./run-parallel.mjs", import.meta.url)), ...argv.slice(2)],
+      execFileSync(process.execPath, [fileURLToPath(new URL("./run-parallel.mjs", import.meta.url)),
+        ...(suite === "handoff" ? ["--handoff"] : []), ...argv.slice(2)],
         { stdio: "inherit", shell: false });
       return;
     }
@@ -79,6 +89,33 @@ export async function runBench(argv) {
         r.requests, "requests per launch,", r.samples, "samples");
     }
     return;
+  }
+  if (cmd === "handoff" && args[0] === "--receipts" &&
+      (args.length === 1 || args.length === 3 && args[1] === "--baseline" && args[2])) {
+    const { sampleReceipts } = await import("./lib/handoff-controls.mjs");
+    const data = await sampleReceipts(args[2]);
+    if (json) return console.log(JSON.stringify(data, null, 2));
+    console.log("Simulated MCP waits per case", data.samplesPerCase, "on build", data.build);
+    console.table(data.results);
+    return;
+  }
+  if (cmd === "handoff") {
+    const { readHandoff, handoffReport, formatHandoff } = await import("./lib/handoff-report.mjs");
+    if (args.length === 1 && ["--pilot", "--interim"].includes(args[0])) {
+      const sample = new URL("./results/handoff-" + args[0].slice(2) + "-v0.29.0.json", import.meta.url);
+      const result = handoffReport(readHandoff(sample));
+      return console.log(json ? JSON.stringify(result, null, 2) : formatHandoff(result));
+    }
+    const output = args.at(-2) === "--out" && !json ? args.pop() : undefined;
+    if (output) args.pop();
+    if (args.length > 2 || args.some(a => a.startsWith("--")) || output && !args.length) throw new Error(usage);
+    const data = readHandoff(args[0] ?? new URL("./results/handoff-v0.29.0.json", import.meta.url), args[1]);
+    if (output) {
+      if (fs.existsSync(output)) throw new Error("Choose a new file for export.");
+      return writeReport(output, data);
+    }
+    const result = handoffReport(data);
+    return console.log(json ? JSON.stringify(result, null, 2) : formatHandoff(result));
   }
   if (cmd === "parallel") {
     const { readParallel } = await import("./lib/parallel-evidence.mjs");

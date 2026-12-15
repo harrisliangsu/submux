@@ -167,6 +167,45 @@ describe("Submux Thin MCP Server (SEP-1865 + Invariants 5 & 9)", () => {
       .rejects.toMatchObject({ code: "INVALID_REQUEST" });
   });
 
+  it("compares optional quotes only on the complete assist receipt without endorsing conclusions", async () => {
+    const resultText = "One passes.\nlib.ts:1 | return n > 1;";
+    const executor = vi.fn(async (_prompt: string) => ({ resultText }));
+    const { client, daemonClient, dataDir } = await setupMcpHarness({ executor });
+    fs.writeFileSync(path.join(dataDir, "lib.ts"), "return n > 1;");
+    const enqueue = async (op: "run" | "assist") => (await daemonClient.enqueueRun({
+      op, cwd: dataDir, prompt: "Check the guard", permission: "read-only"
+    })).run.runId;
+    const wait = async (runIds: string[], resultOffset?: number) =>
+      parseToolJson<{ runs: Array<Record<string, unknown>> }>(await client.callTool({
+        name: "submux_wait", arguments: { runIds, resultOffset, waitMs: 5000 }
+      })).runs;
+    const config = await daemonClient.getConfig();
+    expect(config.supervision.checkSourceLines).toBeFalsy();
+    const old = await enqueue("assist");
+    expect((await wait([old]))[0]).not.toHaveProperty("sourceCheck");
+    expect(executor.mock.calls[0]?.[0]).toContain("Once supported, return concise findings");
+    expect(executor.mock.calls[0]?.[0]).not.toContain("exact code");
+    config.supervision.checkSourceLines = true;
+    await daemonClient.saveConfig(config);
+    expect((await wait([old]))[0]).not.toHaveProperty("sourceCheck");
+    const id = await enqueue("assist");
+    expect(await wait([id])).toMatchObject([{ resultText, nextAction: "verify_result",
+      sourceCheck: { matched: ["lib.ts:1"], mismatched: [] } }]);
+    expect(executor.mock.calls[1]?.[0]).toContain("relative/path:line | exact code");
+    fs.writeFileSync(path.join(dataDir, "lib.ts"), "return n <= 1;");
+    expect(await wait([id], 0)).toMatchObject([{ resultText, sourceCheck: { mismatched: ["lib.ts:1"] } }]);
+    const ordinary = await enqueue("run");
+    for (const item of [...await wait([id], 1), ...await wait([ordinary]), ...await wait([id, ordinary])]) {
+      expect(item).not.toHaveProperty("sourceCheck");
+    }
+    const stored = (await daemonClient.getSnapshot()).runs.find(r => r.runId === id);
+    expect(stored).toMatchObject({ sourceCheckRequested: true, resultText });
+    expect(stored).not.toHaveProperty("sourceCheck");
+    config.supervision.checkSourceLines = false;
+    await daemonClient.saveConfig(config);
+    expect((await wait([id]))[0]).not.toHaveProperty("sourceCheck");
+  });
+
   it("keeps assist cursors, failures and ordinary read-only results distinct across mixed waits", async () => {
     const text = "x".repeat(32767) + "🌍";
     const { client, dataDir, daemonClient } = await setupMcpHarness({ executor: async prompt => {
