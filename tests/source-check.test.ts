@@ -52,10 +52,20 @@ describe("literal line check on untrusted assistance", () => {
     expect(await checkSource({ resultText, cwd, workspaceKey: cwd }, AbortSignal.abort())).toBeUndefined();
   });
 
-  it.runIf(process.platform !== "win32")("skips symbolic links, ancestor links and hard links", async () => {
+  it("accepts a nested run under the scheduler's workspace key", async () => {
+    const resultText = "ok.ts:2 | return n > 1;";
+    const root = fs.realpathSync.native(path.join(cwd, "src"));
+    const result = await checkSource({ cwd: root, workspaceKey: cwd, resultText }, new AbortController().signal);
+    expect(result?.matched).toEqual(["ok.ts:2"]);
+  });
+
+  it.runIf(process.platform !== "win32")("skips symbolic links and ancestor links", async () => {
     fs.symlinkSync("src", path.join(cwd, "sub"));
     fs.symlinkSync("src/ok.ts", path.join(cwd, "link.ts"));
     expect(await check("link.ts:2 | return n > 1;\nsub/ok.ts:2 | return n > 1;")).toBeUndefined();
+  });
+
+  it("skips hard links", async () => {
     fs.linkSync(path.join(cwd, "src/ok.ts"), path.join(cwd, "other.ts"));
     expect(await check("other.ts:2 | return n > 1;")).toBeUndefined();
   });

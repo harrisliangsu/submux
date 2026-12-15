@@ -1,6 +1,7 @@
-import { constants, type Stats } from "node:fs";
+import { constants, realpath as resolveSegments, type Stats } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import type { RunRecord } from "../shared/types.js";
 
 // Worker output is untrusted. Only compare text the worker already supplied.
@@ -69,11 +70,21 @@ async function readSource(root: string, file: string, signal: AbortSignal) {
 type Evidence = Pick<RunRecord, "cwd" | "workspaceKey" | "resultText">;
 export type SourceCheck = { matched: string[]; mismatched: string[]; note: string };
 
+// The scheduler uses realpathSync. On Windows that can preserve an 8.3
+// directory name which fs.promises.realpath expands. Keep the recorded
+// workspace boundary even when a previously ordinary path becomes a link.
+const resolveWorkspace = promisify(resolveSegments);
+
 async function compare(run: Evidence, entries: ReturnType<typeof excerpts>, signal: AbortSignal) {
   if (!path.isAbsolute(run.cwd) || !path.isAbsolute(run.workspaceKey) ||
       run.workspaceKey === path.parse(run.workspaceKey).root) return;
   const root = await realpath(run.cwd);
-  const relative = path.relative(run.workspaceKey, root);
+  let workspace = run.workspaceKey;
+  if (process.platform === "win32") {
+    if (await resolveWorkspace(workspace) !== workspace || signal.aborted) return;
+    workspace = await realpath(workspace);
+  }
+  const relative = path.relative(workspace, root);
   if (relative.startsWith("..") || path.isAbsolute(relative) || signal.aborted) return;
   const files = new Map([...new Set(entries.map(e => e.file))].map(file =>
     [file, readSource(root, file, signal).catch(() => undefined)]));
