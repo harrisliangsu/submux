@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const SUBMUX_CONFIG_SCHEMA_VERSION = 1 as const;
-export const SUBMUX_VERSION = "0.28.0";
+export const SUBMUX_VERSION = "0.29.0";
 export const DEFAULT_TOP_MODELS_PER_PROVIDER = 4;
 export const DEFAULT_PRUNE_INFERIOR_EFFORTS = true;
 
@@ -317,7 +317,8 @@ export const SupervisionConfigSchema = z.strictObject({
   steering: z.enum(["off", "on_request", "always"]).default("on_request"),
   allowInterruptResume: z.boolean().default(true),
   watchIntervalMs: z.union([z.literal(0), z.number().int().min(1000).max(150000)]).default(30000),
-  includeWorkerText: z.boolean().default(true)
+  includeWorkerText: z.boolean().default(true),
+  checkSourceLines: z.boolean().optional()
 });
 export const DEFAULT_SUPERVISION_CONFIG = SupervisionConfigSchema.parse({});
 
@@ -1075,6 +1076,7 @@ export const SyncPlanRequestSchema = z
 export const RunRecordSchema = z.object({
   runId: NonEmptyTrimmedString,
   assist: z.literal(true).optional(),
+  sourceCheckRequested: z.literal(true).optional(),
   requestFingerprint: z.object({ key: z.string(), payload: z.string() }).optional(),
   backendInstance: z.string().optional(),
   sessionId: NonEmptyTrimmedString,

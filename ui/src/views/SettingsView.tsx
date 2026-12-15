@@ -343,6 +343,18 @@ export function SettingsView({
             <span className="smx-switch-track" />
           </label>
         </div>
+        <div className="smx-setting-row">
+          <div className="smx-setting-info">
+            <strong>{s.checkSourceTitle}</strong>
+            <span className="smx-muted">{s.checkSourceDesc}</span>
+          </div>
+          <label className="smx-switch">
+            <input type="checkbox" id="toggle-source-check" aria-label={s.checkSourceTitle}
+              disabled={saving} checked={supervision.checkSourceLines === true}
+              onChange={e => void updateSupervision({ checkSourceLines: e.target.checked })} />
+            <span className="smx-switch-track" />
+          </label>
+        </div>
       </section>
 
       <section className="smx-panel" id="panel-settings-candidate-pool">

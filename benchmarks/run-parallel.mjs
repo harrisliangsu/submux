@@ -12,22 +12,26 @@ import { protocol, readCatalog, writeReport } from "./lib/protocol.mjs";
 import { assignments } from "./lib/parallel-cases.mjs";
 
 const { values } = parseArgs({ options: {
-  baseline: { type: "string" }, out: { type: "string" }, "dry-run": { type: "boolean" },
+  handoff: { type: "boolean" }, baseline: { type: "string" }, out: { type: "string" }, "dry-run": { type: "boolean" },
   "macos-keychain": { type: "boolean" }, reference: { type: "boolean" }, resume: { type: "boolean" }
 } });
 const preview = values["dry-run"];
 const old = JSON.parse(fs.readFileSync(new URL("./results/discovery-v0.27.0.json", import.meta.url)));
+const baseline = values.handoff
+  ? { buildSha256: JSON.parse(fs.readFileSync(new URL("./results/parallel-v0.28.0.json", import.meta.url))).candidate,
+      version: "0.28.0" }
+  : { buildSha256: old.buildSha256, version: "0.27.0" };
 const root = values.baseline && path.resolve(values.baseline);
 const dir = values.out;
-if (!preview && (!root || !dir)) throw new Error("Supply --baseline DIR (trusted 0.27.0 installation) and --out NEW_DIR.");
-if (root && buildDigest(root) !== old.buildSha256) throw new Error("Expected the published 0.27.0 build.");
+if (!preview && (!root || !dir)) throw new Error("Supply --baseline DIR (trusted " + baseline.version + " installation) and --out NEW_DIR.");
+if (root && buildDigest(root) !== baseline.buildSha256) throw new Error("Expected the published " + baseline.version + " build.");
 const catalog = readCatalog();
 const { platform, arch, node, agy, codex, catalogSha256 } = protocol("swebench", {}, [], catalog);
 const hash = text => createHash("sha256").update(text).digest("hex");
 const runner = ["run-parallel.mjs", "lib/parallel-cases.mjs", "lib/investigations.mjs", "lib/measure-stdio.mjs",
   "lib/overlap-observer.mjs", "lib/isolated-sandbox.mjs", "lib/mcp-observer.mjs", "lib/protocol.mjs"];
 const settings = {
-  before: old.buildSha256, host: old.config.host, platform, arch, node, agy, codex, catalogSha256,
+  before: baseline.buildSha256, host: old.config.host, platform, arch, node, agy, codex, catalogSha256,
   macosKeychain: !!values["macos-keychain"], budget: 420000,
   runner: hash(JSON.stringify(runner.map(f => hash(fs.readFileSync(new URL(f, import.meta.url), "utf8").replace(/\r\n/g, "\n"))))),
   inputs: investigations.map(t => ({ id: t.id, tree: t.tree, prompt: hash(t.prompt) }))
@@ -57,13 +61,20 @@ async function collect(task, arm, source, file) {
     pluginRoot: before ? root : undefined, label: "parallel", macosKeychain: settings.macosKeychain, catalog, traceMcp: true });
   let cwd;
   try {
+    // Only the candidate in this isolated experiment opts into source checks.
+    if (values.handoff && !before) {
+      const configFile = path.join(sandbox.submuxHome, "config.json");
+      const config = JSON.parse(fs.readFileSync(configFile, "utf8"));
+      config.supervision.checkSourceLines = true;
+      fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
+    }
     measureCalls(sandbox);
     verifySandboxPurity(sandbox);
     cwd = fs.mkdtempSync(path.join(os.tmpdir(), "parallel-"));
     git(cwd, "clone", "--quiet", "--no-local", source, ".");
     git(cwd, "remote", "remove", "origin");
     if (!unchanged(cwd, task.tree)) throw new Error("Wrong starting tree.");
-    const host = observeHost();
+    const host = observeHost(values.handoff);
     const r = await runIsolatedAgyTask({ sandbox, cwd, prompt: task.prompt, hostModel: settings.host,
       timeoutMs: settings.budget, maxZeroTokenRetries: 0, allowSubmuxTools: true, onObservation: host.observe });
     const record = {
@@ -71,7 +82,7 @@ async function collect(task, arm, source, file) {
       denied: r.toolEvents.deniedActions, submuxDenied: r.toolEvents.submuxDenied,
       stages: r.mcpStages, clean: unchanged(cwd, task.tree), units: r.combinedUsage.equalRateUnits,
       complete: r.hostOutcome === "answered" && !r.usageIncomplete, hostUnits: r.hostUsage.equalRateUnits,
-      answerBytes: Buffer.byteLength(r.responseText ?? ""), ...trace(sandbox, r, host.events)
+      answerBytes: Buffer.byteLength(r.responseText ?? ""), ...trace(sandbox, r, host.events, values.handoff)
     };
     writeReport(file, { record, answer: r.responseText ?? "" });
     console.log(task.id, arm, record.outcome, record.wallMs, "ms,", record.tools, "tools,", record.workers.length, "workers");
@@ -84,6 +95,7 @@ async function collect(task, arm, source, file) {
 const sources = new Map();
 try {
   for (const [round, id, arm] of assignments) {
+    if (values.handoff && arm === "solo") continue;
     if (values.reference && arm === "after") break;
     const task = investigations.find(t => t.id === id);
     const name = [round, id, arm].join("-");

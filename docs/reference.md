@@ -29,6 +29,10 @@ Authoritative reference for `submux` CLI commands, MCP tools, configuration sche
 | `submux bench parallel [DIR or FILE [REPAIRS [REPEAT]]] [--json]` | [Replay waiting and finish times](parallel-finish.md). With no arguments use the bundled investigations and both repair rounds. |
 | `submux bench parallel DIR --out FILE` | Export a completed read-only study without answer text or paths. |
 | `submux bench run parallel --baseline DIR --out NEW_DIR` | Twelve investigations with a host alone and two builds. Use `--dry-run` to preview or `--resume` for unfinished assignments. |
+| `submux bench handoff [DIR or FILE [CONTROLS]] [--json]` | [Replay eight investigations and separate verification controls](evidence-handoff.md). Use `DIR [CONTROLS] --out FILE` to export a new file without answers. |
+| `submux bench handoff [--pilot or --interim] [--json]` | Replay the earlier attempts separately, including their regressions. |
+| `submux bench handoff --receipts [--baseline DIR] [--json]` | Measure in-memory MCP waits against scripted claims and local files without any model calls. |
+| `submux bench run handoff [--controls] --baseline DIR --out NEW_DIR` | Compare against a trusted 0.28.0 installation. Use a separate directory with `--controls` for the twelve scripted-claim trials. Add `--dry-run` to preview each sequence. |
 | `submux bench run swebench --study finish --baseline DIR` | Four host runs for the Sphinx repair and small control. Both live comparisons need a trusted installation of 0.27.0. |
 | `submux bench modules [RUN [CHECKS]] [--json]` | Compare [cross-module and small tasks](module-study.md) offline. Defaults to the bundled run and calibration. A new `bench run swebench --study modules` assigns 18 host runs with 900 seconds each by default. |
 | `submux bench modules --preflight --out FILE` | Run the official Docker checks on untouched source, complete fixes and each side of a split fix. Uses `SWEBENCH_PYTHON` or `python3`. No model calls. Use a new output path. |
@@ -81,6 +85,20 @@ Send this to `submux_run`. No plan, prior `submux_status` or follow-up explanati
 - For these checks, `submux_wait` returns IDs, state, effective permission and model, action, result pages, timing, usage, activity, errors and scope evidence when present. It omits the echoed prompt, paths from the request, internal IDs and routing detail. A worker's own text can contain paths and remains untrusted. Follow `nextResultOffset` for long results. Ordinary runs and older records retain the full wait shape. Active `watch` responses and oversized payloads still use their existing compact forms.
 - On `skipped: true`, no work started. `reason` is `explicit_required` or `capacity`. Continue locally. There is no automatic retry or fallback to a regular launch. The same request over `POST /api/runs` returns HTTP 409 with `ASSIST_SKIPPED` and `details.reason`. The MCP tool converts this specific response to a short skip receipt.
 - A disabled service, invalid request or unavailable backend still returns an error. A lost reply leaves acceptance uncertain. Follow the [retry guidance](#delegation-retries-and-follow-ups). Use regular runs for sessions, plans, writes, inline waits and steerable work.
+
+#### Optional source checks
+
+This experiment is **off by default**. Turn on **Settings → Subtask steering and progress → Check source quotes in read-only assists** to try it. Only new assists request quotes. Turning it off also stops future comparisons on prior results. The normal handoff makes no file reads for quote checking. The [measured cost](evidence-handoff.md) is why we kept this optional.
+
+A worker can put a short, non-sensitive quote on a line of its own, for example `src/limit.ts:18 | return count >= 8;`. After a single completed read-only assist, the MCP `submux_wait` result may include the following field alongside the unchanged `resultText` and `nextAction: "verify_result"`.
+
+```json
+{"sourceCheck":{"matched":["src/limit.ts:18"],"mismatched":[],"note":"Text only, trimmed at pickup. Verify key inferences, gaps and conflicts."}}
+```
+
+Only listed references were compared. A match means the line had the same text after trimming outer whitespace when collected. A different or missing line in a readable file is a mismatch. A match cannot establish logic, branch reachability, indentation, freshness after collection or that a test passed. Check decisive claims, follow independent review requirements and widen the investigation where warranted.
+
+Comparison is best effort. It covers up to four unambiguous quotes from small UTF-8 source files below the run directory. It skips unsupported paths and unavailable files. It does not run on partial pages, mixed waits, failed runs or ordinary tasks. A fresh wait can give a different result after an edit. No check adds file contents to the answer or persists a verification verdict. See [scope and limits](evidence-handoff.md).
 
 ### Optional host deadline
 
@@ -208,6 +226,7 @@ In **Settings → Subtask steering and progress**, each change saves to `config.
 | `allowInterruptResume` | `true` | Turn off to restrict input to native delivery. No automatic retry follows a failed native message. |
 | `watchIntervalMs` | `30000` | Default wait when the host asks for progress. Select manual (`0`) or 1–150 seconds. Explicit `waitMs` takes precedence. Ordinary waits still default to zero. |
 | `includeWorkerText` | `true` | Include a short excerpt in live progress. Disabling this leaves activity counters, scope warnings and final results available. |
+| `checkSourceLines` | Off when absent | For new assists, request short [source quotes](#optional-source-checks) and compare eligible lines when collected. This can increase host usage. |
 
 The host initiates each check and decides when to steer. Enabling input cannot retrofit an existing ordinary run. Changes to the steering policy also apply to queued requests when they start.
 

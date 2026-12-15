@@ -35,7 +35,9 @@ listen(child.stdout, (msg, end) => {
   const body = result?.structuredContent;
   const text = result?.content?.[0]?.text;
   const runs = body?.runs ?? [];
-  record({ ...call, end, bytes: typeof text === "string" ? Buffer.byteLength(text) : 0,
+  const checks = Array.isArray(runs) ? runs.flatMap(r => r?.sourceCheck ?? []) : [];
+  const sum = key => checks.reduce((n, c) => n + (Array.isArray(c?.[key]) ? c[key].length : 0), 0);
+  record({ ...call, end, ...(checks.length ? { matched: sum("matched"), mismatched: sum("mismatched") } : {}), bytes: typeof text === "string" ? Buffer.byteLength(text) : 0,
     failed: !!msg.error || !!result?.isError, done: body?.done === true,
     evidence: Array.isArray(runs) && runs.some(r => r?.resultText?.length > 0) });
 });

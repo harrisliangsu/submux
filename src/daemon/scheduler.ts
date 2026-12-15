@@ -333,7 +333,9 @@ export class RunScheduler {
     const enqueuedAt = new Date(enqueuedAtMs).toISOString();
 
     const instance = backendInstance(this.getBackendProbe?.(input.backend));
+    const sourceCheck = input.assist && input.permission === "read-only" && this.config.supervision.checkSourceLines;
     const record: RunRecord = {
+      ...(sourceCheck ? { sourceCheckRequested: true as const } : {}),
       ...(input.assist ? { assist: true as const } : {}),
       ...(admission ? { timing: admission } : {}),
       ...(input.requestFingerprint ? { requestFingerprint: input.requestFingerprint } : {}),
@@ -388,11 +390,15 @@ export class RunScheduler {
       enqueuedAtMs,
       // Keep the original request for routing, recovery and inspection. Only the
       // worker needs the context that another agent is assembling the answer.
-      prompt: input.assist
-        ? "Read-only check for a teammate working in parallel. Focus on the question below. " +
-          "Once supported, return concise findings with precise evidence and any gaps. " +
-          "Follow the requested format and level of detail.\n\n" + input.prompt
-        : input.prompt,
+      prompt: sourceCheck
+        ? "Read-only check for a teammate. A few lines usually suffice. Give each finding once with decisive " +
+          "evidence and any gaps. Mark inferences. When useful, put a key quote on its own line as " +
+          "relative/path:line | exact code. Omit secrets. Requested depth and format take priority.\n\n" + input.prompt
+        : input.assist
+          ? "Read-only check for a teammate working in parallel. Focus on the question below. " +
+            "Once supported, return concise findings with precise evidence and any gaps. " +
+            "Follow the requested format and level of detail.\n\n" + input.prompt
+          : input.prompt,
       cwd: input.cwd,
       workspaceKey,
       ...(input.planId !== undefined ? { planId: input.planId } : {}),
@@ -638,6 +644,12 @@ export class RunScheduler {
       for (const id of targetRunIds) {
         const run = this.getRun(id);
         if (run) {
+          // A change of mind must also stop new reads on existing receipts.
+          if (run.sourceCheckRequested && run.status === "completed" &&
+              (!this.config.enabled || !this.config.supervision.checkSourceLines)) {
+            result.push({ ...run, sourceCheckRequested: undefined });
+            continue;
+          }
           const active = options.watch && this.running.get(id);
           result.push(active ? {
             ...run, activity: { ...active.activity }, progress: active.control.snapshot(

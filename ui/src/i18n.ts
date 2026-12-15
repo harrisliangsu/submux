@@ -507,6 +507,8 @@ export interface UiMessages {
     seconds: (value: number) => string;
     excerptTitle: string;
     excerptDesc: string;
+    checkSourceTitle: string;
+    checkSourceDesc: string;
     nativeTitle: string;
     resumeTitle: string;
     idleExitTitle: string;
@@ -1189,6 +1191,8 @@ const ZH_CN: UiMessages = {
     intervalDesc: "主 Agent 查看进度时默认等待的时长。手动模式只返回当前进度。",
     manual: "手动检查",
     seconds: value => `${value} 秒`,
+    checkSourceTitle: "核对只读协助中的源码引用（实验性）",
+    checkSourceDesc: "对新发起的协助，在领取结果时比对本地源码，最多 4 行。只核对文字，可能增加主 Agent 用量。",
     excerptTitle: "在进度中显示最近的输出片段",
     excerptDesc: "关闭后，主 Agent 仍可看到耗时、工具调用次数和范围提醒。",
     nativeTitle: "原生引导",
@@ -1936,6 +1940,8 @@ const EN: UiMessages = {
     intervalDesc: "Default wait for each host progress check. Manual checks return immediately.",
     manual: "Manual",
     seconds: value => `${value} seconds`,
+    checkSourceTitle: "Check source quotes in read-only assists (experimental)",
+    checkSourceDesc: "Compare up to four quoted lines locally when collecting new assists. This checks text only and may increase host usage.",
     excerptTitle: "Include recent output in progress",
     excerptDesc: "When off, the host still sees timing, tool counts and scope warnings.",
     nativeTitle: "Native steering",
